@@ -5,6 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -19,7 +20,9 @@ import net.nosial.socialapp.model.defaultBackend
 import net.nosial.socialapp.platform.AccountPrefs
 import net.nosial.socialapp.platform.AccountStore
 import net.nosial.socialapp.platform.DeviceSession
+import net.nosial.socialapp.platform.NotificationTapTarget
 import net.nosial.socialapp.platform.PlatformEnv
+import net.nosial.socialapp.platform.PlatformNotifications
 import net.nosial.socialapp.theme.AppUiSettings
 import net.nosial.socialapp.theme.SocialAppTheme
 import net.nosial.socialapp.theme.SocialColors
@@ -51,9 +54,37 @@ class AppState(
     var account by mutableStateOf(initialAccount)
     var signOutWarning by mutableStateOf<String?>(null)
     var notice by mutableStateOf<String?>(null)
+    var pendingRoute by mutableStateOf<NotificationTapTarget?>(null)
+    var resumeTick by mutableIntStateOf(0)
 
     /** Whether to open the saved session right away; not after signing out or locking. */
     var openSaved by mutableStateOf(true)
+
+    fun routeFromNotification(target: NotificationTapTarget) {
+        pendingRoute = target
+        val slot = target.accountSlotId
+        if (slot.isNotBlank() && slot != activeSlotId && store != null) {
+            val open = account
+            val curSession = session
+            if (open != null) {
+                CoroutineScope(Dispatchers.Default).launch {
+                    runCatching { curSession.syncIfRenewed(open) }
+                    runCatching { open.disconnect() }
+                }
+            }
+            store.setActiveSlot(slot)
+            session = store.sessionFor(slot)
+            activeSlotId = null
+            preferredSlotId = slot
+            startInSignIn = false
+            openSaved = !session.needsPassphrase()
+            account = null
+        }
+    }
+
+    fun notifyResumed() {
+        resumeTick++
+    }
 
     /** Disconnects without ending the server session. */
     fun close() {
@@ -74,6 +105,7 @@ fun SocialAppRoot(
     store: AccountStore? = null,
     idleCheckIntervalMs: Long = 15_000L,
     idleTimeoutOverrideMs: Long? = null,
+    onStayRunningInTrayChange: ((Boolean) -> Unit)? = null,
     state: AppState = remember {
         when {
             store != null -> AppState(store = store, initialAccount = initialAccount)
@@ -98,6 +130,7 @@ fun SocialAppRoot(
         if (activeStore != null && state.activeSlotId != null) {
             val loaded = withContext(Dispatchers.Default) { activeStore.prefsFor(state.activeSlotId!!) }
             prefs = loaded
+            onStayRunningInTrayChange?.invoke(loaded.stayRunningInTray)
             val color = SocialColors.AccentPalette.firstOrNull { it.first == loaded.accentName }?.second
                 ?: SocialColors.PinkAccent
             uiSettings.accent = color
@@ -146,8 +179,12 @@ fun SocialAppRoot(
                     idleTimeoutOverrideMs = idleTimeoutOverrideMs,
                     notice = state.notice,
                     onNoticeShown = { state.notice = null },
+                    pendingRoute = state.pendingRoute,
+                    onConsumedRoute = { state.pendingRoute = null },
+                    resumeTick = state.resumeTick,
                     onPrefsChange = { updated ->
                         prefs = updated
+                        onStayRunningInTrayChange?.invoke(updated.stayRunningInTray)
                         val slot = state.activeSlotId
                         if (activeStore != null && slot != null) {
                             scope.launch(Dispatchers.Default) { activeStore.savePrefs(slot, updated) }
@@ -237,9 +274,18 @@ fun SocialAppRoot(
                         val slot = state.activeSlotId
                         scope.launch {
                             if (open != null) {
-                                withContext(Dispatchers.Default) { runCatching { open.disconnect() } }
+                                withContext(Dispatchers.Default) {
+                                    if (prefs.pushEndpoint.isNotBlank()) {
+                                        runCatching { open.setPushEndpoint(null) }
+                                    }
+                                    runCatching { open.disconnect() }
+                                }
                             }
                             withContext(Dispatchers.Default) {
+                                if (!slot.isNullOrBlank()) {
+                                    runCatching { PlatformNotifications.unregisterPush(slot) }
+                                    runCatching { PlatformNotifications.cancelAllForAccount(slot) }
+                                }
                                 if (activeStore != null && slot != null) {
                                     runCatching { activeStore.forgetAccount(slot, eraseLocalData = true) }
                                 } else {

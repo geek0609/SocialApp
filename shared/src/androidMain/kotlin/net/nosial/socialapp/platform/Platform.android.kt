@@ -1,8 +1,15 @@
 package net.nosial.socialapp.platform
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -20,6 +27,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 object AndroidPlatformBridge {
     internal var appContext: Context? = null
@@ -27,11 +35,36 @@ object AndroidPlatformBridge {
     private var runtimeInitialized = false
     private var openLauncher: ActivityResultLauncher<Array<String>>? = null
     private var saveLauncher: ActivityResultLauncher<String>? = null
+    private var permissionLauncher: ActivityResultLauncher<String>? = null
     private var pendingOpen: CompletableDeferred<Uri?>? = null
     private var pendingSave: CompletableDeferred<Uri?>? = null
+    private var pendingPermission: CompletableDeferred<Boolean>? = null
+
+    @Volatile
+    var syncSchedulerHook: ((enabled: Boolean, hasPushDistributor: Boolean) -> Unit)? = null
+
+    @Volatile
+    var onUnifiedPushEndpoint: ((slotId: String, endpoint: String?) -> Unit)? = null
+
+    @Volatile
+    var onWakeSignal: ((slotId: String) -> Unit)? = null
+
+    const val EXTRA_ACCOUNT_SLOT = "net.nosial.socialapp.extra.ACCOUNT_SLOT"
+    const val EXTRA_TAB = "net.nosial.socialapp.extra.TAB"
+    const val EXTRA_CHAT_ID = "net.nosial.socialapp.extra.CHAT_ID"
+    const val EXTRA_NOTIFICATION_ID = "net.nosial.socialapp.extra.NOTIFICATION_ID"
+    const val CHANNEL_MESSAGES = "socialapp_messages"
+    const val CHANNEL_MAIL = "socialapp_mail"
+    const val CHANNEL_ALERTS = "socialapp_alerts"
+    const val ACTION_UP_REGISTER = "org.unifiedpush.android.distributor.REGISTER"
+    const val ACTION_UP_UNREGISTER = "org.unifiedpush.android.distributor.UNREGISTER"
 
     @JvmStatic
     private external fun initAndroidRuntime(context: Context)
+
+    fun bindApplicationContext(context: Context) {
+        appContext = context.applicationContext
+    }
 
     fun initRuntime(context: Context) {
         val app = context.applicationContext
@@ -55,6 +88,21 @@ object AndroidPlatformBridge {
             pendingSave?.complete(uri)
             pendingSave = null
         }
+        permissionLauncher = activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            pendingPermission?.complete(granted)
+            pendingPermission = null
+        }
+    }
+
+    internal suspend fun requestNotificationPermission(): Boolean {
+        val launcher = permissionLauncher ?: return false
+        val deferred = CompletableDeferred<Boolean>()
+        pendingPermission?.complete(false)
+        pendingPermission = deferred
+        withContext(Dispatchers.Main) {
+            launcher.launch("android.permission.POST_NOTIFICATIONS")
+        }
+        return deferred.await()
     }
 
     internal suspend fun openDocument(): Uri? {
@@ -83,6 +131,170 @@ object AndroidPlatformBridge {
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
     BackHandler(enabled = enabled, onBack = onBack)
+}
+
+actual object PlatformNotifications {
+    private val activeByAccount = ConcurrentHashMap<String, MutableSet<Int>>()
+    private val idMap = ConcurrentHashMap<String, Int>()
+    private val distributorByAccount = ConcurrentHashMap<String, String>()
+
+    private fun ensureChannels(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val channels = listOf(
+            NotificationChannel(
+                AndroidPlatformBridge.CHANNEL_MESSAGES,
+                "Messages",
+                NotificationManager.IMPORTANCE_HIGH,
+            ),
+            NotificationChannel(
+                AndroidPlatformBridge.CHANNEL_MAIL,
+                "Mail",
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ),
+            NotificationChannel(
+                AndroidPlatformBridge.CHANNEL_ALERTS,
+                "Alerts & Notifications",
+                NotificationManager.IMPORTANCE_HIGH,
+            ),
+        )
+        nm.createNotificationChannels(channels)
+    }
+
+    actual fun permissionState(): NotificationPermissionState {
+        if (Build.VERSION.SDK_INT < 33) return NotificationPermissionState.Granted
+        val ctx = AndroidPlatformBridge.appContext ?: return NotificationPermissionState.Denied
+        val granted = ctx.checkSelfPermission("android.permission.POST_NOTIFICATIONS") ==
+            PackageManager.PERMISSION_GRANTED
+        return if (granted) NotificationPermissionState.Granted else NotificationPermissionState.Denied
+    }
+
+    actual suspend fun requestPermission(): NotificationPermissionState {
+        if (Build.VERSION.SDK_INT < 33) return NotificationPermissionState.Granted
+        if (permissionState() == NotificationPermissionState.Granted) return NotificationPermissionState.Granted
+        return if (AndroidPlatformBridge.requestNotificationPermission()) {
+            NotificationPermissionState.Granted
+        } else {
+            NotificationPermissionState.Denied
+        }
+    }
+
+    actual fun show(request: SystemNotificationRequest) {
+        val ctx = AndroidPlatformBridge.appContext ?: return
+        if (permissionState() == NotificationPermissionState.Denied) return
+        ensureChannels(ctx)
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val channelId = when (request.channel) {
+            "messages" -> AndroidPlatformBridge.CHANNEL_MESSAGES
+            "mail" -> AndroidPlatformBridge.CHANNEL_MAIL
+            else -> AndroidPlatformBridge.CHANNEL_ALERTS
+        }
+        val notifIntId = idMap.computeIfAbsent("${request.accountSlotId}:${request.id}") {
+            (it.hashCode() and 0x7FFFFFFF).coerceAtLeast(1)
+        }
+        activeByAccount.computeIfAbsent(request.accountSlotId) { ConcurrentHashMap.newKeySet() }.add(notifIntId)
+
+        val launchIntent = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)?.apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(AndroidPlatformBridge.EXTRA_ACCOUNT_SLOT, request.accountSlotId)
+            putExtra(AndroidPlatformBridge.EXTRA_TAB, request.targetTab)
+            putExtra(AndroidPlatformBridge.EXTRA_CHAT_ID, request.targetChatId)
+            putExtra(AndroidPlatformBridge.EXTRA_NOTIFICATION_ID, request.targetNotificationId)
+        }
+        val pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val pendingIntent = launchIntent?.let {
+            PendingIntent.getActivity(ctx, notifIntId, it, pendingFlags)
+        }
+
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(ctx, channelId)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(ctx)
+        }
+        builder
+            .setSmallIcon(ctx.applicationInfo.icon)
+            .setContentTitle(request.title)
+            .setContentText(request.body)
+            .setAutoCancel(true)
+            .setVisibility(
+                if (request.redacted) Notification.VISIBILITY_PRIVATE else Notification.VISIBILITY_PUBLIC,
+            )
+        if (pendingIntent != null) {
+            builder.setContentIntent(pendingIntent)
+        }
+        runCatching { nm.notify(notifIntId, builder.build()) }
+    }
+
+    actual fun cancel(id: String) {
+        val ctx = AndroidPlatformBridge.appContext ?: return
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val keys = idMap.keys.filter { it.endsWith(":$id") }
+        for (key in keys) {
+            val notifId = idMap.remove(key) ?: continue
+            nm.cancel(notifId)
+            activeByAccount.values.forEach { it.remove(notifId) }
+        }
+    }
+
+    actual fun cancelAllForAccount(accountSlotId: String) {
+        val ctx = AndroidPlatformBridge.appContext ?: return
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val ids = activeByAccount.remove(accountSlotId) ?: return
+        for (notifId in ids) {
+            nm.cancel(notifId)
+        }
+        idMap.keys.filter { it.startsWith("$accountSlotId:") }.forEach { idMap.remove(it) }
+    }
+
+    actual fun configureBackgroundSync(enabled: Boolean, hasPushDistributor: Boolean) {
+        AndroidPlatformBridge.syncSchedulerHook?.invoke(enabled, hasPushDistributor)
+    }
+
+    actual fun availablePushDistributors(): List<String> {
+        val ctx = AndroidPlatformBridge.appContext ?: return emptyList()
+        val intent = Intent(AndroidPlatformBridge.ACTION_UP_REGISTER)
+        val matches = runCatching {
+            if (Build.VERSION.SDK_INT >= 33) {
+                ctx.packageManager.queryBroadcastReceivers(
+                    intent,
+                    PackageManager.ResolveInfoFlags.of(0),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                ctx.packageManager.queryBroadcastReceivers(intent, 0)
+            }
+        }.getOrDefault(emptyList())
+        return matches.mapNotNull { it.activityInfo?.packageName }.distinct().sorted()
+    }
+
+    actual fun registerPushDistributor(distributor: String, accountSlotId: String): Boolean {
+        val ctx = AndroidPlatformBridge.appContext ?: return false
+        if (distributor.isBlank() || accountSlotId.isBlank()) return false
+        distributorByAccount[accountSlotId] = distributor
+        val intent = Intent(AndroidPlatformBridge.ACTION_UP_REGISTER).apply {
+            setPackage(distributor)
+            putExtra("application", ctx.packageName)
+            putExtra("token", accountSlotId)
+            putExtra("message", "SocialApp wake notifications")
+        }
+        return runCatching {
+            ctx.sendBroadcast(intent)
+            true
+        }.getOrDefault(false)
+    }
+
+    actual fun unregisterPush(accountSlotId: String) {
+        val ctx = AndroidPlatformBridge.appContext ?: return
+        val dist = distributorByAccount.remove(accountSlotId) ?: availablePushDistributors().firstOrNull() ?: return
+        val intent = Intent(AndroidPlatformBridge.ACTION_UP_UNREGISTER).apply {
+            setPackage(dist)
+            putExtra("token", accountSlotId)
+        }
+        runCatching { ctx.sendBroadcast(intent) }
+    }
+
+    actual fun isTraySupported(): Boolean = false
 }
 
 actual object PlatformEnv {

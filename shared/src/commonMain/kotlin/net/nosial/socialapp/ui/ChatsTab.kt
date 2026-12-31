@@ -51,6 +51,8 @@ import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PushPin
@@ -157,8 +159,11 @@ fun ChatsTab(
     accountAvatar: (@Composable () -> Unit)?,
     pendingPeer: String?,
     onConsumedPendingPeer: () -> Unit,
+    pendingChatId: String? = null,
+    onConsumedPendingChatId: () -> Unit = {},
     liveRevision: Int = 0,
     syncStatus: SyncStatus? = null,
+    onVisibleChatChange: (String?) -> Unit = {},
     onRetryOutbox: (() -> Unit)? = null,
     onReconcileHistory: (() -> Unit)? = null,
     onToast: (String) -> Unit,
@@ -200,6 +205,7 @@ fun ChatsTab(
     var exportGaps by remember { mutableStateOf<String?>(null) }
     var infoChat by remember { mutableStateOf<Conversation?>(null) }
     var infoGroupDetails by remember { mutableStateOf<SpaceDetails?>(null) }
+    var selectedChatMuted by remember { mutableStateOf(false) }
     var viewerImage by remember { mutableStateOf<Pair<Conversation, ChatAttachment>?>(null) }
 
     suspend fun loadMessagesFor(chat: Conversation?, showLoading: Boolean = false) {
@@ -215,6 +221,7 @@ fun ChatsTab(
                 messages = list
                 loadingMessages = false
                 messagesError = null
+                scope.launch { runCatching { account.markChatRead(id) } }
             }
         } catch (e: Throwable) {
             if (selected?.id == id && current == generation) {
@@ -247,13 +254,30 @@ fun ChatsTab(
             editingMessage = null
         }
         selected = row
+        onVisibleChatChange(row?.id)
         messages = emptyList()
         messagesError = null
         loadingMessages = row != null
+        selectedChatMuted = false
         if (row != null) {
+            scope.launch {
+                selectedChatMuted = runCatching { account.isChatMuted(row.id) }.getOrDefault(false)
+            }
             scope.launch {
                 loadMessagesFor(row, showLoading = true)
             }
+        }
+    }
+
+    fun toggleMuteFor(chat: Conversation) {
+        scope.launch {
+            val next = !selectedChatMuted
+            runCatching { account.setChatMuted(chat.id, next) }
+                .onSuccess {
+                    selectedChatMuted = next
+                    onToast(if (next) "Muted ${chat.title}" else "Unmuted ${chat.title}")
+                }
+                .onFailure { e -> onToast("Could not update mute: ${e.message}") }
         }
     }
 
@@ -397,6 +421,17 @@ fun ChatsTab(
         if (!peer.isNullOrBlank()) {
             onConsumedPendingPeer()
             startDirectWith(peer)
+        }
+    }
+
+    LaunchedEffect(pendingChatId, conversations) {
+        val chatId = pendingChatId
+        if (!chatId.isNullOrBlank()) {
+            val match = conversations.firstOrNull { it.id == chatId || it.peer == chatId }
+            if (match != null) {
+                onConsumedPendingChatId()
+                selectChat(match)
+            }
         }
     }
 
@@ -677,13 +712,24 @@ fun ChatsTab(
                                 Avatar(chat.title, size = 36.dp, isGroup = chat.isGroup)
                                 Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = chat.title,
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = chat.title,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (selectedChatMuted) {
+                                            Spacer(Modifier.width(6.dp))
+                                            Icon(
+                                                imageVector = Icons.Outlined.NotificationsOff,
+                                                contentDescription = "Muted",
+                                                tint = SocialColors.TextMuted,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
                                     Text(
                                         text = if (chat.isGroup) chat.peer else chat.state,
                                         fontSize = 12.sp,
@@ -715,6 +761,19 @@ fun ChatsTab(
                                                     infoGroupDetails = runCatching { account.groupDetails(chat.id) }.getOrNull()
                                                 }
                                             }
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(if (selectedChatMuted) "Unmute notifications" else "Mute notifications") },
+                                        leadingIcon = {
+                                            Icon(
+                                                if (selectedChatMuted) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsOff,
+                                                contentDescription = null,
+                                            )
+                                        },
+                                        onClick = {
+                                            overflowOpen = false
+                                            toggleMuteFor(chat)
                                         },
                                     )
                                     DropdownMenuItem(
@@ -1236,6 +1295,9 @@ fun ChatsTab(
             },
             dismissButton = {
                 Row {
+                    TextButton(
+                        onClick = { toggleMuteFor(chat) },
+                    ) { Text(if (selectedChatMuted) "Unmute" else "Mute") }
                     TextButton(
                         onClick = {
                             infoChat = null

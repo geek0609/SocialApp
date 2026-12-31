@@ -48,6 +48,8 @@ import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -87,10 +89,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.nosial.socialapp.model.AccountProfile
+import net.nosial.socialapp.model.NotificationDeduplicator
 import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.model.SocialBackend
 import net.nosial.socialapp.model.SyncStatus
 import net.nosial.socialapp.platform.DeviceSession
+import net.nosial.socialapp.platform.NotificationTapTarget
+import net.nosial.socialapp.platform.PlatformNotifications
 import net.nosial.socialapp.theme.LocalAppUiSettings
 import net.nosial.socialapp.theme.SocialColors
 
@@ -123,6 +128,9 @@ fun SocialShell(
     idleTimeoutOverrideMs: Long? = null,
     notice: String? = null,
     onNoticeShown: () -> Unit = {},
+    pendingRoute: NotificationTapTarget? = null,
+    onConsumedRoute: () -> Unit = {},
+    resumeTick: Int = 0,
     onPrefsChange: ((AccountPrefs) -> Unit)? = null,
     onAccentChange: ((String, Color) -> Unit)? = null,
     onIdleTimeoutChange: ((Int) -> Unit)? = null,
@@ -142,12 +150,50 @@ fun SocialShell(
     var syncStatus by remember { mutableStateOf<SyncStatus?>(null) }
     var chatRevision by remember { mutableIntStateOf(0) }
     var inboxRevision by remember { mutableIntStateOf(0) }
+    var unreadNotifications by remember { mutableIntStateOf(0) }
+    var visibleChatId by remember { mutableStateOf<String?>(null) }
     var signingOut by remember { mutableStateOf(false) }
     var showAccountSheet by remember { mutableStateOf(false) }
     var lastActivity by remember { mutableStateOf(TimeSource.Monotonic.markNow()) }
+    val deduplicator = remember(account) { NotificationDeduplicator() }
 
     var pendingChatPeer by remember { mutableStateOf<String?>(null) }
+    var pendingChatId by remember { mutableStateOf<String?>(null) }
     var pendingMailTo by remember { mutableStateOf<String?>(null) }
+    var pendingNotificationId by remember { mutableStateOf<String?>(null) }
+
+    suspend fun refreshNotificationsAndDeliver(syncRemote: Boolean) {
+        val stacks = runCatching {
+            if (syncRemote) account.syncNotifications() else account.listNotificationStacks()
+        }.getOrDefault(emptyList())
+        val alerts = runCatching { account.listAlerts(sync = syncRemote) }.getOrDefault(emptyList())
+        val fallbackUnread = stacks.sumOf { it.unreadCount } + alerts.size
+        unreadNotifications = runCatching { account.unreadNotifications() }.getOrDefault(fallbackUnread)
+
+        val mutedKeys = stacks.filter { it.muted }.map { it.key }.toSet()
+        val combined = buildList {
+            addAll(alerts)
+            for (st in stacks) {
+                if (!st.muted) addAll(st.entries)
+            }
+        }
+        val (toShow, toDismiss) = deduplicator.planDeliveries(
+            items = combined,
+            mutedKeys = mutedKeys,
+            visibleChatId = if (tab == 0) visibleChatId else null,
+            accountSlotId = activeSlotId.orEmpty(),
+            accountAddress = profile?.address.orEmpty(),
+            notificationsEnabled = accountPrefs.notificationsEnabled,
+            redactPreviews = accountPrefs.redactPreviews,
+            accountLocked = false,
+        )
+        if (toDismiss.isNotEmpty()) {
+            runCatching { account.dismissAlerts(toDismiss) }
+        }
+        for (req in toShow) {
+            PlatformNotifications.show(req)
+        }
+    }
 
     fun refreshProfile() {
         runCatching { account.profile() }.onSuccess { p ->
@@ -164,6 +210,34 @@ fun SocialShell(
     LaunchedEffect(account) {
         refreshProfile()
         runCatching { account.syncStatus() }.onSuccess { syncStatus = it }
+        refreshNotificationsAndDeliver(syncRemote = true)
+        PlatformNotifications.configureBackgroundSync(
+            enabled = accountPrefs.notificationsEnabled,
+            hasPushDistributor = accountPrefs.pushEndpoint.isNotBlank() || PlatformNotifications.availablePushDistributors().isNotEmpty(),
+        )
+    }
+
+    LaunchedEffect(resumeTick) {
+        if (resumeTick > 0) {
+            chatRevision++
+            inboxRevision++
+            refreshNotificationsAndDeliver(syncRemote = true)
+        }
+    }
+
+    LaunchedEffect(pendingRoute, activeSlotId) {
+        val route = pendingRoute ?: return@LaunchedEffect
+        if (route.accountSlotId.isNotBlank() && activeSlotId != null && route.accountSlotId != activeSlotId) {
+            return@LaunchedEffect
+        }
+        tab = route.tab.coerceIn(0, Destinations.lastIndex)
+        if (route.chatId.isNotBlank()) {
+            pendingChatId = route.chatId
+        }
+        if (route.notificationId.isNotBlank()) {
+            pendingNotificationId = route.notificationId
+        }
+        onConsumedRoute()
     }
 
     // Account-scoped live update follower backed by Keeper's durable delta hub (replaces 8s polling).
@@ -179,21 +253,28 @@ fun SocialShell(
                 seq = maxOf(seq, deltas.maxOf { it.seq })
                 var touchChats = false
                 var touchInbox = false
+                var touchAlerts = false
                 var touchProfile = false
                 for (delta in deltas) {
                     when (delta.kind) {
                         "direct", "space", "outbox" -> touchChats = true
+                        "alerts" -> {
+                            touchAlerts = true
+                            touchInbox = true
+                        }
                         "inbox" -> touchInbox = true
                         "account" -> touchProfile = true
                         "reset", "resync" -> {
                             touchChats = true
                             touchInbox = true
+                            touchAlerts = true
                             touchProfile = true
                         }
                     }
                 }
                 if (touchChats) chatRevision++
                 if (touchInbox) inboxRevision++
+                if (touchAlerts || touchInbox) refreshNotificationsAndDeliver(syncRemote = false)
                 if (touchProfile) refreshProfile()
             } else {
                 // Keep empty-returning fakes from tight-looping while still responsive to real streams.
@@ -253,6 +334,15 @@ fun SocialShell(
         if (signingOut) return
         signingOut = true
         scope.launch {
+            if (accountPrefs.pushEndpoint.isNotBlank()) {
+                runCatching { account.setPushEndpoint(null) }
+                onPrefsChange?.invoke(accountPrefs.copy(pushEndpoint = ""))
+            }
+            val slot = activeSlotId
+            if (!slot.isNullOrBlank()) {
+                runCatching { PlatformNotifications.unregisterPush(slot) }
+                runCatching { PlatformNotifications.cancelAllForAccount(slot) }
+            }
             val removed = runCatching { session.forgetCurrent() }.isSuccess
             val revoked = runCatching { account.signOut() }.isSuccess
             val warning = buildList {
@@ -303,8 +393,13 @@ fun SocialShell(
                     accountAvatar = mobileAvatarSlot,
                     pendingPeer = pendingChatPeer,
                     onConsumedPendingPeer = { pendingChatPeer = null },
+                    pendingChatId = pendingChatId,
+                    onConsumedPendingChatId = { pendingChatId = null },
                     liveRevision = chatRevision,
                     syncStatus = syncStatus,
+                    onVisibleChatChange = { chatId ->
+                        visibleChatId = chatId
+                    },
                     onRetryOutbox = {
                         scope.launch {
                             runCatching { account.retryOutbox() }
@@ -336,6 +431,14 @@ fun SocialShell(
                     pendingComposeTo = pendingMailTo,
                     onConsumedPendingCompose = { pendingMailTo = null },
                     liveRevision = inboxRevision,
+                    unreadNotifications = unreadNotifications,
+                    pendingNotificationId = pendingNotificationId,
+                    onConsumedPendingNotification = { pendingNotificationId = null },
+                    onOpenChat = { chatId ->
+                        pendingChatId = chatId
+                        tab = 0
+                    },
+                    onUnreadNotificationsChange = { unreadNotifications = it },
                     onToast = ::showToast,
                 )
                 2 -> BoardsTab(
@@ -364,6 +467,7 @@ fun SocialShell(
                     backend = backend,
                     wide = wide,
                     profile = profile,
+                    activeSlotId = activeSlotId,
                     trafficLedger = trafficLedger,
                     accountPrefs = accountPrefs,
                     onPrefsChange = onPrefsChange,
@@ -394,10 +498,25 @@ fun SocialShell(
                                 selected = tab == idx,
                                 onClick = { tab = idx },
                                 icon = {
-                                    Icon(
-                                        imageVector = if (tab == idx) dest.selectedIcon else dest.icon,
-                                        contentDescription = dest.label,
-                                    )
+                                    if (idx == 1 && unreadNotifications > 0) {
+                                        BadgedBox(
+                                            badge = {
+                                                Badge(modifier = Modifier.testTag("inbox_unread_badge")) {
+                                                    Text(if (unreadNotifications > 99) "99+" else "$unreadNotifications")
+                                                }
+                                            },
+                                        ) {
+                                            Icon(
+                                                imageVector = if (tab == idx) dest.selectedIcon else dest.icon,
+                                                contentDescription = dest.label,
+                                            )
+                                        }
+                                    } else {
+                                        Icon(
+                                            imageVector = if (tab == idx) dest.selectedIcon else dest.icon,
+                                            contentDescription = dest.label,
+                                        )
+                                    }
                                 },
                                 label = { Text(dest.label) },
                                 colors = NavigationBarItemDefaults.colors(
@@ -432,10 +551,25 @@ fun SocialShell(
                                 selected = tab == idx,
                                 onClick = { tab = idx },
                                 icon = {
-                                    Icon(
-                                        imageVector = if (tab == idx) dest.selectedIcon else dest.icon,
-                                        contentDescription = dest.label,
-                                    )
+                                    if (idx == 1 && unreadNotifications > 0) {
+                                        BadgedBox(
+                                            badge = {
+                                                Badge(modifier = Modifier.testTag("inbox_unread_badge")) {
+                                                    Text(if (unreadNotifications > 99) "99+" else "$unreadNotifications")
+                                                }
+                                            },
+                                        ) {
+                                            Icon(
+                                                imageVector = if (tab == idx) dest.selectedIcon else dest.icon,
+                                                contentDescription = dest.label,
+                                            )
+                                        }
+                                    } else {
+                                        Icon(
+                                            imageVector = if (tab == idx) dest.selectedIcon else dest.icon,
+                                            contentDescription = dest.label,
+                                        )
+                                    }
                                 },
                                 label = { Text(dest.label) },
                             )

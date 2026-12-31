@@ -254,6 +254,45 @@ private fun uniffi.socialapp_core.SyncStatus.toModel(): SyncStatus = SyncStatus(
     retainedMailCount = retainedMailCount.toInt(),
 )
 
+private fun uniffi.socialapp_core.NotificationActionItem.toModel(): NotificationActionItem = NotificationActionItem(
+    id = id,
+    label = label,
+    style = style,
+    kind = kind,
+    command = command,
+)
+
+private fun uniffi.socialapp_core.NotificationItem.toModel(): NotificationItem = NotificationItem(
+    id = id,
+    messageId = messageId,
+    threadId = threadId,
+    sender = sender,
+    category = category,
+    title = title,
+    text = text,
+    link = link,
+    targetChat = targetChat,
+    participants = participants,
+    count = count,
+    time = time,
+    read = read,
+    verified = verified,
+    isAlert = isAlert,
+    unsubscribable = unsubscribable,
+    answeredAction = answeredAction,
+    actions = actions.map { it.toModel() },
+)
+
+private fun uniffi.socialapp_core.NotificationStackItem.toModel(): NotificationStackItem = NotificationStackItem(
+    key = key,
+    sender = sender,
+    threadId = threadId,
+    muted = muted,
+    unreadCount = unreadCount.toInt(),
+    latestTime = latestTime,
+    entries = entries.map { it.toModel() },
+)
+
 private fun AnswerQuestion.toCore(): Questions = object : Questions {
     override suspend fun answer(question: uniffi.socialapp_core.ServerQuestion): String? {
         val kind = when (question.kind) {
@@ -607,6 +646,58 @@ private class UniffiSocialAccount(private val raw: Account) : SocialAccount {
 
     override suspend fun setDiscoverable(discoverable: Boolean) = mapErrors {
         raw.setDiscoverable(discoverable)
+    }
+
+    override suspend fun syncNotifications(): List<NotificationStackItem> = mapErrors {
+        raw.syncNotifications().map { it.toModel() }
+    }
+
+    override suspend fun listNotificationStacks(): List<NotificationStackItem> = mapErrors {
+        raw.listNotificationStacks().map { it.toModel() }
+    }
+
+    override suspend fun unreadNotifications(): Int = mapErrors {
+        raw.unreadNotifications().toInt()
+    }
+
+    override suspend fun setNotificationsRead(ids: List<String>, read: Boolean) = mapErrors {
+        raw.setNotificationsRead(ids, read)
+    }
+
+    override suspend fun deleteNotifications(ids: List<String>) = mapErrors {
+        raw.deleteNotifications(ids)
+    }
+
+    override suspend fun setNotificationMuted(id: String, muted: Boolean) = mapErrors {
+        raw.setNotificationMuted(id, muted)
+    }
+
+    override suspend fun listAlerts(sync: Boolean): List<NotificationItem> = mapErrors {
+        raw.listAlerts(sync).map { it.toModel() }
+    }
+
+    override suspend fun dismissAlerts(ids: List<String>) = mapErrors {
+        raw.dismissAlerts(ids)
+    }
+
+    override suspend fun markChatRead(chatId: String) = mapErrors {
+        raw.markChatRead(chatId)
+    }
+
+    override suspend fun setChatMuted(chatId: String, muted: Boolean) = mapErrors {
+        raw.setChatMuted(chatId, muted)
+    }
+
+    override suspend fun isChatMuted(chatId: String): Boolean = mapErrors {
+        raw.isChatMuted(chatId)
+    }
+
+    override suspend fun actOnNotification(id: String, actionId: String) = mapErrors {
+        raw.actOnNotification(id, actionId)
+    }
+
+    override suspend fun setPushEndpoint(endpoint: String?): Boolean = mapErrors {
+        raw.setPushEndpoint(endpoint)
     }
 
     override suspend fun disconnect() = mapErrors { raw.disconnect() }

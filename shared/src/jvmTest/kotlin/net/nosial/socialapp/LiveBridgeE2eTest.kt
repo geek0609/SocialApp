@@ -317,6 +317,62 @@ class LiveBridgeE2eTest {
     }
 
     @Test
+    fun notificationsMuteAlertsAndPushEndpointLifecycleWork() = runBlocking {
+        val dnsMocks = testServers()
+        val backend = UniffiSocialBackend
+        val root = Files.createTempDirectory("socialapp-m03-notif-").toFile()
+        try {
+            val stamp = System.currentTimeMillis()
+            val aliceAddr = "m03a$stamp@coffee.com"
+            val bobAddr = "m03b$stamp@coffee.com"
+            val aliceDir = File(root, "alice").apply { mkdirs() }.absolutePath
+            val bobDir = File(root, "bob").apply { mkdirs() }.absolutePath
+
+            val aliceReg = backend.prepareRegistration(aliceAddr, aliceDir, dnsMocks)
+            val bobReg = backend.prepareRegistration(bobAddr, bobDir, dnsMocks)
+            val alice = backend.completeRegistration(aliceReg.key, aliceReg.recovery, aliceDir, dnsMocks, ::acceptDefaultChallenges)
+            val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, dnsMocks, ::acceptDefaultChallenges)
+            alice.setDiscoverable(true)
+            bob.setDiscoverable(true)
+
+            // Notification stacks & alerts sync cleanly on a fresh account
+            val stacks = alice.syncNotifications()
+            assertTrue(stacks.size >= 0)
+            val alerts = alice.listAlerts(sync = true)
+            assertTrue(alerts.size >= 0)
+
+            // Public group alert mute & unmute round-trip
+            val group = alice.createGroup("m03grp$stamp", "M03 Group", "Notification test")
+            assertEquals(false, alice.isChatMuted(group.id))
+            alice.setChatMuted(group.id, true)
+            assertEquals(true, alice.isChatMuted(group.id))
+            alice.setChatMuted(group.id, false)
+            assertEquals(false, alice.isChatMuted(group.id))
+
+            // Direct conversation mute & unmute round-trip
+            val direct = alice.startChat(bobAddr)
+            assertEquals(false, alice.isChatMuted(direct.id))
+            alice.setChatMuted(direct.id, true)
+            assertEquals(true, alice.isChatMuted(direct.id))
+            alice.setChatMuted(direct.id, false)
+            assertEquals(false, alice.isChatMuted(direct.id))
+
+            // UnifiedPush endpoint register, rotate and unregister against the real server
+            val registered = alice.setPushEndpoint("https://push.coffee.com/up/device-1")
+            assertTrue(registered)
+            val rotated = alice.setPushEndpoint("https://push.coffee.com/up/device-2")
+            assertTrue(rotated)
+            val unregistered = alice.setPushEndpoint(null)
+            assertTrue(unregistered)
+
+            alice.signOut()
+            bob.signOut()
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun fullLiveFlowAgainstTestServer() = runBlocking {
         val dnsMocks = testServers()
         val backend = UniffiSocialBackend

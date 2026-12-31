@@ -16,15 +16,23 @@ import org.jetbrains.skia.Surface
 import uniffi.socialapp_core.chooseFile
 import uniffi.socialapp_core.deleteDeviceKey
 import uniffi.socialapp_core.deviceKey
+import java.awt.Color as AwtColor
 import java.awt.Cursor
 import java.awt.FileDialog
 import java.awt.Frame
+import java.awt.GraphicsEnvironment
+import java.awt.MenuItem
+import java.awt.PopupMenu
+import java.awt.SystemTray
+import java.awt.TrayIcon
 import java.awt.Window
+import java.awt.image.BufferedImage
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import javax.swing.SwingUtilities
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -39,6 +47,119 @@ actual fun systemKeychain(directory: String): DeviceKeychain = object : DeviceKe
 
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) = Unit
+
+object DesktopTrayHost {
+    @Volatile
+    private var trayIcon: TrayIcon? = null
+
+    @Volatile
+    private var lastTapTarget: NotificationTapTarget? = null
+
+    @Volatile
+    private var onTapTarget: ((NotificationTapTarget) -> Unit)? = null
+
+    fun install(
+        onOpen: () -> Unit,
+        onQuit: () -> Unit,
+        onNotificationClick: (NotificationTapTarget) -> Unit,
+    ): Boolean {
+        if (GraphicsEnvironment.isHeadless() || !SystemTray.isSupported()) return false
+        onTapTarget = onNotificationClick
+        if (trayIcon != null) return true
+        return runCatching {
+            val iconImage = BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB).apply {
+                val g = createGraphics()
+                g.color = AwtColor(0xE9, 0x3D, 0x82)
+                g.fillOval(1, 1, 14, 14)
+                g.color = AwtColor.WHITE
+                g.fillOval(5, 5, 6, 6)
+                g.dispose()
+            }
+            val menu = PopupMenu().apply {
+                add(MenuItem("Open SocialApp").apply { addActionListener { onOpen() } })
+                addSeparator()
+                add(MenuItem("Quit").apply { addActionListener { onQuit() } })
+            }
+            val icon = TrayIcon(iconImage, "SocialApp", menu).apply {
+                isImageAutoSize = true
+                addActionListener {
+                    val target = lastTapTarget
+                    onOpen()
+                    if (target != null) {
+                        lastTapTarget = null
+                        onTapTarget?.invoke(target)
+                    }
+                }
+            }
+            SystemTray.getSystemTray().add(icon)
+            trayIcon = icon
+            true
+        }.getOrDefault(false)
+    }
+
+    fun uninstall() {
+        val icon = trayIcon ?: return
+        trayIcon = null
+        onTapTarget = null
+        runCatching { SystemTray.getSystemTray().remove(icon) }
+    }
+
+    internal fun showNotification(request: SystemNotificationRequest) {
+        if (GraphicsEnvironment.isHeadless()) return
+        lastTapTarget = NotificationTapTarget(
+            accountSlotId = request.accountSlotId,
+            tab = request.targetTab,
+            chatId = request.targetChatId,
+            notificationId = request.targetNotificationId,
+        )
+        val icon = trayIcon
+        if (icon != null) {
+            SwingUtilities.invokeLater {
+                runCatching { icon.displayMessage(request.title, request.body, TrayIcon.MessageType.INFO) }
+            }
+            return
+        }
+        val os = System.getProperty("os.name").orEmpty().lowercase(Locale.US)
+        if (os.contains("linux")) {
+            runCatching {
+                ProcessBuilder("notify-send", "-a", "SocialApp", request.title, request.body)
+                    .redirectErrorStream(true)
+                    .start()
+            }
+        }
+    }
+}
+
+actual object PlatformNotifications {
+    private val shownByAccount = ConcurrentHashMap<String, MutableSet<String>>()
+
+    actual fun permissionState(): NotificationPermissionState = NotificationPermissionState.NotApplicable
+
+    actual suspend fun requestPermission(): NotificationPermissionState = NotificationPermissionState.NotApplicable
+
+    actual fun show(request: SystemNotificationRequest) {
+        shownByAccount.computeIfAbsent(request.accountSlotId) { ConcurrentHashMap.newKeySet() }.add(request.id)
+        DesktopTrayHost.showNotification(request)
+    }
+
+    actual fun cancel(id: String) {
+        shownByAccount.values.forEach { it.remove(id) }
+    }
+
+    actual fun cancelAllForAccount(accountSlotId: String) {
+        shownByAccount.remove(accountSlotId)
+    }
+
+    actual fun configureBackgroundSync(enabled: Boolean, hasPushDistributor: Boolean) = Unit
+
+    actual fun availablePushDistributors(): List<String> = emptyList()
+
+    actual fun registerPushDistributor(distributor: String, accountSlotId: String): Boolean = false
+
+    actual fun unregisterPush(accountSlotId: String) = Unit
+
+    actual fun isTraySupported(): Boolean = !GraphicsEnvironment.isHeadless() && SystemTray.isSupported()
+}
 
 actual object PlatformEnv {
     private val dataRoot: File by lazy {

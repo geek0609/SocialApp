@@ -119,6 +119,7 @@ fun MoreTab(
     backend: SocialBackend,
     wide: Boolean,
     profile: AccountProfile?,
+    activeSlotId: String? = null,
     trafficLedger: TrafficLedger? = null,
     accountPrefs: AccountPrefs = AccountPrefs(),
     onPrefsChange: ((AccountPrefs) -> Unit)? = null,
@@ -260,6 +261,7 @@ fun MoreTab(
                 account = account,
                 session = session,
                 profile = profile,
+                activeSlotId = activeSlotId,
                 trafficLedger = trafficLedger,
                 accountPrefs = accountPrefs,
                 onPrefsChange = onPrefsChange,
@@ -748,6 +750,7 @@ private fun SettingsPane(
     account: SocialAccount,
     session: DeviceSession,
     profile: AccountProfile?,
+    activeSlotId: String?,
     trafficLedger: TrafficLedger?,
     accountPrefs: AccountPrefs,
     onPrefsChange: ((AccountPrefs) -> Unit)?,
@@ -896,6 +899,14 @@ private fun SettingsPane(
             }
 
             DeviceSettings(account)
+
+            NotificationSettingsCard(
+                account = account,
+                slotId = activeSlotId,
+                prefs = accountPrefs,
+                onPrefsChange = onPrefsChange,
+                onToast = onToast,
+            )
 
             AccountSecuritySettings(
                 account = account,

@@ -30,6 +30,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -46,6 +47,7 @@ import net.nosial.socialapp.model.*
 import net.nosial.socialapp.platform.AccountPrefs
 import net.nosial.socialapp.platform.AccountStore
 import net.nosial.socialapp.platform.DeviceSession
+import net.nosial.socialapp.platform.NotificationTapTarget
 import net.nosial.socialapp.platform.PickedFile
 import net.nosial.socialapp.platform.PlatformEnv
 import net.nosial.socialapp.theme.AppUiSettings
@@ -237,6 +239,58 @@ private class FakeAccount(
     var otpEnabledCount = 0
     var scheduledEraseAt: Long? = null
     var pendingHostKeyChanges: MutableList<HostKeyChangeInfo> = mutableListOf()
+    var notificationStacks: MutableList<NotificationStackItem> = mutableListOf()
+    var activeAlerts: MutableList<NotificationItem> = mutableListOf()
+    val actedActions: MutableList<Pair<String, String>> = mutableListOf()
+    val mutedChats: MutableSet<String> = mutableSetOf()
+    val readChats: MutableList<String> = mutableListOf()
+    val registeredPushEndpoints: MutableList<String?> = mutableListOf()
+
+    override suspend fun syncNotifications(): List<NotificationStackItem> = notificationStacks.toList()
+    override suspend fun listNotificationStacks(): List<NotificationStackItem> = notificationStacks.toList()
+    override suspend fun unreadNotifications(): Int = notificationStacks.sumOf { it.unreadCount } + activeAlerts.size
+    override suspend fun setNotificationsRead(ids: List<String>, read: Boolean) {
+        notificationStacks = notificationStacks.map { st ->
+            val updated = st.entries.map { if (it.id in ids) it.copy(read = read) else it }
+            st.copy(entries = updated, unreadCount = updated.count { !it.read })
+        }.toMutableList()
+    }
+    override suspend fun deleteNotifications(ids: List<String>) {
+        notificationStacks = notificationStacks.mapNotNull { st ->
+            val rem = st.entries.filterNot { it.id in ids }
+            if (rem.isEmpty()) null else st.copy(entries = rem, unreadCount = rem.count { !it.read })
+        }.toMutableList()
+    }
+    override suspend fun setNotificationMuted(id: String, muted: Boolean) {
+        notificationStacks = notificationStacks.map { st ->
+            if (st.entries.any { it.id == id }) st.copy(muted = muted) else st
+        }.toMutableList()
+    }
+    override suspend fun listAlerts(sync: Boolean): List<NotificationItem> = activeAlerts.toList()
+    override suspend fun dismissAlerts(ids: List<String>) {
+        if (ids.isEmpty()) activeAlerts.clear() else activeAlerts.removeAll { it.id in ids }
+    }
+    override suspend fun markChatRead(chatId: String) {
+        readChats += chatId
+        activeAlerts.removeAll { it.targetChat == chatId }
+    }
+    override suspend fun setChatMuted(chatId: String, muted: Boolean) {
+        if (muted) mutedChats += chatId else mutedChats -= chatId
+    }
+    override suspend fun isChatMuted(chatId: String): Boolean = chatId in mutedChats
+    override suspend fun actOnNotification(id: String, actionId: String) {
+        actedActions += id to actionId
+        notificationStacks = notificationStacks.map { st ->
+            val updated = st.entries.map {
+                if (it.id == id) it.copy(answeredAction = actionId, read = true) else it
+            }
+            st.copy(entries = updated, unreadCount = updated.count { !it.read })
+        }.toMutableList()
+    }
+    override suspend fun setPushEndpoint(endpoint: String?): Boolean {
+        registeredPushEndpoints += endpoint
+        return true
+    }
 
     override suspend fun serverDetails(): ServerDetails = ServerDetails(
         domain = accountAddress.substringAfter('@', "nosial.net"),
@@ -1484,6 +1538,118 @@ class SocialAppUiTest {
             waitUntil(timeoutMillis = 5_000) { account.retryOutboxCalls == 1 }
             onNodeWithText("Sync devices").performClick()
             waitUntil(timeoutMillis = 5_000) { account.reconcileHistoryCalls == 1 }
+        }
+    }
+
+    @Test
+    fun notificationStacksVerifiedActionsAlertsChatMuteAndPushEndpointWork() = withSession { session ->
+        val account = FakeAccount().apply {
+            activeAlerts += NotificationItem(
+                id = "alert-1",
+                messageId = "alert-1",
+                threadId = "t-alert",
+                sender = "nosial.net",
+                category = "chats.mention",
+                title = "Mention in Lounge",
+                text = "Alice mentioned you",
+                targetChat = "#lounge@nosial.net",
+                time = 1_798_500_000_000L,
+                verified = true,
+                isAlert = true,
+            )
+            notificationStacks += NotificationStackItem(
+                key = "nosial.net/t-inv",
+                sender = "nosial.net",
+                threadId = "t-inv",
+                muted = false,
+                unreadCount = 1,
+                latestTime = 1_798_500_000_000L,
+                entries = listOf(
+                    NotificationItem(
+                        id = "notif-1",
+                        messageId = "notif-1",
+                        threadId = "t-inv",
+                        sender = "nosial.net",
+                        category = "chats.invited",
+                        title = "Group invitation",
+                        text = "You were invited to Developers",
+                        time = 1_798_500_000_000L,
+                        read = false,
+                        verified = true,
+                        isAlert = false,
+                        unsubscribable = true,
+                        actions = listOf(
+                            NotificationActionItem("accept", "Accept", "primary", "client", "chats.join"),
+                            NotificationActionItem("decline", "Decline", "danger", "client", "chats.decline"),
+                        ),
+                    ),
+                ),
+            )
+        }
+        runComposeUiTest {
+            val state = AppState(initialSession = session, initialAccount = account)
+            setContent {
+                Box(modifier = Modifier.size(1200.dp, 800.dp)) {
+                    SocialAppRoot(
+                        backend = FakeBackend(resumedAccount = account),
+                        state = state,
+                        useCustomFont = false,
+                    )
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag("inbox_unread_badge", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // Open Inbox -> Notifications, verify active alert + verified stack action
+            onNodeWithText("Inbox").performClick()
+            waitForIdle()
+            onNodeWithText("Notifications (2)").performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Mention in Lounge").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Dismiss").performClick()
+            waitUntil(timeoutMillis = 5_000) { account.activeAlerts.isEmpty() }
+
+            onNodeWithText("Group invitation").performClick()
+            waitForIdle()
+            onNodeWithText("Accept").performClick()
+            waitUntil(timeoutMillis = 5_000) { account.actedActions == listOf("notif-1" to "accept") }
+            onNodeWithText("Answered: accept").assertIsDisplayed()
+
+            // Notification tap routes straight to Chats and opens the target conversation
+            state.routeFromNotification(
+                NotificationTapTarget(
+                    accountSlotId = "",
+                    tab = 0,
+                    chatId = "#lounge@nosial.net",
+                ),
+            )
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("ColA").fetchSemanticsNodes().isNotEmpty()
+            }
+            assertTrue("#lounge@nosial.net" in account.readChats)
+
+            // Mute chat from overflow menu
+            onNodeWithContentDescription("More").performClick()
+            waitForIdle()
+            onNodeWithText("Mute notifications").performClick()
+            waitUntil(timeoutMillis = 5_000) { "#lounge@nosial.net" in account.mutedChats }
+
+            // Configure and unregister UnifiedPush endpoint in Settings
+            onNodeWithText("More").performClick()
+            waitForIdle()
+            onNodeWithText("Account security & lifecycle").performScrollTo()
+            onNodeWithTag("push_endpoint_field").performScrollTo().performTextInput("https://push.nosial.net/up/tok")
+            waitForIdle()
+            onNodeWithText("Register endpoint").performScrollTo().assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
+            waitUntil(timeoutMillis = 5_000) {
+                account.registeredPushEndpoints.lastOrNull() == "https://push.nosial.net/up/tok"
+            }
+            onNodeWithText("Unregister").performScrollTo().assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
+            waitUntil(timeoutMillis = 5_000) {
+                account.registeredPushEndpoints.size >= 2 && account.registeredPushEndpoints.last() == null
+            }
         }
     }
 }

@@ -3,6 +3,7 @@ use rsocialbox::{
     client::{
         history::LocalHistory,
         inbox::{mail_folder, MailDraft, MailboxEntry, VerificationStatus},
+        notifications::{NotificationEntry, NotificationStack},
         Bots, ChallengeHandler, Document, PortableStatus, RecoveryCode, SpaceMethods, StreamUpdate,
     },
     files::{
@@ -11,10 +12,12 @@ use rsocialbox::{
     },
     objects::{
         markup::{escape as escape_markup, plain_text as markup_plain_text, render as render_markup, Node as SbMarkupNode},
-        AuthorStatus, BoardItemView, BoardSettings, BoardSort, Challenge, ChatCall, ChatContent,
-        ChatMessageType, ChatMessageView, ChatSettings, ChatType, ContactTrust, DeliveryStatus,
-        FileReference, InputType, MailContent, MediaInfo, MediaType, P2pCallOutcome, P2pMediaType,
-        stream, PeerAddress, SessionFlag, Shareable, ShareableType, SpaceAddress, TextFormat, UpdateCursor,
+        Address, AuthorStatus, BoardItemView, BoardSettings, BoardSort, Challenge, ChatCall,
+        ChatContent, ChatMessageType, ChatMessageView, ChatSettings, ChatType, ContactTrust,
+        DeliveryStatus, FileReference, InputType, MailContent, MediaInfo, MediaType,
+        NotificationActionStyle, NotificationActionType, P2pCallOutcome, P2pMediaType, stream,
+        PeerAddress, SessionFlag, Shareable, ShareableType, SpaceAddress, SpaceType, TextFormat,
+        UpdateCursor,
     },
     protocol::{now_ms, TransportType},
     resolver::{
@@ -385,6 +388,48 @@ pub struct SyncStatus {
     pub retained_mail_count: u32,
 }
 
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct NotificationActionItem {
+    pub id: String,
+    pub label: String,
+    pub style: String,
+    pub kind: String,
+    pub command: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct NotificationItem {
+    pub id: String,
+    pub message_id: String,
+    pub thread_id: String,
+    pub sender: String,
+    pub category: String,
+    pub title: String,
+    pub text: String,
+    pub link: String,
+    pub target_chat: String,
+    pub participants: Vec<String>,
+    pub count: i64,
+    pub time: i64,
+    pub read: bool,
+    pub verified: bool,
+    pub is_alert: bool,
+    pub unsubscribable: bool,
+    pub answered_action: String,
+    pub actions: Vec<NotificationActionItem>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct NotificationStackItem {
+    pub key: String,
+    pub sender: String,
+    pub thread_id: String,
+    pub muted: bool,
+    pub unread_count: u32,
+    pub latest_time: i64,
+    pub entries: Vec<NotificationItem>,
+}
+
 const DELTA_CAPACITY: usize = 128;
 
 struct DeltaState {
@@ -548,7 +593,9 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 fn classify_stream(name: &str) -> &'static str {
     if name == stream::DIRECT {
         "direct"
-    } else if name == stream::INBOX || name == stream::ALERTS {
+    } else if name == stream::ALERTS {
+        "alerts"
+    } else if name == stream::INBOX {
         "inbox"
     } else if name == stream::ACCOUNT || name == stream::SYNC {
         "account"
@@ -572,12 +619,17 @@ async fn keep_streams(
         }
         if restore_direct(&client, &restored).await.is_ok() {
             hub.mark_synced();
-            // Reconcile pending cross-device direct handoffs if connected.
+            // Reconcile pending cross-device direct handoffs and alerts if connected.
             if client.is_connected() {
                 let _ = client.chats().answer_handoffs().await;
                 if let Ok(recovered) = client.chats().complete_handoffs().await {
                     if !recovered.is_empty() {
                         hub.publish("direct", stream::DIRECT.into(), 0, false);
+                    }
+                }
+                if let Ok(alerts) = client.notifications().sync_alerts().await {
+                    if !alerts.is_empty() {
+                        hub.publish("alerts", stream::ALERTS.into(), 0, false);
                     }
                 }
             }
@@ -588,6 +640,8 @@ async fn keep_streams(
                         let kind = classify_stream(&page.stream);
                         if page.stream == stream::DIRECT {
                             let _ = client.chats().sync_direct().await;
+                        } else if page.stream == stream::ALERTS {
+                            let _ = client.notifications().open_alerts(&page).await;
                         }
                         hub.publish(kind, page.stream, page.cursor, page.reset);
                     }
@@ -1142,11 +1196,102 @@ async fn lock_account(directory: &str, address: &PeerAddress) -> CoreResult<File
     }
 }
 
+fn register_notification_commands(client: &SocialboxClient) {
+    let notifications = client.notifications();
+    client.chats().register_commands(&notifications);
+    client.boards().register_commands(&notifications);
+}
+
+fn map_notification_item(
+    entry: &NotificationEntry,
+    answered: Option<String>,
+) -> NotificationItem {
+    let content = entry.content.as_ref();
+    let link_str = content
+        .and_then(|c| c.link.as_ref())
+        .map(ToString::to_string)
+        .unwrap_or_default();
+    let target_chat = content
+        .and_then(|c| c.link.as_ref())
+        .and_then(|l| match l.target() {
+            Address::Space(space) if space.kind() == SpaceType::Chat => Some(space.to_string()),
+            _ => None,
+        })
+        .unwrap_or_default();
+    let actions = content
+        .map(|c| {
+            c.actions
+                .iter()
+                .map(|a| {
+                    let style = match a.style {
+                        NotificationActionStyle::Primary => "primary",
+                        NotificationActionStyle::Danger => "danger",
+                        NotificationActionStyle::Default => "default",
+                    };
+                    let kind = match a.kind {
+                        NotificationActionType::Open => "open",
+                        NotificationActionType::Client => "client",
+                        NotificationActionType::Respond => "respond",
+                        NotificationActionType::Unknown => "unknown",
+                    };
+                    let label = a.label.clone().unwrap_or_else(|| match a.id.as_str() {
+                        "open" => "Open".into(),
+                        "accept" => "Accept".into(),
+                        "decline" => "Decline".into(),
+                        other => other.to_owned(),
+                    });
+                    NotificationActionItem {
+                        id: a.id.clone(),
+                        label,
+                        style: style.into(),
+                        kind: kind.into(),
+                        command: a.command.clone().unwrap_or_default(),
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    NotificationItem {
+        id: entry.entry.item.item_uuid.to_string(),
+        message_id: entry.id(),
+        thread_id: entry
+            .thread_uuid()
+            .map(|u| u.to_string())
+            .unwrap_or_default(),
+        sender: entry.sender().to_string(),
+        category: content.map(|c| c.category.clone()).unwrap_or_default(),
+        title: content
+            .and_then(|c| c.title.clone())
+            .unwrap_or_default(),
+        text: content
+            .and_then(|c| c.plain_text())
+            .or_else(|| content.and_then(|c| c.text.clone()))
+            .unwrap_or_default(),
+        link: link_str,
+        target_chat,
+        participants: entry
+            .participants()
+            .iter()
+            .map(ToString::to_string)
+            .collect(),
+        count: content.map_or(1, |c| c.count),
+        time: entry.time(),
+        read: entry.read,
+        verified: entry.is_verified(),
+        is_alert: entry.is_alert(),
+        unsubscribable: content.is_some_and(|c| c.unsubscribable),
+        answered_action: answered.unwrap_or_default(),
+        actions,
+    }
+}
+
 async fn attach(client: SocialboxClient, directory: &str, lock: File) -> CoreResult<Arc<Account>> {
     let address = client.address().ok_or_else(|| err("Account required"))?;
     let history = client
         .open_history(&history_directory(directory, address))
         .await?;
+    register_notification_commands(&client);
     Ok(Arc::new(Account {
         inner: AccountInner {
             keeper: Arc::new(Keeper::start(client.clone(), history, lock)),
@@ -1698,6 +1843,7 @@ async fn attach_existing_history(client: SocialboxClient, lock: File) -> CoreRes
     let history = client
         .history()
         .ok_or_else(|| err("Local history is not open for this account."))?;
+    register_notification_commands(&client);
     Ok(Arc::new(Account {
         inner: AccountInner {
             keeper: Arc::new(Keeper::start(client.clone(), history, lock)),
@@ -2217,6 +2363,71 @@ impl Account {
     pub async fn contacts(&self) -> CoreResult<Vec<ContactItem>> {
         let inner = self.inner.clone();
         on_rt(async move { inner.contacts().await }).await
+    }
+
+    pub async fn sync_notifications(&self) -> CoreResult<Vec<NotificationStackItem>> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.sync_notifications().await }).await
+    }
+
+    pub async fn list_notification_stacks(&self) -> CoreResult<Vec<NotificationStackItem>> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.list_notification_stacks().await }).await
+    }
+
+    pub async fn unread_notifications(&self) -> CoreResult<u32> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.unread_notifications().await }).await
+    }
+
+    pub async fn set_notifications_read(&self, ids: Vec<String>, read: bool) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.set_notifications_read(ids, read).await }).await
+    }
+
+    pub async fn delete_notifications(&self, ids: Vec<String>) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.delete_notifications(ids).await }).await
+    }
+
+    pub async fn set_notification_muted(&self, id: String, muted: bool) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.set_notification_muted(id, muted).await }).await
+    }
+
+    pub async fn list_alerts(&self, sync: bool) -> CoreResult<Vec<NotificationItem>> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.list_alerts(sync).await }).await
+    }
+
+    pub async fn dismiss_alerts(&self, ids: Vec<String>) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.dismiss_alerts(ids).await }).await
+    }
+
+    pub async fn mark_chat_read(&self, chat_id: String) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.mark_chat_read(chat_id).await }).await
+    }
+
+    pub async fn set_chat_muted(&self, chat_id: String, muted: bool) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.set_chat_muted(chat_id, muted).await }).await
+    }
+
+    pub async fn is_chat_muted(&self, chat_id: String) -> CoreResult<bool> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.is_chat_muted(chat_id).await }).await
+    }
+
+    pub async fn act_on_notification(&self, id: String, action_id: String) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.act_on_notification(id, action_id).await }).await
+    }
+
+    pub async fn set_push_endpoint(&self, endpoint: Option<String>) -> CoreResult<bool> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.set_push_endpoint(endpoint).await }).await
     }
 
     pub async fn request_contact(&self, address: String) -> CoreResult<()> {
@@ -3682,6 +3893,226 @@ impl AccountInner {
     pub async fn set_discoverable(&self, discoverable: bool) -> CoreResult<()> {
         self.client.set_discoverable(discoverable).await?;
         Ok(())
+    }
+
+    async fn map_stacks(&self, stacks: Vec<NotificationStack>) -> Vec<NotificationStackItem> {
+        let notifications = self.client.notifications();
+        let mut out = Vec::with_capacity(stacks.len());
+        for stack in stacks {
+            let key = stack.key();
+            let unread_count = count(stack.unread());
+            let latest_time = stack.entries.first().map_or(0, NotificationEntry::time);
+            let mut entries = Vec::with_capacity(stack.entries.len());
+            for entry in &stack.entries {
+                let answered = notifications.answer_of(entry).await.ok().flatten();
+                entries.push(map_notification_item(entry, answered));
+            }
+            out.push(NotificationStackItem {
+                key,
+                sender: stack.sender.to_string(),
+                thread_id: stack
+                    .thread_uuid
+                    .map(|u| u.to_string())
+                    .unwrap_or_default(),
+                muted: stack.muted,
+                unread_count,
+                latest_time,
+                entries,
+            });
+        }
+        out
+    }
+
+    async fn all_notification_entries(&self) -> CoreResult<Vec<NotificationEntry>> {
+        let notifications = self.client.notifications();
+        let mut entries = notifications.list_entries().await.unwrap_or_default();
+        entries.extend(notifications.list_alerts());
+        Ok(entries)
+    }
+
+    fn matches_notification_id(entry: &NotificationEntry, id: &str) -> bool {
+        entry.entry.item.item_uuid.to_string() == id || entry.id() == id
+    }
+
+    pub async fn sync_notifications(&self) -> CoreResult<Vec<NotificationStackItem>> {
+        let notifications = self.client.notifications();
+        let stacks = if self.client.is_connected() {
+            let _ = notifications.sync_alerts().await;
+            match notifications.sync().await {
+                Ok(s) => s,
+                Err(_) => notifications.list_stacks().await?,
+            }
+        } else {
+            notifications.list_stacks().await?
+        };
+        Ok(self.map_stacks(stacks).await)
+    }
+
+    pub async fn list_notification_stacks(&self) -> CoreResult<Vec<NotificationStackItem>> {
+        let stacks = self.client.notifications().list_stacks().await?;
+        Ok(self.map_stacks(stacks).await)
+    }
+
+    pub async fn unread_notifications(&self) -> CoreResult<u32> {
+        let notifications = self.client.notifications();
+        let unread_mail = notifications.unread().await.unwrap_or(0);
+        let alerts = notifications.list_alerts().len();
+        Ok(count(unread_mail.saturating_add(alerts)))
+    }
+
+    pub async fn set_notifications_read(&self, ids: Vec<String>, read: bool) -> CoreResult<()> {
+        let all = self.all_notification_entries().await?;
+        let matched: Vec<NotificationEntry> = all
+            .into_iter()
+            .filter(|e| ids.iter().any(|id| Self::matches_notification_id(e, id)))
+            .collect();
+        if matched.is_empty() {
+            return Ok(());
+        }
+        self.client.notifications().set_read(&matched, read).await?;
+        Ok(())
+    }
+
+    pub async fn delete_notifications(&self, ids: Vec<String>) -> CoreResult<()> {
+        let all = self.all_notification_entries().await?;
+        let matched: Vec<NotificationEntry> = all
+            .into_iter()
+            .filter(|e| ids.iter().any(|id| Self::matches_notification_id(e, id)))
+            .collect();
+        if matched.is_empty() {
+            return Ok(());
+        }
+        self.client.notifications().delete(&matched).await?;
+        Ok(())
+    }
+
+    pub async fn set_notification_muted(&self, id: String, muted: bool) -> CoreResult<()> {
+        let all = self.all_notification_entries().await?;
+        let target = all
+            .into_iter()
+            .find(|e| Self::matches_notification_id(e, &id))
+            .ok_or_else(|| err("Notification not found"))?;
+        self.client.notifications().set_muted(&target, muted).await?;
+        Ok(())
+    }
+
+    pub async fn list_alerts(&self, sync: bool) -> CoreResult<Vec<NotificationItem>> {
+        let notifications = self.client.notifications();
+        if sync && self.client.is_connected() {
+            let _ = notifications.sync_alerts().await;
+        }
+        let alerts = notifications.list_alerts();
+        Ok(alerts
+            .iter()
+            .map(|e| map_notification_item(e, None))
+            .collect())
+    }
+
+    pub async fn dismiss_alerts(&self, ids: Vec<String>) -> CoreResult<()> {
+        let notifications = self.client.notifications();
+        let all = notifications.list_alerts();
+        let matched: Vec<NotificationEntry> = if ids.is_empty() {
+            all
+        } else {
+            all.into_iter()
+                .filter(|e| ids.iter().any(|id| Self::matches_notification_id(e, id)))
+                .collect()
+        };
+        if matched.is_empty() {
+            return Ok(());
+        }
+        notifications.dismiss_alerts(&matched).await?;
+        Ok(())
+    }
+
+    pub async fn mark_chat_read(&self, chat_id: String) -> CoreResult<()> {
+        let trimmed = chat_id.trim();
+        if trimmed.is_empty() {
+            return Ok(());
+        }
+        let chats = self.client.chats();
+        let notifications = self.client.notifications();
+        if let Ok(space) = SpaceAddress::parse(trimmed) {
+            if let Ok(page) = chats.list_history(&space, None, 1).await {
+                if let Some(latest) = page.iter().map(|m| m.seq).max() {
+                    let _ = chats.mark_read(trimmed, latest).await;
+                }
+            }
+            let matching_alerts: Vec<NotificationEntry> = notifications
+                .list_alerts()
+                .into_iter()
+                .filter(|a| {
+                    a.content
+                        .as_ref()
+                        .and_then(|c| c.link.as_ref())
+                        .is_some_and(|l| match l.target() {
+                            Address::Space(s) => s == &space,
+                            _ => false,
+                        })
+                })
+                .collect();
+            if !matching_alerts.is_empty() {
+                let _ = notifications.dismiss_alerts(&matching_alerts).await;
+            }
+        } else if let Ok(uuid) = Uuid::parse_str(trimmed) {
+            if let Ok(Some(view)) = chats.direct(&uuid).await {
+                if let Some(latest) = view.messages.iter().map(|m| m.seq).max() {
+                    let _ = chats.mark_read(trimmed, latest).await;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn set_chat_muted(&self, chat_id: String, muted: bool) -> CoreResult<()> {
+        let trimmed = chat_id.trim();
+        if let Ok(uuid) = Uuid::parse_str(trimmed) {
+            self.client
+                .notifications()
+                .set_direct_muted(&uuid, muted)
+                .await?;
+        } else {
+            let space = SpaceAddress::parse(trimmed)?;
+            self.client
+                .notifications()
+                .set_alerts_muted(&space, muted)
+                .await?;
+        }
+        Ok(())
+    }
+
+    pub async fn is_chat_muted(&self, chat_id: String) -> CoreResult<bool> {
+        let trimmed = chat_id.trim();
+        if let Ok(uuid) = Uuid::parse_str(trimmed) {
+            Ok(self.client.notifications().is_direct_muted(&uuid).await?)
+        } else {
+            let space = SpaceAddress::parse(trimmed)?;
+            Ok(self.client.notifications().is_alerts_muted(&space).await?)
+        }
+    }
+
+    pub async fn act_on_notification(&self, id: String, action_id: String) -> CoreResult<()> {
+        let all = self.all_notification_entries().await?;
+        let target = all
+            .into_iter()
+            .find(|e| Self::matches_notification_id(e, &id))
+            .ok_or_else(|| err("Notification not found"))?;
+        let action = target
+            .content
+            .as_ref()
+            .and_then(|c| c.action(action_id.trim()))
+            .cloned()
+            .ok_or_else(|| err("Action not found on this notification"))?;
+        self.client.notifications().act(&target, &action).await?;
+        Ok(())
+    }
+
+    pub async fn set_push_endpoint(&self, endpoint: Option<String>) -> CoreResult<bool> {
+        let cleaned = endpoint
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        Ok(self.client.set_push(cleaned).await?)
     }
 
     pub async fn disconnect(&self) -> CoreResult<()> {

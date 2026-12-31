@@ -79,6 +79,10 @@ data class AccountPrefs(
     val timeoutSecs: Int = 30,
     val proxyRemote: Boolean = false,
     val dnsServer: String = "",
+    val notificationsEnabled: Boolean = true,
+    val redactPreviews: Boolean = true,
+    val pushEndpoint: String = "",
+    val stayRunningInTray: Boolean = false,
 ) {
     fun toConnectionPrefs() = net.nosial.socialapp.model.ConnectionPrefs(
         transport = transport,
@@ -86,6 +90,45 @@ data class AccountPrefs(
         proxyRemote = proxyRemote,
         dnsServer = dnsServer,
     )
+}
+
+enum class NotificationPermissionState {
+    Granted,
+    Denied,
+    NotApplicable,
+}
+
+data class SystemNotificationRequest(
+    val id: String,
+    val channel: String,
+    val accountSlotId: String,
+    val accountAddress: String,
+    val title: String,
+    val body: String,
+    val redacted: Boolean,
+    val targetTab: Int = 1,
+    val targetChatId: String = "",
+    val targetNotificationId: String = "",
+)
+
+data class NotificationTapTarget(
+    val accountSlotId: String,
+    val tab: Int,
+    val chatId: String = "",
+    val notificationId: String = "",
+)
+
+expect object PlatformNotifications {
+    fun permissionState(): NotificationPermissionState
+    suspend fun requestPermission(): NotificationPermissionState
+    fun show(request: SystemNotificationRequest)
+    fun cancel(id: String)
+    fun cancelAllForAccount(accountSlotId: String)
+    fun configureBackgroundSync(enabled: Boolean, hasPushDistributor: Boolean)
+    fun availablePushDistributors(): List<String>
+    fun registerPushDistributor(distributor: String, accountSlotId: String): Boolean
+    fun unregisterPush(accountSlotId: String)
+    fun isTraySupported(): Boolean
 }
 
 data class TrafficLedger(

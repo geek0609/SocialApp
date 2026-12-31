@@ -121,6 +121,11 @@ fun InboxTab(
     pendingComposeTo: String?,
     onConsumedPendingCompose: () -> Unit,
     liveRevision: Int = 0,
+    unreadNotifications: Int = 0,
+    pendingNotificationId: String? = null,
+    onConsumedPendingNotification: () -> Unit = {},
+    onOpenChat: (String) -> Unit = {},
+    onUnreadNotificationsChange: (Int) -> Unit = {},
     onToast: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -131,6 +136,7 @@ fun InboxTab(
     var search by remember { mutableStateOf("") }
     var folder by remember { mutableStateOf("Inbox") }
     var chip by remember { mutableStateOf("All") }
+    var showNotificationsMode by remember { mutableStateOf(false) }
     var entries by remember { mutableStateOf<List<MailSummary>>(emptyList()) }
     var selectedDetail by remember { mutableStateOf<MailDetail?>(null) }
     var loading by remember { mutableStateOf(false) }
@@ -145,6 +151,12 @@ fun InboxTab(
 
     PlatformBackHandler(enabled = !wide && selectedDetail != null) {
         selectedDetail = null
+    }
+
+    LaunchedEffect(pendingNotificationId) {
+        if (!pendingNotificationId.isNullOrBlank()) {
+            showNotificationsMode = true
+        }
     }
 
     fun loadMailbox(targetFolder: String = folder) {
@@ -243,6 +255,24 @@ fun InboxTab(
                         }
                     },
                     trailing = accountAvatar,
+                )
+                SectionTabRow(
+                    tabs = listOf(
+                        "Mail",
+                        if (unreadNotifications > 0) "Notifications ($unreadNotifications)" else "Notifications",
+                    ),
+                    selected = if (showNotificationsMode) {
+                        if (unreadNotifications > 0) "Notifications ($unreadNotifications)" else "Notifications"
+                    } else {
+                        "Mail"
+                    },
+                    onSelect = { sel ->
+                        showNotificationsMode = sel.startsWith("Notifications")
+                        if (!showNotificationsMode && folder == "Notifications") {
+                            folder = "Inbox"
+                            loadMailbox("Inbox")
+                        }
+                    },
                 )
                 Row(
                     modifier = Modifier
@@ -600,12 +630,60 @@ fun InboxTab(
         }
     }
 
-    ResizableSplitPane(
-        wide = wide,
-        showDetail = selectedDetail != null,
-        master = listPane,
-        detail = detailPane,
-    )
+    if (showNotificationsMode) {
+        NotificationsPane(
+            account = account,
+            wide = wide,
+            liveRevision = liveRevision,
+            selectedNotificationId = pendingNotificationId,
+            onConsumedNotificationId = onConsumedPendingNotification,
+            onOpenChat = onOpenChat,
+            onOpenLink = { link ->
+                clipboard.setText(AnnotatedString(link))
+                onToast("Copied link: $link")
+            },
+            onUnreadChanged = onUnreadNotificationsChange,
+            onToast = onToast,
+            headerExtra = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    SearchPill(
+                        value = search,
+                        onValueChange = { search = it },
+                        hint = "Search messages",
+                        leading = {
+                            IconButton(onClick = { showFolders = true }) {
+                                Icon(Icons.Outlined.Menu, contentDescription = "Folders", tint = SocialColors.TextMuted)
+                            }
+                        },
+                        trailing = accountAvatar,
+                    )
+                    SectionTabRow(
+                        tabs = listOf(
+                            "Mail",
+                            if (unreadNotifications > 0) "Notifications ($unreadNotifications)" else "Notifications",
+                        ),
+                        selected = if (unreadNotifications > 0) "Notifications ($unreadNotifications)" else "Notifications",
+                        onSelect = { sel ->
+                            if (sel == "Mail") {
+                                showNotificationsMode = false
+                                if (folder == "Notifications") {
+                                    folder = "Inbox"
+                                    loadMailbox("Inbox")
+                                }
+                            }
+                        },
+                    )
+                }
+            },
+        )
+    } else {
+        ResizableSplitPane(
+            wide = wide,
+            showDetail = selectedDetail != null,
+            master = listPane,
+            detail = detailPane,
+        )
+    }
 
     if (showFolders) {
         ModalBottomSheet(
@@ -637,7 +715,12 @@ fun InboxTab(
                             folder = name
                             chip = "All"
                             selectedDetail = null
-                            loadMailbox(name)
+                            if (name == "Notifications") {
+                                showNotificationsMode = true
+                            } else {
+                                showNotificationsMode = false
+                                loadMailbox(name)
+                            }
                         },
                     )
                 }

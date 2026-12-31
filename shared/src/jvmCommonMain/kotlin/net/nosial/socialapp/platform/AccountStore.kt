@@ -140,6 +140,10 @@ actual class AccountStore actual constructor(
             timeoutSecs = props.getProperty(PREF_TIMEOUT)?.toIntOrNull()?.coerceIn(5, 120) ?: 30,
             proxyRemote = props.getProperty(PREF_PROXY_REMOTE) == "true",
             dnsServer = props.getProperty(PREF_DNS_SERVER).orEmpty().trim(),
+            notificationsEnabled = props.getProperty(PREF_NOTIF_ENABLED)?.let { it == "true" } ?: true,
+            redactPreviews = props.getProperty(PREF_NOTIF_REDACT)?.let { it == "true" } ?: true,
+            pushEndpoint = props.getProperty(PREF_PUSH_ENDPOINT).orEmpty().trim(),
+            stayRunningInTray = props.getProperty(PREF_STAY_IN_TRAY) == "true",
         )
     }
 
@@ -153,6 +157,10 @@ actual class AccountStore actual constructor(
                 setProperty(PREF_TIMEOUT, prefs.timeoutSecs.coerceIn(5, 120).toString())
                 setProperty(PREF_PROXY_REMOTE, prefs.proxyRemote.toString())
                 setProperty(PREF_DNS_SERVER, prefs.dnsServer.trim())
+                setProperty(PREF_NOTIF_ENABLED, prefs.notificationsEnabled.toString())
+                setProperty(PREF_NOTIF_REDACT, prefs.redactPreviews.toString())
+                setProperty(PREF_PUSH_ENDPOINT, prefs.pushEndpoint.trim())
+                setProperty(PREF_STAY_IN_TRAY, prefs.stayRunningInTray.toString())
             }
             writePropertiesAtomically(File(dir, PREFS_FILE), props, dir, "prefs-part")
         }
@@ -452,6 +460,10 @@ actual class AccountStore actual constructor(
         private const val PREF_TIMEOUT = "timeout_secs"
         private const val PREF_PROXY_REMOTE = "proxy_remote"
         private const val PREF_DNS_SERVER = "dns_server"
+        private const val PREF_NOTIF_ENABLED = "notif_enabled"
+        private const val PREF_NOTIF_REDACT = "notif_redact"
+        private const val PREF_PUSH_ENDPOINT = "push_endpoint"
+        private const val PREF_STAY_IN_TRAY = "stay_in_tray"
         private val monitors = ConcurrentHashMap<String, Any>()
         private val lastRecordedTraffic = ConcurrentHashMap<String, Pair<Long, Long>>()
         private val lastRecordedParts = ConcurrentHashMap<String, MutableMap<String, Pair<Long, Long>>>()
