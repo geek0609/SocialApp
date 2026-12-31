@@ -488,6 +488,34 @@ class LiveBridgeE2eTest {
     }
 
     @Test
+    fun profilePrivacyAndExplicitLookup() = runBlocking {
+        val dns = testServers()
+        val backend = UniffiSocialBackend
+        val root = Files.createTempDirectory("social-profile-").toFile()
+        try {
+            val address = "prof${System.currentTimeMillis()}@coffee.com"
+            val reg = backend.prepareRegistration(address, root.path, dns)
+            val account = backend.completeRegistration(reg.key, reg.recovery, root.path, dns, ::acceptDefaultChallenges)
+            account.setDiscoverable(true)
+            suspend fun bio() = account.profileValues().single { it.field == "Biography" }
+            account.saveProfileValue(bio(), "Testing profile", "Private")
+            assertEquals("Private", bio().visibility)
+            assertFails { account.saveProfileValue(bio(), "Different value", "Public") }
+            account.saveProfileValue(bio(), "Testing profile", "Contacts")
+            assertEquals("Contacts", bio().visibility)
+            account.saveProfileValue(bio(), "Updated profile", "Contacts")
+            assertEquals("Updated profile", bio().value)
+            account.deleteProfileValue("Biography")
+            assertTrue(!bio().present)
+            assertFails { account.resolveSocialLink("https://example.com") }
+            assertTrue(account.resolveSocialLink(address).contains(address))
+            account.signOut()
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun contactCardsGroupsAndRevocationSyncAcrossDevices() = runBlocking {
         val dns = testServers()
         val backend = UniffiSocialBackend

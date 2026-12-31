@@ -1936,6 +1936,29 @@ class SocialAppUiTest {
     }
 
     @Test
+    fun linkLookupRequiresAnExplicitAction() = runComposeUiTest {
+        var lookups = 0
+        val account = object : SocialAccount by FakeAccount() {
+            override suspend fun resolveSocialLink(text: String): String {
+                lookups++
+                return "Verified $text"
+            }
+        }
+        setContent {
+            SocialAppTheme(useCustomFont = false) {
+                net.nosial.socialapp.ui.ProfileSettings(account) {}
+            }
+        }
+        onNodeWithText("Look up a Socialbox link").performClick()
+        onNodeWithText("Socialbox link").performTextInput("someone@coffee.com")
+        waitForIdle()
+        assertEquals(0, lookups)
+        onNodeWithText("Look up").performClick()
+        onNodeWithText("Verified someone@coffee.com").assertIsDisplayed()
+        assertEquals(1, lookups)
+    }
+
+    @Test
     fun cancelledSaveAndFailedUploadDiscardOnlyTemporaryCopies() = withSession { session ->
         val fake = FakeAccount()
         fake.driveFiles += FileItem("old", "coffee.com", "report.pdf", 100L, "application/pdf", false, false)

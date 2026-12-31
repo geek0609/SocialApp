@@ -905,6 +905,7 @@ private fun SettingsPane(
                 }
             }
 
+            ProfileSettings(account, onRefreshProfile)
             DeviceSettings(account)
 
             RecoveryAndMoveSettings(

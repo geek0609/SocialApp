@@ -1070,6 +1070,18 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_save_contact_list(
     ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_delete_profile_value(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_profile_image(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_profile_values(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_resolve_social_link(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_save_profile_value(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_set_profile_image(
+    ): Int
     external fun uniffi_socialapp_core_checksum_method_pendingdevicelink_cancel(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_pendingdevicelink_code(
@@ -1385,6 +1397,18 @@ internal object UniffiLib {
     external fun uniffi_socialapp_core_fn_method_account_revoke_contact_invite(`ptr`: Long,`id`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_save_contact_list(`ptr`: Long,`list`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_delete_profile_value(`ptr`: Long,`name`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_profile_image(`ptr`: Long,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_profile_values(`ptr`: Long,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_resolve_social_link(`ptr`: Long,`text`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_save_profile_value(`ptr`: Long,`original`: RustBuffer.ByValue,`value`: RustBuffer.ByValue,`audience`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_set_profile_image(`ptr`: Long,`bytes`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_socialapp_core_fn_clone_pendingdevicelink(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
@@ -2017,6 +2041,24 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_save_contact_list() and 0xFFFF) != 47510) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_delete_profile_value() and 0xFFFF) != 57972) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_profile_image() and 0xFFFF) != 37724) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_profile_values() and 0xFFFF) != 30580) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_resolve_social_link() and 0xFFFF) != 11242) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_save_profile_value() and 0xFFFF) != 55061) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_set_profile_image() and 0xFFFF) != 32513) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_pendingdevicelink_cancel() and 0xFFFF) != 65026) {
@@ -2924,6 +2966,18 @@ public interface AccountInterface {
     suspend fun `revokeContactInvite`(`id`: kotlin.String)
     
     suspend fun `saveContactList`(`list`: ContactList)
+    
+    suspend fun `deleteProfileValue`(`name`: kotlin.String)
+    
+    suspend fun `profileImage`(): kotlin.ByteArray?
+    
+    suspend fun `profileValues`(): List<ProfileValue>
+    
+    suspend fun `resolveSocialLink`(`text`: kotlin.String): kotlin.String
+    
+    suspend fun `saveProfileValue`(`original`: ProfileValue, `value`: kotlin.String, `audience`: kotlin.String)
+    
+    suspend fun `setProfileImage`(`bytes`: kotlin.ByteArray?)
     
     companion object
 }
@@ -6104,6 +6158,141 @@ open class Account: Disposable, AutoCloseable, AccountInterface
     }
 
     
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `deleteProfileValue`(`name`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_delete_profile_value(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`name`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_void(future) },
+        // lift function
+        { },
+        
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `profileImage`() : kotlin.ByteArray? {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_profile_image(
+                uniffiHandle,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterOptionalByteArray.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `profileValues`() : List<ProfileValue> {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_profile_values(
+                uniffiHandle,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeProfileValue.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `resolveSocialLink`(`text`: kotlin.String) : kotlin.String {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_resolve_social_link(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`text`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterString.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `saveProfileValue`(`original`: ProfileValue, `value`: kotlin.String, `audience`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_save_profile_value(
+                uniffiHandle,
+                
+        FfiConverterTypeProfileValue.lower(`original`),
+        FfiConverterString.lower(`value`),
+        FfiConverterString.lower(`audience`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_void(future) },
+        // lift function
+        { },
+        
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `setProfileImage`(`bytes`: kotlin.ByteArray?) {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_set_profile_image(
+                uniffiHandle,
+                
+        FfiConverterOptionalByteArray.lower(`bytes`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_void(future) },
+        // lift function
+        { },
+        
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
 
     
 
@@ -8696,6 +8885,54 @@ public object FfiConverterTypePortablePreview: FfiConverterRustBuffer<PortablePr
 
 
 
+data class ProfileValue (
+    var `field`: kotlin.String
+    , 
+    var `value`: kotlin.String
+    , 
+    var `visibility`: kotlin.String
+    , 
+    var `present`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeProfileValue: FfiConverterRustBuffer<ProfileValue> {
+    override fun read(buf: ByteBuffer): ProfileValue {
+        return ProfileValue(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ProfileValue) = (
+            FfiConverterString.allocationSize(value.`field`) +
+            FfiConverterString.allocationSize(value.`value`) +
+            FfiConverterString.allocationSize(value.`visibility`) +
+            FfiConverterBoolean.allocationSize(value.`present`)
+    )
+
+    override fun write(value: ProfileValue, buf: ByteBuffer) {
+            FfiConverterString.write(value.`field`, buf)
+            FfiConverterString.write(value.`value`, buf)
+            FfiConverterString.write(value.`visibility`, buf)
+            FfiConverterBoolean.write(value.`present`, buf)
+    }
+}
+
+
+
 data class ReactionCount (
     var `emoji`: kotlin.String
     , 
@@ -9668,6 +9905,38 @@ public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?>
 /**
  * @suppress
  */
+public object FfiConverterOptionalByteArray: FfiConverterRustBuffer<kotlin.ByteArray?> {
+    override fun read(buf: ByteBuffer): kotlin.ByteArray? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterByteArray.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.ByteArray?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterByteArray.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.ByteArray?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterByteArray.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeAccount: FfiConverterRustBuffer<Account?> {
     override fun read(buf: ByteBuffer): Account? {
         if (buf.get().toInt() == 0) {
@@ -10306,6 +10575,34 @@ public object FfiConverterSequenceTypeOutboxItem: FfiConverterRustBuffer<List<Ou
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeOutboxItem.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeProfileValue: FfiConverterRustBuffer<List<ProfileValue>> {
+    override fun read(buf: ByteBuffer): List<ProfileValue> {
+        val len = buf.getInt()
+        return List<ProfileValue>(len) {
+            FfiConverterTypeProfileValue.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<ProfileValue>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeProfileValue.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<ProfileValue>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeProfileValue.write(it, buf)
         }
     }
 }

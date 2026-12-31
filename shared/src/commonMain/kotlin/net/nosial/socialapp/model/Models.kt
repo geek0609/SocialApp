@@ -435,7 +435,15 @@ data class ContactAccess(
     val gone: Boolean,
 )
 
+data class ProfileValue(val field: String, val value: String, val visibility: String, val present: Boolean)
+
 interface SocialAccount {
+    suspend fun profileValues(): List<ProfileValue> = error("Profile unavailable")
+    suspend fun saveProfileValue(original: ProfileValue, value: String, audience: String): Unit = error("Profile unavailable")
+    suspend fun deleteProfileValue(name: String): Unit = error("Profile unavailable")
+    suspend fun profileImage(): ByteArray? = null
+    suspend fun setProfileImage(bytes: ByteArray?): Unit = error("Pictures unavailable")
+    suspend fun resolveSocialLink(text: String): String = error("Link lookup unavailable")
     suspend fun contactLists(): List<ContactList> = error("Contact lists unavailable")
     suspend fun saveContactList(list: ContactList): Unit = error("Contact lists unavailable")
     suspend fun deleteContactList(id: String): Unit = error("Contact lists unavailable")

@@ -612,6 +612,18 @@ private class UniffiSocialAccount(private val raw: Account) : SocialAccount {
         raw.groupDetails(address).toModel()
     }
 
+    override suspend fun profileValues() = mapErrors {
+        raw.profileValues().map { ProfileValue(it.field, it.value, it.visibility, it.present) }
+    }
+    override suspend fun saveProfileValue(original: ProfileValue, value: String, audience: String) = mapErrors {
+        val field = with(original) { uniffi.socialapp_core.ProfileValue(this.field, this.value, visibility, present) }
+        raw.saveProfileValue(field, value, audience)
+    }
+    override suspend fun deleteProfileValue(name: String) = mapErrors { raw.deleteProfileValue(name) }
+    override suspend fun profileImage() = mapErrors { raw.profileImage() }
+    override suspend fun setProfileImage(bytes: ByteArray?) = mapErrors { raw.setProfileImage(bytes) }
+    override suspend fun resolveSocialLink(text: String) = mapErrors { raw.resolveSocialLink(text) }
+
     override suspend fun contactLists() = mapErrors {
         raw.contactLists().map { ContactList(it.id, it.name, it.members) }
     }
