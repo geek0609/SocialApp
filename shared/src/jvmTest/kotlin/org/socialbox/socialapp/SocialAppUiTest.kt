@@ -4,7 +4,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -25,6 +30,7 @@ import org.socialbox.socialapp.platform.DeviceSession
 import org.socialbox.socialapp.theme.AppUiSettings
 import org.socialbox.socialapp.theme.SocialAppTheme
 import org.socialbox.socialapp.ui.MoreTab
+import org.socialbox.socialapp.ui.TextPromptDialog
 import java.nio.file.Files
 import kotlin.math.abs
 import kotlin.test.Test
@@ -251,6 +257,57 @@ private class FakeAccount(
 
 @OptIn(ExperimentalTestApi::class)
 class SocialAppUiTest {
+    private fun SemanticsNodeInteraction.assertMasked(length: Int) {
+        val config = fetchSemanticsNode().config
+        assertTrue(SemanticsProperties.Password in config)
+        assertFalse(SemanticsActions.CopyText in config)
+        assertFalse(SemanticsActions.CutText in config)
+        val layouts = mutableListOf<TextLayoutResult>()
+        performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals("•".repeat(length), layouts.single().layoutInput.text.text)
+    }
+
+    @Test
+    fun encryptedFilePromptMasksInputAndSubmitsExactValue() = runComposeUiTest {
+        var submitted: String? = null
+        setContent {
+            SocialAppTheme(useCustomFont = false) {
+                TextPromptDialog(
+                    title = "Open file",
+                    label = "File passphrase",
+                    obscure = true,
+                    onDismiss = {},
+                    onConfirm = { submitted = it },
+                )
+            }
+        }
+        val input = " wOrD! "
+        onNodeWithText("File passphrase").performTextInput(input)
+        onNodeWithText("File passphrase").assertMasked(input.length)
+        onNodeWithText("Save").performClick()
+        assertEquals(input, submitted)
+    }
+
+    @Test
+    fun desktopMasksSignInAndRegistrationImmediately() = runComposeUiTest {
+        val directory = Files.createTempDirectory("socialapp-access").toFile()
+        try {
+            val session = DeviceSession(directory.path)
+            setContent {
+                Box(modifier = Modifier.size(1200.dp, 800.dp)) {
+                    SocialAppRoot(backend = FakeBackend(), session = session, useCustomFont = false)
+                }
+            }
+            onNodeWithText("Passphrase").performTextInput("a")
+            onNodeWithText("Passphrase").assertMasked(1)
+            onNodeWithText("Create account").performClick()
+            onNodeWithText("Passphrase (12+ characters)").performTextInput("aB3!")
+            onNodeWithText("Passphrase (12+ characters)").assertMasked(4)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     @Test
     fun signOutRemovesUnlockedSessionEvenIfServerIsUnreachable() = runComposeUiTest {
         val directory = Files.createTempDirectory("socialapp-session").toFile()
@@ -351,6 +408,7 @@ class SocialAppUiTest {
             }
             waitForIdle()
             onNodeWithText("Device passphrase").performTextInput(pass)
+            onNodeWithText("Device passphrase").assertMasked(pass.length)
             onNodeWithTag("unlock_submit_button").performClick()
             waitUntil(timeoutMillis = 5_000) {
                 session.exists() && session.read().decodeToString().contains("sess-renewed-2")
@@ -399,6 +457,8 @@ class SocialAppUiTest {
             onNodeWithTag("new_bot_fab").performClick()
             waitForIdle()
             onNodeWithTag("bot_username_field").performTextInput("backup-bot")
+            onNodeWithText("Key passphrase (optional)").performTextInput("aB3!")
+            onNodeWithText("Key passphrase (optional)").assertMasked(4)
             onNodeWithText("Create").performClick()
             waitForIdle()
 

@@ -14,8 +14,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -56,8 +56,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -91,13 +89,13 @@ fun AccessScreen(
     var busy by remember { mutableStateOf(false) }
     var error by remember(initialError) { mutableStateOf(initialError) }
 
-    var unlockPass by remember { mutableStateOf("") }
+    val unlockPass = remember { TextFieldState() }
     var keyBytes by remember { mutableStateOf<ByteArray?>(null) }
     var keyName by remember { mutableStateOf<String?>(null) }
-    var signInPass by remember { mutableStateOf("") }
+    val signInPass = remember { TextFieldState() }
 
     var regAddress by remember { mutableStateOf("") }
-    var regPass by remember { mutableStateOf("") }
+    val regPass = remember { TextFieldState() }
     var pendingReg by remember { mutableStateOf<RegistrationResult?>(null) }
     var savedKeyCopy by remember { mutableStateOf(false) }
 
@@ -131,13 +129,14 @@ fun AccessScreen(
             error = null
             try {
                 val bytes = session.read()
+                val password = unlockPass.text.toString()
                 val acct = backend.resumeSession(
                     bytes = bytes,
-                    password = unlockPass,
+                    password = password,
                     directory = PlatformEnv.appDataDir(),
                     dnsMocks = dnsMocksPath.trim(),
                 )
-                session.markUnlocked(bytes, unlockPass)
+                session.markUnlocked(bytes, password)
                 withContext(Dispatchers.Default) {
                     runCatching { session.syncIfRenewed(acct) }
                 }
@@ -152,7 +151,7 @@ fun AccessScreen(
 
     fun doSignIn() {
         val bytes = keyBytes
-        val password = signInPass
+        val password = signInPass.text.toString()
         if (busy || bytes == null) return
         scope.launch {
             busy = true
@@ -182,7 +181,7 @@ fun AccessScreen(
             try {
                 val res = backend.prepareRegistration(
                     address = regAddress.trim(),
-                    password = regPass,
+                    password = regPass.text.toString(),
                     directory = PlatformEnv.appDataDir(),
                     dnsMocks = dnsMocksPath.trim(),
                 )
@@ -203,14 +202,15 @@ fun AccessScreen(
             busy = true
             error = null
             try {
+                val password = regPass.text.toString()
                 val acct = backend.completeRegistration(
                     key = reg.key,
-                    password = regPass,
+                    password = password,
                     recovery = reg.recovery,
                     directory = PlatformEnv.appDataDir(),
                     dnsMocks = dnsMocksPath.trim(),
                 )
-                saveNewSession(acct, regPass)
+                saveNewSession(acct, password)
                 onAuthenticated(acct)
             } catch (e: Throwable) {
                 error = e.message ?: "Registration failed."
@@ -301,15 +301,11 @@ fun AccessScreen(
                                     color = SocialColors.TextMuted,
                                     fontSize = 13.sp,
                                 )
-                                OutlinedTextField(
-                                    value = unlockPass,
-                                    onValueChange = { unlockPass = it },
-                                    label = { Text("Device passphrase") },
-                                    singleLine = true,
-                                    visualTransformation = PasswordVisualTransformation(),
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                    keyboardActions = KeyboardActions(onDone = { doUnlock() }),
-                                    modifier = Modifier.fillMaxWidth(),
+                                PassphraseField(
+                                    state = unlockPass,
+                                    label = "Device passphrase",
+                                    enabled = !busy,
+                                    onDone = ::doUnlock,
                                 )
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -322,7 +318,7 @@ fun AccessScreen(
                                             runCatching { session.forget() }
                                                 .onSuccess {
                                                     hasSavedSession = false
-                                                    unlockPass = ""
+                                                    unlockPass.clearText()
                                                     error = null
                                                     mode = AccessMode.SignIn
                                                     showToast("Removed saved session")
@@ -333,7 +329,7 @@ fun AccessScreen(
                                         Text("Forget session", color = SocialColors.Danger)
                                     }
                                     Button(
-                                        enabled = !busy && unlockPass.isNotEmpty(),
+                                        enabled = !busy && unlockPass.text.isNotEmpty(),
                                         onClick = { doUnlock() },
                                         modifier = Modifier.testTag("unlock_submit_button"),
                                     ) {
@@ -369,15 +365,11 @@ fun AccessScreen(
                                     Spacer(Modifier.width(8.dp))
                                     Text(keyName ?: "Choose .sbkey file")
                                 }
-                                OutlinedTextField(
-                                    value = signInPass,
-                                    onValueChange = { signInPass = it },
-                                    label = { Text("Passphrase") },
-                                    singleLine = true,
-                                    visualTransformation = PasswordVisualTransformation(),
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                    keyboardActions = KeyboardActions(onDone = { doSignIn() }),
-                                    modifier = Modifier.fillMaxWidth(),
+                                PassphraseField(
+                                    state = signInPass,
+                                    label = "Passphrase",
+                                    enabled = !busy,
+                                    onDone = ::doSignIn,
                                 )
                                 Button(
                                     enabled = !busy && keyBytes != null,
@@ -405,19 +397,14 @@ fun AccessScreen(
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth(),
                                     )
-                                    OutlinedTextField(
-                                        value = regPass,
+                                    PassphraseField(
+                                        state = regPass,
+                                        label = "Passphrase (12+ characters)",
                                         enabled = !busy,
-                                        onValueChange = { regPass = it },
-                                        label = { Text("Passphrase (12+ characters)") },
-                                        singleLine = true,
-                                        visualTransformation = PasswordVisualTransformation(),
-                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                        keyboardActions = KeyboardActions(onDone = { doPrepareRegistration() }),
-                                        modifier = Modifier.fillMaxWidth(),
+                                        onDone = ::doPrepareRegistration,
                                     )
                                     Button(
-                                        enabled = !busy && regAddress.contains("@") && regPass.length >= 12,
+                                        enabled = !busy && regAddress.contains("@") && regPass.text.length >= 12,
                                         onClick = { doPrepareRegistration() },
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {

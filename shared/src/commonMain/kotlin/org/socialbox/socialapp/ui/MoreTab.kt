@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -80,7 +81,6 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -565,7 +565,7 @@ private fun BotsPane(
     if (showCreate) {
         var user by remember { mutableStateOf("") }
         var name by remember { mutableStateOf("") }
-        var passphrase by remember { mutableStateOf("") }
+        val passphrase = remember { TextFieldState() }
         var creating by remember { mutableStateOf(false) }
         var createError by remember { mutableStateOf<String?>(null) }
         AlertDialog(
@@ -590,14 +590,10 @@ private fun BotsPane(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    OutlinedTextField(
-                        value = passphrase,
+                    PassphraseField(
+                        state = passphrase,
+                        label = "Key passphrase (optional)",
                         enabled = !creating,
-                        onValueChange = { passphrase = it },
-                        label = { Text("Key passphrase (optional)") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(),
                     )
                     if (createError != null) {
                         Text(createError!!, color = SocialColors.Danger, fontSize = 13.sp)
@@ -610,7 +606,7 @@ private fun BotsPane(
                     onClick = {
                         val u = user.trim()
                         val n = name.trim()
-                        val p = passphrase
+                        val p = passphrase.text.toString()
                         creating = true
                         createError = null
                         scope.launch {

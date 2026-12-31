@@ -25,8 +25,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -41,6 +43,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,8 +67,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -399,6 +401,31 @@ fun ResizableSplitPane(
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+internal fun PassphraseField(
+    state: TextFieldState,
+    label: String,
+    enabled: Boolean = true,
+    onDone: (() -> Unit)? = null,
+) {
+    OutlinedSecureTextField(
+        state = state,
+        label = { Text(label) },
+        enabled = enabled,
+        textObfuscationMode = TextObfuscationMode.Hidden,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Password,
+            autoCorrectEnabled = false,
+            imeAction = ImeAction.Done,
+        ),
+        onKeyboardAction = { defaultAction ->
+            if (onDone != null) onDone() else defaultAction()
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
 @Composable
 fun TextPromptDialog(
     title: String,
@@ -411,26 +438,28 @@ fun TextPromptDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
-    var value by remember(initial) { mutableStateOf(initial) }
+    val state = remember(initial, obscure) { TextFieldState(initial) }
+    fun submit() = onConfirm(state.text.toString())
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            OutlinedTextField(
-                value = value,
-                onValueChange = { value = it },
-                label = { Text(label) },
-                placeholder = if (hint.isNotEmpty()) ({ Text(hint) }) else null,
-                singleLine = singleLine,
-                maxLines = if (singleLine) 1 else 5,
-                visualTransformation = if (obscure) PasswordVisualTransformation() else VisualTransformation.None,
-                keyboardOptions = KeyboardOptions(imeAction = if (singleLine) ImeAction.Done else ImeAction.Default),
-                keyboardActions = KeyboardActions(onDone = { onConfirm(value) }),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (obscure) {
+                PassphraseField(state, label, onDone = ::submit)
+            } else {
+                OutlinedTextField(
+                    state = state,
+                    label = { Text(label) },
+                    placeholder = if (hint.isNotEmpty()) ({ Text(hint) }) else null,
+                    lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
+                    keyboardOptions = KeyboardOptions(imeAction = if (singleLine) ImeAction.Done else ImeAction.Default),
+                    onKeyboardAction = { submit() },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(value) }) {
+            Button(onClick = ::submit) {
                 Text(confirmLabel)
             }
         },
