@@ -214,6 +214,12 @@ fun ChatsTab(
     var infoGroupDetails by remember { mutableStateOf<SpaceDetails?>(null) }
     var selectedChatMuted by remember { mutableStateOf(false) }
     var viewerImage by remember { mutableStateOf<Pair<Conversation, ChatAttachment>?>(null) }
+    var unreadChatIds by remember(account) { mutableStateOf<Set<String>>(emptySet()) }
+    var typists by remember { mutableStateOf<List<String>>(emptyList()) }
+    var forwardTargetMsg by remember { mutableStateOf<ChatMessage?>(null) }
+    var sharedFilesDialog by remember { mutableStateOf<List<ChatAttachment>?>(null) }
+    var peerHistoryDialog by remember { mutableStateOf<List<Conversation>?>(null) }
+    var lastTypingMark by remember { mutableStateOf<kotlin.time.TimeMark?>(null) }
 
     suspend fun loadMessagesFor(chat: Conversation?, showLoading: Boolean = false) {
         val id = chat?.id ?: return
@@ -223,15 +229,20 @@ fun ChatsTab(
             messagesError = null
         }
         try {
-            val page = if (chat.isGroup) account.groupHistory(id, 0) else null
-            val list = page?.messages ?: account.messages(id)
+            val page = if (chat.isGroup) {
+                account.groupHistory(id, 0)
+            } else {
+                account.directHistoryPage(id, 0, 100)
+            }
+            val list = page.messages
             if (selected?.id == id && current == generation) {
-                if (page != null && messages.isEmpty()) historyBefore = page.before
+                if (messages.isEmpty()) historyBefore = page.before
                 val overlap = list.firstOrNull()?.id?.let { first -> messages.indexOfFirst { it.id == first } } ?: -1
-                messages = if (page != null && overlap > 0) messages.take(overlap) + list else list
-                if (page != null && overlap < 0) historyBefore = page.before
+                messages = if (overlap > 0) messages.take(overlap) + list else list
+                if (overlap < 0) historyBefore = page.before
                 loadingMessages = false
                 messagesError = null
+                unreadChatIds = unreadChatIds - id
                 scope.launch { runCatching { account.markChatRead(id) } }
             }
         } catch (e: Throwable) {
@@ -248,6 +259,13 @@ fun ChatsTab(
             val updated = account.refreshChats()
             conversations = updated
             attempt { account.pinnedChats() }.onSuccess { pins = it }
+            attempt { account.listNotificationStacks() }.onSuccess { stacks ->
+                unreadChatIds = stacks
+                    .filter { it.unreadCount > 0 }
+                    .flatMap { listOf(it.threadId, it.key, it.sender) }
+                    .filter { it.isNotBlank() }
+                    .toSet()
+            }
             error = null
         } catch (_: Throwable) {
             error = "Unable to sync chats. Retrying…"
@@ -479,11 +497,12 @@ fun ChatsTab(
         }
     }
 
-    val filteredConversations = remember(conversations, filter, search, pins) {
+    val filteredConversations = remember(conversations, filter, search, pins, unreadChatIds) {
         val q = search.trim().lowercase()
         val ranks = pins.withIndex().associate { it.value to it.index }
         conversations.sortedBy { ranks[it.id] ?: Int.MAX_VALUE }.filter { c ->
             when {
+                filter == "Unread" && c.id !in unreadChatIds -> false
                 filter == "Direct" && c.isGroup -> false
                 filter == "Groups" && !c.isGroup -> false
                 q.isEmpty() -> true
@@ -513,7 +532,7 @@ fun ChatsTab(
                     trailing = accountAvatar,
                 )
                 SectionTabRow(
-                    tabs = listOf("All", "Direct", "Groups", "Discover"),
+                    tabs = listOf("All", "Unread", "Direct", "Groups", "Discover"),
                     selected = filter,
                     onSelect = { t ->
                         filter = t
@@ -835,11 +854,27 @@ fun ChatsTab(
                                                     .onFailure { onToast("Could not send receipt.") }
                                             }
                                         })
+                                        DropdownMenuItem(text = { Text("Previous chats") }, onClick = {
+                                            overflowOpen = false
+                                            scope.launch {
+                                                attempt { account.directChatsWithPeer(chat.peer) }
+                                                    .onSuccess { peerHistoryDialog = it }
+                                                    .onFailure { onToast("Could not load chat history.") }
+                                            }
+                                        })
                                         DropdownMenuItem(text = { Text("Close direct chat") }, onClick = {
                                             overflowOpen = false
                                             closing = chat
                                         })
                                     }
+                                    DropdownMenuItem(text = { Text("Shared files & media") }, onClick = {
+                                        overflowOpen = false
+                                        scope.launch {
+                                            attempt { account.sharedChatFiles(chat.id) }
+                                                .onSuccess { sharedFilesDialog = it }
+                                                .onFailure { onToast("Could not load shared files.") }
+                                        }
+                                    })
                                     DropdownMenuItem(
                                         text = { Text("Details") },
                                         onClick = {
@@ -983,6 +1018,12 @@ fun ChatsTab(
                                             imageCache = imageCache,
                                             loadChatImage = ::loadChatImage,
                                             onOpenSheet = { sheetMessage = msg },
+                                            onJumpToReply = { targetId ->
+                                                val targetIdx = reversed.indexOfFirst { it.id == targetId }
+                                                if (targetIdx >= 0) {
+                                                    scope.launch { listState.animateScrollToItem(targetIdx) }
+                                                }
+                                            },
                                             onReact = { emoji ->
                                                 scope.launch {
                                                     runCatching {
@@ -1000,13 +1041,17 @@ fun ChatsTab(
                                             },
                                         )
                                     }
-                                    if (chat.isGroup && historyBefore > 1) item {
+                                    if ((chat.isGroup && historyBefore > 1) || (!chat.isGroup && historyBefore > 0)) item {
                                         TextButton(enabled = !paging, onClick = {
                                             val cursor = historyBefore
                                             paging = true
                                             scope.launch {
                                                 try {
-                                                    val page = account.groupHistory(chat.id, cursor)
+                                                    val page = if (chat.isGroup) {
+                                                        account.groupHistory(chat.id, cursor)
+                                                    } else {
+                                                        account.directHistoryPage(chat.id, cursor, 100)
+                                                    }
                                                     if (selected?.id == chat.id && cursor == historyBefore) {
                                                         messages = (page.messages + messages).distinctBy { it.id }
                                                         historyBefore = page.before
@@ -1020,6 +1065,22 @@ fun ChatsTab(
                                 }
                             }
                         }
+                    }
+
+                    LaunchedEffect(chat.id, liveRevision) {
+                        typists = runCatching { account.chatTypists(chat.id) }.getOrDefault(emptyList())
+                        if (typists.isNotEmpty()) {
+                            kotlinx.coroutines.delay(5_000L)
+                            typists = runCatching { account.chatTypists(chat.id) }.getOrDefault(emptyList())
+                        }
+                    }
+                    if (typists.isNotEmpty()) {
+                        Text(
+                            text = "${typists.joinToString()} typing…",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
                     }
 
                     if (deliveryError != null) {
@@ -1097,7 +1158,16 @@ fun ChatsTab(
                             }
                             ComposerField(
                                 value = composer,
-                                onValueChange = { composer = it },
+                                onValueChange = { nextText ->
+                                    composer = nextText
+                                    if (nextText.isNotBlank() && editingMessage == null) {
+                                        val elapsed = lastTypingMark?.elapsedNow()?.inWholeMilliseconds ?: Long.MAX_VALUE
+                                        if (elapsed > 4_000L) {
+                                            lastTypingMark = kotlin.time.TimeSource.Monotonic.markNow()
+                                            scope.launch { runCatching { account.sendTyping(chat.id) } }
+                                        }
+                                    }
+                                },
                                 hint = "Message",
                                 readOnly = busy,
                                 modifier = Modifier
@@ -1267,6 +1337,15 @@ fun ChatsTab(
                         sheetMessage = null
                         replyingTo = msg
                         editingMessage = null
+                    },
+                )
+                ListItem(
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    leadingContent = { Icon(Icons.Outlined.Shortcut, null) },
+                    headlineContent = { Text("Forward") },
+                    modifier = Modifier.clickable {
+                        sheetMessage = null
+                        forwardTargetMsg = msg
                     },
                 )
                 ListItem(
@@ -1450,6 +1529,92 @@ fun ChatsTab(
             onDismiss = { viewerImage = null },
         )
     }
+
+    forwardTargetMsg?.let { msg ->
+        val fromChat = selected
+        AlertDialog(
+            onDismissRequest = { forwardTargetMsg = null },
+            title = { Text("Forward message") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    for (dest in conversations) {
+                        ListItem(
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            leadingContent = { Avatar(dest.title, isGroup = dest.isGroup, size = 34.dp) },
+                            headlineContent = { Text(dest.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            modifier = Modifier.clickable {
+                                forwardTargetMsg = null
+                                if (fromChat != null) {
+                                    scope.launch {
+                                        attempt { account.forwardChatMessage(fromChat.id, msg.id, dest.id) }
+                                            .onSuccess { onToast("Forwarded to ${dest.title}") }
+                                            .onFailure { onToast("Forward failed: ${it.message}") }
+                                    }
+                                }
+                            },
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { forwardTargetMsg = null }) { Text("Cancel") } },
+        )
+    }
+
+    sharedFilesDialog?.let { files ->
+        val chat = selected
+        AlertDialog(
+            onDismissRequest = { sharedFilesDialog = null },
+            title = { Text("Shared files & media (${files.size})") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (files.isEmpty()) {
+                        Text("No files or media shared in this conversation yet.", color = SocialColors.TextMuted)
+                    } else {
+                        for (att in files) {
+                            ListItem(
+                                colors = ListItemDefaults.colors(containerColor = SocialColors.CardBg),
+                                headlineContent = { Text(att.name.ifBlank { att.kind }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                supportingContent = { Text("${att.kind} · ${formatBytes(att.size)}", color = SocialColors.TextMuted, fontSize = 12.sp) },
+                                trailingContent = {
+                                    IconButton(onClick = {
+                                        if (chat != null) {
+                                            if (att.kind == "image") viewerImage = chat to att else saveAttachment(chat, att)
+                                        }
+                                    }) {
+                                        Icon(Icons.Outlined.Download, "Open or save")
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { sharedFilesDialog = null }) { Text("Close") } },
+        )
+    }
+
+    peerHistoryDialog?.let { hist ->
+        AlertDialog(
+            onDismissRequest = { peerHistoryDialog = null },
+            title = { Text("Direct chat history (${hist.size})") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    for (conv in hist) {
+                        ListItem(
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            headlineContent = { Text(conv.title) },
+                            supportingContent = { Text(conv.state, color = SocialColors.TextMuted, fontSize = 12.sp) },
+                            modifier = Modifier.clickable {
+                                peerHistoryDialog = null
+                                selectChat(conv)
+                            },
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { peerHistoryDialog = null }) { Text("Close") } },
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1464,6 +1629,7 @@ private fun MessageBubbleRow(
     imageCache: MediaCache<ImageBitmap>,
     loadChatImage: suspend (String, String) -> ImageBitmap?,
     onOpenSheet: () -> Unit,
+    onJumpToReply: (String) -> Unit = {},
     onReact: (String) -> Unit,
     onOpenImage: (ChatAttachment) -> Unit,
     onSaveAttachment: (ChatAttachment) -> Unit,
@@ -1529,6 +1695,7 @@ private fun MessageBubbleRow(
                                 .padding(bottom = 6.dp)
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(Color.White.copy(alpha = 0.08f))
+                                .clickable { onJumpToReply(quoted.id) }
                                 .startLine(accent, 3.dp),
                         ) {
                             Column(modifier = Modifier.padding(start = 11.dp, end = 10.dp, top = 4.dp, bottom = 5.dp)) {

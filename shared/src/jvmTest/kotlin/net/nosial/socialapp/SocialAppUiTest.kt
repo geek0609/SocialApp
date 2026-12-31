@@ -2158,4 +2158,87 @@ class SocialAppUiTest {
             onNodeWithText("Done").performClick()
         }
     }
+
+    @Test
+    fun contactsChangedKeyReviewAndDirectChat10kPagingUnreadAndForwardWork() = withSession { session ->
+        var acceptedKeyChange = false
+        var forwardedTo: String? = null
+        val totalMsgs = 10_000
+        val fake = object : SocialAccount by FakeAccount() {
+            override suspend fun contacts() = listOf(
+                ContactItem(address = "bob@coffee.com", displayName = "Bob", notes = "", trust = "Trusted", verified = true, blocked = false),
+            )
+            override suspend fun contactAccess(address: String) = net.nosial.socialapp.model.ContactAccess(
+                fingerprint = "1111222233334444",
+                previousAddresses = emptyList(),
+                issued = listOf("reach"),
+                received = "Valid",
+                gone = false,
+                newFingerprint = "9999888877776666",
+                currentAddress = address,
+                keyChanged = !acceptedKeyChange,
+                compromisedSessions = 1,
+            )
+            override suspend fun acceptContactKeyChange(address: String) {
+                acceptedKeyChange = true
+            }
+            override suspend fun refreshChats() = listOf(
+                Conversation("direct-1", "bob@coffee.com", "Bob", false, "Open"),
+                Conversation("direct-2", "carol@coffee.com", "Carol", false, "Open"),
+            )
+            override suspend fun listNotificationStacks() = listOf(
+                NotificationStackItem("direct-1", "bob@coffee.com", "direct-1", false, 1, 1_798_500_000_000L, emptyList()),
+            )
+            override suspend fun directHistoryPage(id: String, beforeIndex: Long, limit: Int): net.nosial.socialapp.model.HistoryPage {
+                val end = if (beforeIndex <= 0L) totalMsgs else beforeIndex.toInt()
+                val start = (end - limit).coerceAtLeast(0)
+                val slice = (start until end).map { i ->
+                    ChatMessage(id = "m-$i", author = "bob@coffee.com", text = "Message #$i", time = 1_798_500_000_000L + i, mine = i % 2 == 0)
+                }
+                return net.nosial.socialapp.model.HistoryPage(slice, start.toLong())
+            }
+            override suspend fun forwardChatMessage(fromChat: String, messageId: String, toChat: String) {
+                forwardedTo = "$fromChat:$messageId->$toChat"
+            }
+        }
+
+        runComposeUiTest {
+            // 1. M06 changed key explicit review + compromised session warning
+            showApp(session, fake, tab = 3)
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Bob").fetchSemanticsNodes().isNotEmpty()
+            }
+            onAllNodesWithText("Bob")[0].performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Review").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Review").performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Accept new identity").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("1 compromised session(s) recorded on this account.").assertIsDisplayed()
+            onNodeWithText("Accept new identity").performClick()
+            waitUntil(timeoutMillis = 5_000) { acceptedKeyChange }
+            onNodeWithText("Close").performClick()
+
+            // 2. M07 Unread filter, 10,000-message direct paging, and message forwarding
+            onNodeWithText("Chats", useUnmergedTree = true).performClick()
+            waitForIdle()
+            onNodeWithText("Unread").performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Bob").fetchSemanticsNodes().isNotEmpty()
+            }
+            onAllNodesWithText("Carol").assertCountEquals(0)
+            onAllNodesWithText("Bob")[0].performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Message #9999").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Message #9999").performClick()
+            waitForIdle()
+            onNodeWithText("Forward").performClick()
+            waitForIdle()
+            onAllNodesWithText("Carol")[0].performClick()
+            waitUntil(timeoutMillis = 5_000) { forwardedTo == "direct-1:m-9999->direct-2" }
+        }
+    }
 }

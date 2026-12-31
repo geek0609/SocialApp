@@ -632,9 +632,35 @@ private class UniffiSocialAccount(private val raw: Account) : SocialAccount {
     }
     override suspend fun closeDirectChat(id: String) = mapErrors { raw.closeDirectChat(id) }
     override suspend fun sendReadReceipt(id: String, message: String) = mapErrors { raw.sendReadReceipt(id, message) }
+    override suspend fun sendTyping(id: String) = mapErrors { raw.sendTyping(id) }
+    override suspend fun chatTypists(id: String) = mapErrors { raw.chatTypists(id) }
+    override suspend fun forwardChatMessage(fromChat: String, messageId: String, toChat: String) = mapErrors {
+        raw.forwardChatMessage(fromChat, messageId, toChat)
+    }
+    override suspend fun directChatsWithPeer(peer: String) = mapErrors {
+        raw.directChatsWithPeer(peer).map { it.toModel() }
+    }
+    override suspend fun directHistoryPage(id: String, beforeIndex: Long, limit: Int) = mapErrors {
+        raw.directHistoryPage(id, beforeIndex, limit.toUInt()).let { page ->
+            HistoryPage(page.messages.map { it.toModel() }, page.before)
+        }
+    }
+    override suspend fun sharedChatFiles(id: String) = mapErrors {
+        raw.sharedChatFiles(id).map { it.toModel() }
+    }
     override suspend fun groupHistory(id: String, before: Long) = mapErrors {
         raw.groupHistory(id, before).let { page -> HistoryPage(page.messages.map { it.toModel() }, page.before) }
     }
+    override suspend fun contactRequests() = mapErrors {
+        raw.contactRequests().map { ContactRequestItem(it.id, it.from, it.note, it.time) }
+    }
+    override suspend fun answerContactRequest(id: String, accept: Boolean) = mapErrors {
+        raw.answerContactRequest(id, accept)
+    }
+    override suspend fun acceptContactKeyChange(address: String) = mapErrors {
+        raw.acceptContactKeyChange(address)
+    }
+    override suspend fun relationshipsProblem() = mapErrors { raw.relationshipsProblem() }
 
     override suspend fun messages(id: String): List<ChatMessage> = mapErrors {
         raw.messages(id).map { it.toModel() }
@@ -735,7 +761,20 @@ private class UniffiSocialAccount(private val raw: Account) : SocialAccount {
         mapErrors { raw.importContactCard(bytes, password) }
     override suspend fun contactAccess(address: String) = mapErrors {
         raw.contactAccess(address).let {
-            ContactAccess(it.fingerprint, it.previousAddresses, it.issued, it.received, it.gone)
+            ContactAccess(
+                fingerprint = it.fingerprint,
+                previousAddresses = it.previousAddresses,
+                issued = it.issued,
+                received = it.received,
+                gone = it.gone,
+                newFingerprint = it.newFingerprint,
+                currentAddress = it.currentAddress,
+                keyChanged = it.keyChanged,
+                replaced = it.replaced,
+                deleted = it.deleted,
+                compromisedSessions = it.compromisedSessions.toInt(),
+                conflict = it.conflict,
+            )
         }
     }
     override suspend fun revokeContactGrant(address: String) = mapErrors { raw.revokeContactGrant(address) }

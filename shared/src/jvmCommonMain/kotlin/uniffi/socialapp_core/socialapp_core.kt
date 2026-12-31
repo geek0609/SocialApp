@@ -1046,6 +1046,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_write_post(
     ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_accept_contact_key_change(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_answer_contact_request(
+    ): Int
     external fun uniffi_socialapp_core_checksum_method_account_contact_access(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_contact_invite_address(
@@ -1053,6 +1057,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_socialapp_core_checksum_method_account_contact_invites(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_contact_lists(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_contact_requests(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_create_contact_invite(
     ): Int
@@ -1064,6 +1070,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_open_contact_invite(
     ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_relationships_problem(
+    ): Int
     external fun uniffi_socialapp_core_checksum_method_account_revoke_contact_grant(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_revoke_contact_invite(
@@ -1072,7 +1080,15 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_chat_draft(
     ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_chat_typists(
+    ): Int
     external fun uniffi_socialapp_core_checksum_method_account_close_direct_chat(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_direct_chats_with_peer(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_direct_history_page(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_forward_chat_message(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_group_history(
     ): Int
@@ -1083,6 +1099,10 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_socialapp_core_checksum_method_account_save_chat_draft(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_send_read_receipt(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_send_typing(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_shared_chat_files(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_create_mail_folder(
     ): Int
@@ -1442,6 +1462,10 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_write_post(`ptr`: Long,`address`: RustBuffer.ByValue,`parentId`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,
     ): Long
+    external fun uniffi_socialapp_core_fn_method_account_accept_contact_key_change(`ptr`: Long,`address`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_answer_contact_request(`ptr`: Long,`id`: RustBuffer.ByValue,`accept`: Byte,
+    ): Long
     external fun uniffi_socialapp_core_fn_method_account_contact_access(`ptr`: Long,`address`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_contact_invite_address(`ptr`: Long,`link`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1449,6 +1473,8 @@ internal object UniffiLib {
     external fun uniffi_socialapp_core_fn_method_account_contact_invites(`ptr`: Long,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_contact_lists(`ptr`: Long,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_contact_requests(`ptr`: Long,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_create_contact_invite(`ptr`: Long,
     ): Long
@@ -1460,6 +1486,8 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_open_contact_invite(`ptr`: Long,`link`: RustBuffer.ByValue,
     ): Long
+    external fun uniffi_socialapp_core_fn_method_account_relationships_problem(`ptr`: Long,
+    ): Long
     external fun uniffi_socialapp_core_fn_method_account_revoke_contact_grant(`ptr`: Long,`address`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_revoke_contact_invite(`ptr`: Long,`id`: RustBuffer.ByValue,
@@ -1468,7 +1496,15 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_chat_draft(`ptr`: Long,`id`: RustBuffer.ByValue,
     ): Long
+    external fun uniffi_socialapp_core_fn_method_account_chat_typists(`ptr`: Long,`id`: RustBuffer.ByValue,
+    ): Long
     external fun uniffi_socialapp_core_fn_method_account_close_direct_chat(`ptr`: Long,`id`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_direct_chats_with_peer(`ptr`: Long,`peer`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_direct_history_page(`ptr`: Long,`id`: RustBuffer.ByValue,`beforeIndex`: Long,`limit`: Int,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_forward_chat_message(`ptr`: Long,`fromChat`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`toChat`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_group_history(`ptr`: Long,`id`: RustBuffer.ByValue,`before`: Long,
     ): Long
@@ -1479,6 +1515,10 @@ internal object UniffiLib {
     external fun uniffi_socialapp_core_fn_method_account_save_chat_draft(`ptr`: Long,`id`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`reply`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_send_read_receipt(`ptr`: Long,`id`: RustBuffer.ByValue,`message`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_send_typing(`ptr`: Long,`id`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_shared_chat_files(`ptr`: Long,`id`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_create_mail_folder(`ptr`: Long,`name`: RustBuffer.ByValue,`parentId`: RustBuffer.ByValue,
     ): Long
@@ -2143,6 +2183,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_socialapp_core_checksum_method_account_write_post() and 0xFFFF) != 7440) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_accept_contact_key_change() and 0xFFFF) != 59966) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_answer_contact_request() and 0xFFFF) != 65424) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_socialapp_core_checksum_method_account_contact_access() and 0xFFFF) != 17718) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2153,6 +2199,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_contact_lists() and 0xFFFF) != 8715) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_contact_requests() and 0xFFFF) != 18416) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_create_contact_invite() and 0xFFFF) != 20811) {
@@ -2170,6 +2219,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_socialapp_core_checksum_method_account_open_contact_invite() and 0xFFFF) != 59197) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_relationships_problem() and 0xFFFF) != 28624) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_socialapp_core_checksum_method_account_revoke_contact_grant() and 0xFFFF) != 62154) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2182,7 +2234,19 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_socialapp_core_checksum_method_account_chat_draft() and 0xFFFF) != 65136) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_chat_typists() and 0xFFFF) != 6500) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_socialapp_core_checksum_method_account_close_direct_chat() and 0xFFFF) != 13692) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_direct_chats_with_peer() and 0xFFFF) != 23824) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_direct_history_page() and 0xFFFF) != 16625) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_forward_chat_message() and 0xFFFF) != 50487) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_group_history() and 0xFFFF) != 49556) {
@@ -2198,6 +2262,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_send_read_receipt() and 0xFFFF) != 28474) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_send_typing() and 0xFFFF) != 17695) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_shared_chat_files() and 0xFFFF) != 28781) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_create_mail_folder() and 0xFFFF) != 58995) {
@@ -3181,6 +3251,10 @@ public interface AccountInterface {
     
     suspend fun `writePost`(`address`: kotlin.String, `parentId`: kotlin.String, `title`: kotlin.String, `text`: kotlin.String)
     
+    suspend fun `acceptContactKeyChange`(`address`: kotlin.String)
+    
+    suspend fun `answerContactRequest`(`id`: kotlin.String, `accept`: kotlin.Boolean)
+    
     suspend fun `contactAccess`(`address`: kotlin.String): ContactAccess
     
     fun `contactInviteAddress`(`link`: kotlin.String): kotlin.String
@@ -3188,6 +3262,8 @@ public interface AccountInterface {
     suspend fun `contactInvites`(): List<ContactInvite>
     
     suspend fun `contactLists`(): List<ContactList>
+    
+    suspend fun `contactRequests`(): List<ContactRequestItem>
     
     suspend fun `createContactInvite`(): kotlin.String
     
@@ -3199,6 +3275,8 @@ public interface AccountInterface {
     
     suspend fun `openContactInvite`(`link`: kotlin.String)
     
+    suspend fun `relationshipsProblem`(): kotlin.String
+    
     suspend fun `revokeContactGrant`(`address`: kotlin.String)
     
     suspend fun `revokeContactInvite`(`id`: kotlin.String)
@@ -3207,7 +3285,15 @@ public interface AccountInterface {
     
     suspend fun `chatDraft`(`id`: kotlin.String): ConversationDraft?
     
+    suspend fun `chatTypists`(`id`: kotlin.String): List<kotlin.String>
+    
     suspend fun `closeDirectChat`(`id`: kotlin.String)
+    
+    suspend fun `directChatsWithPeer`(`peer`: kotlin.String): List<Conversation>
+    
+    suspend fun `directHistoryPage`(`id`: kotlin.String, `beforeIndex`: kotlin.Long, `limit`: kotlin.UInt): HistoryPage
+    
+    suspend fun `forwardChatMessage`(`fromChat`: kotlin.String, `messageId`: kotlin.String, `toChat`: kotlin.String)
     
     suspend fun `groupHistory`(`id`: kotlin.String, `before`: kotlin.Long): HistoryPage
     
@@ -3218,6 +3304,10 @@ public interface AccountInterface {
     suspend fun `saveChatDraft`(`id`: kotlin.String, `text`: kotlin.String, `reply`: kotlin.String)
     
     suspend fun `sendReadReceipt`(`id`: kotlin.String, `message`: kotlin.String)
+    
+    suspend fun `sendTyping`(`id`: kotlin.String)
+    
+    suspend fun `sharedChatFiles`(`id`: kotlin.String): List<ChatAttachment>
     
     suspend fun `createMailFolder`(`name`: kotlin.String, `parentId`: kotlin.String): MailFolderItem
     
@@ -6205,6 +6295,53 @@ open class Account: Disposable, AutoCloseable, AccountInterface
     
     @Throws(CoreException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `acceptContactKeyChange`(`address`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_accept_contact_key_change(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`address`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_void(future) },
+        // lift function
+        { },
+        
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `answerContactRequest`(`id`: kotlin.String, `accept`: kotlin.Boolean) {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_answer_contact_request(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+        FfiConverterBoolean.lower(`accept`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_void(future) },
+        // lift function
+        { },
+        
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `contactAccess`(`address`: kotlin.String) : ContactAccess {
         return uniffiRustCallAsync(
         callWithHandle { uniffiHandle ->
@@ -6276,6 +6413,27 @@ open class Account: Disposable, AutoCloseable, AccountInterface
         { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
         // lift function
         { FfiConverterSequenceTypeContactList.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `contactRequests`() : List<ContactRequestItem> {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_contact_requests(
+                uniffiHandle,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeContactRequestItem.lift(it) },
         // Error FFI converter
         CoreException.ErrorHandler,
     )
@@ -6397,6 +6555,27 @@ open class Account: Disposable, AutoCloseable, AccountInterface
     
     @Throws(CoreException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `relationshipsProblem`() : kotlin.String {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_relationships_problem(
+                uniffiHandle,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterString.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `revokeContactGrant`(`address`: kotlin.String) {
         return uniffiRustCallAsync(
         callWithHandle { uniffiHandle ->
@@ -6488,6 +6667,28 @@ open class Account: Disposable, AutoCloseable, AccountInterface
     
     @Throws(CoreException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `chatTypists`(`id`: kotlin.String) : List<kotlin.String> {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_chat_typists(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceString.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `closeDirectChat`(`id`: kotlin.String) {
         return uniffiRustCallAsync(
         callWithHandle { uniffiHandle ->
@@ -6495,6 +6696,77 @@ open class Account: Disposable, AutoCloseable, AccountInterface
                 uniffiHandle,
                 
         FfiConverterString.lower(`id`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_void(future) },
+        // lift function
+        { },
+        
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `directChatsWithPeer`(`peer`: kotlin.String) : List<Conversation> {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_direct_chats_with_peer(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`peer`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeConversation.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `directHistoryPage`(`id`: kotlin.String, `beforeIndex`: kotlin.Long, `limit`: kotlin.UInt) : HistoryPage {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_direct_history_page(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+        FfiConverterLong.lower(`beforeIndex`),
+        FfiConverterUInt.lower(`limit`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeHistoryPage.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `forwardChatMessage`(`fromChat`: kotlin.String, `messageId`: kotlin.String, `toChat`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_forward_chat_message(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`fromChat`),
+        FfiConverterString.lower(`messageId`),
+        FfiConverterString.lower(`toChat`),
             )
         },
         { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_void(future, callback, continuation) },
@@ -6620,6 +6892,51 @@ open class Account: Disposable, AutoCloseable, AccountInterface
         // lift function
         { },
         
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `sendTyping`(`id`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_send_typing(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_void(future) },
+        // lift function
+        { },
+        
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `sharedChatFiles`(`id`: kotlin.String) : List<ChatAttachment> {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_shared_chat_files(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeChatAttachment.lift(it) },
         // Error FFI converter
         CoreException.ErrorHandler,
     )
@@ -8714,13 +9031,27 @@ public object FfiConverterTypeConnectionPrefs: FfiConverterRustBuffer<Connection
 data class ContactAccess (
     var `fingerprint`: kotlin.String
     , 
+    var `newFingerprint`: kotlin.String
+    , 
     var `previousAddresses`: List<kotlin.String>
+    , 
+    var `currentAddress`: kotlin.String
     , 
     var `issued`: List<kotlin.String>
     , 
     var `received`: kotlin.String
     , 
     var `gone`: kotlin.Boolean
+    , 
+    var `keyChanged`: kotlin.Boolean
+    , 
+    var `replaced`: kotlin.Boolean
+    , 
+    var `deleted`: kotlin.Boolean
+    , 
+    var `compromisedSessions`: kotlin.UInt
+    , 
+    var `conflict`: kotlin.String
     
 ){
     
@@ -8738,27 +9069,48 @@ public object FfiConverterTypeContactAccess: FfiConverterRustBuffer<ContactAcces
     override fun read(buf: ByteBuffer): ContactAccess {
         return ContactAccess(
             FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
             FfiConverterSequenceString.read(buf),
+            FfiConverterString.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterString.read(buf),
         )
     }
 
     override fun allocationSize(value: ContactAccess) = (
             FfiConverterString.allocationSize(value.`fingerprint`) +
+            FfiConverterString.allocationSize(value.`newFingerprint`) +
             FfiConverterSequenceString.allocationSize(value.`previousAddresses`) +
+            FfiConverterString.allocationSize(value.`currentAddress`) +
             FfiConverterSequenceString.allocationSize(value.`issued`) +
             FfiConverterString.allocationSize(value.`received`) +
-            FfiConverterBoolean.allocationSize(value.`gone`)
+            FfiConverterBoolean.allocationSize(value.`gone`) +
+            FfiConverterBoolean.allocationSize(value.`keyChanged`) +
+            FfiConverterBoolean.allocationSize(value.`replaced`) +
+            FfiConverterBoolean.allocationSize(value.`deleted`) +
+            FfiConverterUInt.allocationSize(value.`compromisedSessions`) +
+            FfiConverterString.allocationSize(value.`conflict`)
     )
 
     override fun write(value: ContactAccess, buf: ByteBuffer) {
             FfiConverterString.write(value.`fingerprint`, buf)
+            FfiConverterString.write(value.`newFingerprint`, buf)
             FfiConverterSequenceString.write(value.`previousAddresses`, buf)
+            FfiConverterString.write(value.`currentAddress`, buf)
             FfiConverterSequenceString.write(value.`issued`, buf)
             FfiConverterString.write(value.`received`, buf)
             FfiConverterBoolean.write(value.`gone`, buf)
+            FfiConverterBoolean.write(value.`keyChanged`, buf)
+            FfiConverterBoolean.write(value.`replaced`, buf)
+            FfiConverterBoolean.write(value.`deleted`, buf)
+            FfiConverterUInt.write(value.`compromisedSessions`, buf)
+            FfiConverterString.write(value.`conflict`, buf)
     }
 }
 
@@ -8898,6 +9250,54 @@ public object FfiConverterTypeContactList: FfiConverterRustBuffer<ContactList> {
             FfiConverterString.write(value.`id`, buf)
             FfiConverterString.write(value.`name`, buf)
             FfiConverterSequenceString.write(value.`members`, buf)
+    }
+}
+
+
+
+data class ContactRequestItem (
+    var `id`: kotlin.String
+    , 
+    var `from`: kotlin.String
+    , 
+    var `note`: kotlin.String
+    , 
+    var `time`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeContactRequestItem: FfiConverterRustBuffer<ContactRequestItem> {
+    override fun read(buf: ByteBuffer): ContactRequestItem {
+        return ContactRequestItem(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ContactRequestItem) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`from`) +
+            FfiConverterString.allocationSize(value.`note`) +
+            FfiConverterLong.allocationSize(value.`time`)
+    )
+
+    override fun write(value: ContactRequestItem, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`from`, buf)
+            FfiConverterString.write(value.`note`, buf)
+            FfiConverterLong.write(value.`time`, buf)
     }
 }
 
@@ -11843,6 +12243,34 @@ public object FfiConverterSequenceTypeContactList: FfiConverterRustBuffer<List<C
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeContactList.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeContactRequestItem: FfiConverterRustBuffer<List<ContactRequestItem>> {
+    override fun read(buf: ByteBuffer): List<ContactRequestItem> {
+        val len = buf.getInt()
+        return List<ContactRequestItem>(len) {
+            FfiConverterTypeContactRequestItem.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<ContactRequestItem>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeContactRequestItem.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<ContactRequestItem>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeContactRequestItem.write(it, buf)
         }
     }
 }

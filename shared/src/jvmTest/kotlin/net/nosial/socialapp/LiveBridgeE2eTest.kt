@@ -758,6 +758,65 @@ class LiveBridgeE2eTest {
     }
 
     @Test
+    fun directChatForwardingTypingSharedFilesHistoryPagingAndContactRequestsWork() = runBlocking {
+        val dnsMocks = testServers()
+        val backend = UniffiSocialBackend
+        val root = Files.createTempDirectory("socialapp-m06-m07-").toFile()
+        try {
+            val stamp = System.currentTimeMillis()
+            val aliceAddr = "m7a$stamp@coffee.com"
+            val bobAddr = "m7b$stamp@coffee.com"
+            val carolAddr = "m7c$stamp@coffee.com"
+            val aliceDir = File(root, "alice").apply { mkdirs() }.absolutePath
+            val bobDir = File(root, "bob").apply { mkdirs() }.absolutePath
+            val carolDir = File(root, "carol").apply { mkdirs() }.absolutePath
+
+            val aliceReg = backend.prepareRegistration(aliceAddr, aliceDir, dnsMocks)
+            val bobReg = backend.prepareRegistration(bobAddr, bobDir, dnsMocks)
+            val carolReg = backend.prepareRegistration(carolAddr, carolDir, dnsMocks)
+            val alice = backend.completeRegistration(aliceReg.key, aliceReg.recovery, aliceDir, dnsMocks, ::acceptDefaultChallenges)
+            val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, dnsMocks, ::acceptDefaultChallenges)
+            val carol = backend.completeRegistration(carolReg.key, carolReg.recovery, carolDir, dnsMocks, ::acceptDefaultChallenges)
+            alice.setDiscoverable(true)
+            bob.setDiscoverable(true)
+            carol.setDiscoverable(true)
+
+            // Contact request queue + accept
+            alice.requestContact(bobAddr)
+            val reqs = bob.contactRequests()
+            assertTrue(reqs.any { it.from == aliceAddr })
+            bob.answerContactRequest(reqs.first { it.from == aliceAddr }.id, true)
+            val access = bob.contactAccess(aliceAddr)
+            assertTrue(access.fingerprint.isNotBlank() && !access.keyChanged && !access.deleted)
+
+            // Direct chats Alice<->Bob and Bob<->Carol
+            val abChat = alice.startChat(bobAddr).id
+            alice.sendText(abChat, "Original direct message")
+            bob.answerInvite(bob.mailbox("All").first { bob.openMail(it.id).kind == "chat_invite" }.id, true)
+            val bobAbChat = bob.refreshChats().first { it.peer == aliceAddr }.id
+            bob.sendTyping(bobAbChat)
+            val abMsgs = bob.directHistoryPage(bobAbChat, 0, 50).messages
+            assertTrue(abMsgs.any { it.text == "Original direct message" })
+
+            val bcChat = bob.startChat(carolAddr).id
+            bob.forwardChatMessage(bobAbChat, abMsgs.first { it.text == "Original direct message" }.id, bcChat)
+            carol.answerInvite(carol.mailbox("All").first { carol.openMail(it.id).kind == "chat_invite" }.id, true)
+            val carolBcChat = carol.refreshChats().first { it.peer == bobAddr }.id
+            val carolMsgs = carol.messages(carolBcChat)
+            assertTrue(carolMsgs.any { it.text.contains("Original direct message") })
+
+            assertTrue(bob.directChatsWithPeer(aliceAddr).isNotEmpty())
+            assertTrue(bob.sharedChatFiles(bobAbChat).isEmpty())
+
+            alice.signOut()
+            bob.signOut()
+            carol.signOut()
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun fullLiveFlowAgainstTestServer() = runBlocking {
         val dnsMocks = testServers()
         val backend = UniffiSocialBackend

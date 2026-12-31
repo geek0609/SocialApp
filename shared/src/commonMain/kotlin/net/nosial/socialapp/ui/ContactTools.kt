@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 import net.nosial.socialapp.model.*
 
 private enum class Panel(val title: String) {
-    Groups("Contact groups"), Links("Invitation links"), Import("Import card"),
+    Groups("Contact groups"), Links("Invitation links"), Requests("Contact requests"), Import("Import card"),
     Export("Export card"), Access("Identity and access")
 }
 
@@ -28,11 +28,26 @@ internal fun ContactTools(
     reload: () -> Unit,
 ) {
     var panel by remember(account) { mutableStateOf<Panel?>(null) }
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
-        if (selected != null) TextButton(onClick = { select(null) }) { Text("${selected.name} ×") }
-        TextButton(onClick = { panel = Panel.Groups }) { Text("Groups") }
-        TextButton(onClick = { panel = Panel.Links }) { Text("Invite links") }
-        TextButton(onClick = { panel = Panel.Import }) { Text("Import card") }
+    var problem by remember(account) { mutableStateOf("") }
+    LaunchedEffect(account) {
+        problem = runCatching { account.relationshipsProblem() }.getOrDefault("")
+    }
+    Column {
+        if (problem.isNotBlank()) {
+            Text(
+                "Identity / relationship warning: $problem",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+            )
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+            if (selected != null) TextButton(onClick = { select(null) }) { Text("${selected.name} ×") }
+            TextButton(onClick = { panel = Panel.Requests }) { Text("Requests") }
+            TextButton(onClick = { panel = Panel.Groups }) { Text("Groups") }
+            TextButton(onClick = { panel = Panel.Links }) { Text("Invite links") }
+            TextButton(onClick = { panel = Panel.Import }) { Text("Import card") }
+        }
     }
     panel?.let {
         ContactDialog(account, it, contacts, null, select, reload) { panel = null }
@@ -67,6 +82,7 @@ private fun ContactDialog(
     var lists by remember { mutableStateOf(emptyList<ContactList>()) }
     var editing by remember { mutableStateOf<ContactList?>(null) }
     var links by remember { mutableStateOf(emptyList<ContactInvite>()) }
+    var requests by remember { mutableStateOf(emptyList<ContactRequestItem>()) }
     var link by remember { mutableStateOf("") }
     var peer by remember { mutableStateOf<String?>(null) }
     var access by remember { mutableStateOf<ContactAccess?>(null) }
@@ -89,6 +105,7 @@ private fun ContactDialog(
         when (panel) {
             Panel.Groups -> lists = account.contactLists().sortedBy { it.name.lowercase() }
             Panel.Links -> links = account.contactInvites()
+            Panel.Requests -> requests = account.contactRequests()
             Panel.Access -> {
                 access = null
                 access = account.contactAccess(requireNotNull(contact).address)
@@ -179,17 +196,72 @@ private fun ContactDialog(
                             }
                         } }) { Text(if (address == null) "Review link" else "Accept invitation") }
                     }
+                    Panel.Requests -> {
+                        if (requests.isEmpty()) {
+                            Text("No pending contact requests.")
+                        } else {
+                            for (req in requests) {
+                                HorizontalDivider()
+                                Text(req.from, style = MaterialTheme.typography.titleSmall)
+                                if (req.note.isNotBlank()) Text(req.note, style = MaterialTheme.typography.bodySmall)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(enabled = !busy, onClick = { runAction {
+                                        account.answerContactRequest(req.id, true)
+                                        reload()
+                                        refresh()
+                                        notice = "Accepted ${req.from}"
+                                    } }) { Text("Accept") }
+                                    OutlinedButton(enabled = !busy, onClick = { runAction {
+                                        account.answerContactRequest(req.id, false)
+                                        refresh()
+                                        notice = "Declined ${req.from}"
+                                    } }) { Text("Decline") }
+                                }
+                            }
+                        }
+                    }
                     Panel.Access -> {
                         val person = requireNotNull(contact)
                         Text(person.address)
                         access?.let { info ->
+                            if (info.conflict.isNotBlank()) {
+                                Text("Verification warning: ${info.conflict}", color = MaterialTheme.colorScheme.error)
+                            }
+                            if (info.compromisedSessions > 0) {
+                                Text(
+                                    "${info.compromisedSessions} compromised session(s) recorded on this account.",
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                            if (info.deleted) {
+                                Text("This account was deleted.", color = MaterialTheme.colorScheme.error)
+                            } else if (info.replaced) {
+                                Text("A different account now holds this address. Review before accepting.", color = MaterialTheme.colorScheme.error)
+                            } else if (info.keyChanged) {
+                                Text("Account key changed! Verify out-of-band before trusting.", color = MaterialTheme.colorScheme.error)
+                                if (info.newFingerprint.isNotBlank()) {
+                                    Text("New fingerprint:")
+                                    SelectionContainer { Text(info.newFingerprint.chunked(8).joinToString(" ")) }
+                                }
+                            }
+                            if (info.keyChanged || info.replaced) {
+                                Button(enabled = !busy, onClick = { runAction {
+                                    account.acceptContactKeyChange(person.address)
+                                    reload()
+                                    refresh()
+                                    notice = "Accepted updated identity"
+                                } }) { Text("Accept new identity") }
+                            }
                             if (info.gone) Text("This identity was replaced or deleted.")
                             else {
                                 Text("Compare this account fingerprint with your contact before trusting them.")
                                 SelectionContainer { Text(info.fingerprint.chunked(8).joinToString(" ")) }
+                                if (info.currentAddress.isNotBlank() && info.currentAddress != person.address) {
+                                    Text("Moved to: ${info.currentAddress}")
+                                }
                                 if (info.previousAddresses.isNotEmpty()) Text("Former addresses: ${info.previousAddresses.joinToString()}")
                                 Text("Grant from contact: ${info.received}")
-                                if (!person.blocked) {
+                                if (!person.blocked && !info.keyChanged && !info.replaced) {
                                     Text(if (person.verified) "Marking as known keeps basic reach access." else "Trust grants this person contact and reach access.")
                                     Button(enabled = !busy, onClick = { runAction {
                                         account.setContactTrust(person.address, !person.verified)

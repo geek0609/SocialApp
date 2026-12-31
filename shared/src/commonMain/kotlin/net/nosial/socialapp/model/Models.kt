@@ -435,12 +435,20 @@ interface PendingLinkHandle {
 
 data class ContactList(val id: String, val name: String, val members: List<String>)
 data class ContactInvite(val id: String, val link: String)
+data class ContactRequestItem(val id: String, val from: String, val note: String, val time: Long)
 data class ContactAccess(
     val fingerprint: String,
     val previousAddresses: List<String>,
     val issued: List<String>,
     val received: String,
     val gone: Boolean,
+    val newFingerprint: String = "",
+    val currentAddress: String = "",
+    val keyChanged: Boolean = false,
+    val replaced: Boolean = false,
+    val deleted: Boolean = false,
+    val compromisedSessions: Int = 0,
+    val conflict: String = "",
 )
 
 data class ProfileValue(val field: String, val value: String, val visibility: String, val present: Boolean)
@@ -516,7 +524,17 @@ interface SocialAccount {
     suspend fun saveChatDraft(id: String, text: String, reply: String) {}
     suspend fun closeDirectChat(id: String): Unit = error("Closing unavailable")
     suspend fun sendReadReceipt(id: String, message: String): Unit = error("Receipt unavailable")
+    suspend fun sendTyping(id: String) {}
+    suspend fun chatTypists(id: String): List<String> = emptyList()
+    suspend fun forwardChatMessage(fromChat: String, messageId: String, toChat: String): Unit = error("Forwarding unavailable")
+    suspend fun directChatsWithPeer(peer: String): List<Conversation> = emptyList()
+    suspend fun directHistoryPage(id: String, beforeIndex: Long, limit: Int = 100): HistoryPage = HistoryPage(messages(id), 0)
+    suspend fun sharedChatFiles(id: String): List<ChatAttachment> = messages(id).flatMap { it.attachments }
     suspend fun groupHistory(id: String, before: Long): HistoryPage = HistoryPage(messages(id), 0)
+    suspend fun contactRequests(): List<ContactRequestItem> = emptyList()
+    suspend fun answerContactRequest(id: String, accept: Boolean): Unit = error("Requests unavailable")
+    suspend fun acceptContactKeyChange(address: String): Unit = error("Key review unavailable")
+    suspend fun relationshipsProblem(): String = ""
     suspend fun profileValues(): List<ProfileValue> = error("Profile unavailable")
     suspend fun saveProfileValue(original: ProfileValue, value: String, audience: String): Unit = error("Profile unavailable")
     suspend fun deleteProfileValue(name: String): Unit = error("Profile unavailable")
