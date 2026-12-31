@@ -193,6 +193,7 @@ fun InboxTab(
     var sendError by remember { mutableStateOf<String?>(null) }
     var deliveryOutcomes by remember { mutableStateOf<List<DeliveryOutcome>>(emptyList()) }
     var exportDetail by remember { mutableStateOf<MailDetail?>(null) }
+    var reportMailDetail by remember { mutableStateOf<MailDetail?>(null) }
     var confirmPermanentDelete by remember { mutableStateOf<List<String>?>(null) }
 
     PlatformBackHandler(enabled = !wide && selectedDetail != null) {
@@ -839,6 +840,13 @@ fun InboxTab(
                                             },
                                         )
                                         DropdownMenuItem(
+                                            text = { Text("Report abuse", color = SocialColors.Danger) },
+                                            onClick = {
+                                                overflowOpen = false
+                                                reportMailDetail = detail
+                                            },
+                                        )
+                                        DropdownMenuItem(
                                             text = { Text("Delete permanently", color = SocialColors.Danger) },
                                             leadingIcon = { Icon(Icons.Outlined.DeleteForever, null, tint = SocialColors.Danger) },
                                             onClick = {
@@ -1391,6 +1399,17 @@ fun InboxTab(
             dismissButton = {
                 TextButton(onClick = { confirmPermanentDelete = null }) { Text("Cancel") }
             },
+        )
+    }
+
+    reportMailDetail?.let { detail ->
+        ReportAbuseDialog(
+            targetLabel = "Mail from ${detail.from}",
+            destinationServer = detail.from.substringAfter('@', "home server"),
+            evidenceSummary = detail.subject.ifBlank { detail.body.take(100) },
+            onDismiss = { reportMailDetail = null },
+            onSubmit = { reason, note -> account.reportMailMessage(detail.id, reason, note) },
+            onToast = onToast,
         )
     }
 

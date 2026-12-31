@@ -6,6 +6,7 @@ import uniffi.socialapp_core.CoreException
 import uniffi.socialapp_core.PendingDeviceLink
 import uniffi.socialapp_core.Questions
 import uniffi.socialapp_core.completeRegistration as coreCompleteRegistration
+import uniffi.socialapp_core.inspectKeyFile as coreInspectKeyFile
 import uniffi.socialapp_core.inspectPortableFile as coreInspectPortableFile
 import uniffi.socialapp_core.openKeptHistory as coreOpenKeptHistory
 import uniffi.socialapp_core.openOfflineSession as coreOpenOfflineSession
@@ -449,6 +450,12 @@ object UniffiSocialBackend : SocialBackend {
     override fun peekIdentityAddress(key: ByteArray, password: String): String =
         mapErrors { corePeekIdentityAddress(key, password) }
 
+    override fun inspectKeyFile(bytes: ByteArray, password: String): KeyFileInspection = mapErrors {
+        coreInspectKeyFile(bytes, password).let {
+            KeyFileInspection(it.kind, it.address, it.locked, it.isSession, it.fingerprint)
+        }
+    }
+
     override suspend fun resumeSession(
         bytes: ByteArray,
         password: String,
@@ -552,6 +559,156 @@ private class UniffiSocialAccount(private val raw: Account) : SocialAccount {
     override suspend fun startChat(address: String): Conversation = mapErrors {
         raw.startChat(address).toModel()
     }
+
+    // M11 Portable & history backups
+    override suspend fun listHistoryArchives() = mapErrors {
+        raw.listHistoryArchives().map { HistoryArchiveItem(it.name, it.fileName, it.bytes.toLong(), it.parts.toInt()) }
+    }
+    override suspend fun exportHistoryArchive(name: String, targetDir: String, password: String, replace: Boolean) = mapErrors {
+        raw.exportHistoryArchive(name, targetDir, password, replace)
+    }
+    override suspend fun importHistoryArchive(name: String, sourceDir: String, password: String) = mapErrors {
+        raw.importHistoryArchive(name, sourceDir, password).toInt()
+    }
+    override suspend fun exportFullBackup(targetDir: String, password: String) = mapErrors {
+        raw.exportFullBackup(targetDir, password).let {
+            BackupManifestSummary(it.directory, it.sessionExported, it.archives, it.totalBytes.toLong(), it.note)
+        }
+    }
+    override suspend fun importMailFile(bytes: ByteArray, password: String) = mapErrors {
+        raw.importMailFile(bytes, password).toModel()
+    }
+
+    // M12 P2P calls signaling
+    override suspend fun p2pIceServers() = mapErrors {
+        raw.p2pIceServers().map { IceServerItem(it.urls, it.username, it.credential, it.expires) }
+    }
+    override suspend fun p2pRing(chatId: String, media: List<String>) = mapErrors { raw.p2pRing(chatId, media) }
+    override suspend fun p2pAccept(chatId: String, callId: String, media: List<String>) = mapErrors {
+        raw.p2pAccept(chatId, callId, media)
+    }
+    override suspend fun p2pSignalDirect(chatId: String, callId: String, kind: String, sdpOrCandidate: String) = mapErrors {
+        raw.p2pSignalDirect(chatId, callId, kind, sdpOrCandidate)
+    }
+    override suspend fun p2pJoinGroupCall(spaceAddress: String, callId: String, media: List<String>) = mapErrors {
+        raw.p2pJoinGroupCall(spaceAddress, callId, media)
+    }
+    override suspend fun p2pSignalGroup(spaceAddress: String, callId: String, kind: String) = mapErrors {
+        raw.p2pSignalGroup(spaceAddress, callId, kind)
+    }
+    override suspend fun p2pGetCall(spaceAddress: String, callId: String) = mapErrors {
+        raw.p2pGetCall(spaceAddress, callId)?.let { c ->
+            ActiveCallInfo(c.scope, c.callId, c.started, c.participants.map { CallParticipantItem(it.address, it.muted) })
+        }
+    }
+    override suspend fun p2pRecordCall(chatId: String, callId: String, outcome: String, durationSecs: Long, media: List<String>) = mapErrors {
+        raw.p2pRecordCall(chatId, callId, outcome, durationSecs, media)
+    }
+    override fun p2pMediaCapability(): String = raw.p2pMediaCapability()
+
+    // M13 Bots management
+    private fun uniffi.socialapp_core.BotDetail.toModel() = BotDetail(
+        address = address,
+        created = created,
+        enabledFeatures = enabledFeatures,
+        allowedFeatures = allowedFeatures,
+        commands = commands.map { BotCommandItem(it.command, it.description) },
+        keyFingerprints = keyFingerprints,
+        rawKeys = rawKeys,
+    )
+    override suspend fun botDetail(address: String) = mapErrors { raw.botDetail(address).toModel() }
+    override suspend fun botSetCommands(address: String, commands: List<BotCommandItem>) = mapErrors {
+        raw.botSetCommands(address, commands.map { uniffi.socialapp_core.BotCommandItem(it.command, it.description) })
+    }
+    override suspend fun botSetFeatures(address: String, features: List<String>) = mapErrors {
+        raw.botSetFeatures(address, features).toModel()
+    }
+    override suspend fun botSetRequirements(address: String, permissions: List<String>, scopes: List<String>) = mapErrors {
+        raw.botSetRequirements(address, permissions, scopes)
+    }
+    override suspend fun botIssueKey(address: String, password: String) = mapErrors { raw.botIssueKey(address, password) }
+    override suspend fun botRevokeKey(address: String, rawKey: String) = mapErrors { raw.botRevokeKey(address, rawKey) }
+    override suspend fun botPutPicture(bytes: ByteArray) = mapErrors { raw.botPutPicture(bytes) }
+    override suspend fun botPressButton(botAddress: String, action: String, messageId: String, chatId: String, space: String) = mapErrors {
+        raw.botPressButton(botAddress, action, messageId, chatId, space)
+    }
+
+    // M14 Reports & server administration
+    override suspend fun reportChatMessage(chatId: String, messageId: String, reason: String, note: String) = mapErrors {
+        raw.reportChatMessage(chatId, messageId, reason, note)
+    }
+    override suspend fun reportMailMessage(mailId: String, reason: String, note: String) = mapErrors {
+        raw.reportMailMessage(mailId, reason, note)
+    }
+    override suspend fun reportBoardItem(boardAddress: String, itemId: String, reason: String, note: String) = mapErrors {
+        raw.reportBoardItem(boardAddress, itemId, reason, note)
+    }
+    override suspend fun reportLink(link: String, reason: String, note: String) = mapErrors { raw.reportLink(link, reason, note) }
+    override suspend fun reportHost(domain: String, reason: String, note: String) = mapErrors { raw.reportHost(domain, reason, note) }
+    override suspend fun adminIsAvailable() = mapErrors { raw.adminIsAvailable() }
+    override suspend fun adminServerSummary() = mapErrors {
+        raw.adminServerSummary().let {
+            AdminServerSummary(it.domain, it.version, it.started, it.databaseLatencyMs, it.activeAccounts, it.capabilities, it.administrators)
+        }
+    }
+    override suspend fun adminListAccounts(query: String, page: Int) = mapErrors {
+        raw.adminListAccounts(query, page).map { AdminAccountRow(it.address, it.accountId, it.status, it.flags) }
+    }
+    override suspend fun adminSetAccountStatus(address: String, active: Boolean, reason: String) = mapErrors {
+        raw.adminSetAccountStatus(address, active, reason)
+    }
+    override suspend fun adminSetVerified(address: String, verified: Boolean, reason: String) = mapErrors {
+        raw.adminSetVerified(address, verified, reason)
+    }
+    override suspend fun adminCloseSessions(address: String, reason: String) = mapErrors { raw.adminCloseSessions(address, reason) }
+    override suspend fun adminResetFactors(address: String, password: Boolean, otp: Boolean, reason: String) = mapErrors {
+        raw.adminResetFactors(address, password, otp, reason)
+    }
+    override suspend fun adminDeleteAccount(address: String, reason: String) = mapErrors { raw.adminDeleteAccount(address, reason) }
+    override suspend fun adminModerateProfile(address: String, field: String, deletePicture: Boolean, reason: String) = mapErrors {
+        raw.adminModerateProfile(address, field, deletePicture, reason)
+    }
+    override suspend fun adminTransferBot(botAddress: String, newOwner: String, reason: String) = mapErrors {
+        raw.adminTransferBot(botAddress, newOwner, reason)
+    }
+    override suspend fun adminListSpaces(kind: String, privateSpaces: Boolean, query: String, page: Int) = mapErrors {
+        raw.adminListSpaces(kind, privateSpaces, query, page).map { AdminSpaceRow(it.address, it.privateSpace, it.owner, it.listed) }
+    }
+    override suspend fun adminWithholdSpace(space: String, reason: String) = mapErrors { raw.adminWithholdSpace(space, reason) }
+    override suspend fun adminListReports(page: Int) = mapErrors {
+        raw.adminListReports(page).map { AdminReportRow(it.subject, it.reporters, it.reasons) }
+    }
+    override suspend fun adminGetReportEntries(subject: String) = mapErrors {
+        raw.adminGetReportEntries(subject).map { AdminReportDetailRow(it.reporter, it.reason, it.note) }
+    }
+    override suspend fun adminDeleteReports(subject: String, reason: String) = mapErrors { raw.adminDeleteReports(subject, reason) }
+    override suspend fun adminListLog(page: Int) = mapErrors {
+        raw.adminListLog(page).map { AdminLogRow(it.actor, it.method, it.target, it.detail) }
+    }
+    override suspend fun adminListBlocks(page: Int) = mapErrors {
+        raw.adminListBlocks(page).map { AdminBlockRow(it.subject, it.note, it.actor, it.created) }
+    }
+    override suspend fun adminBlock(subject: String, note: String, reason: String) = mapErrors { raw.adminBlock(subject, note, reason) }
+    override suspend fun adminUnblock(subject: String, reason: String) = mapErrors { raw.adminUnblock(subject, reason) }
+    override suspend fun adminListAdministrators() = mapErrors {
+        raw.adminListAdministrators().map { AdminRoleRow(it.address, it.permissions, it.configured) }
+    }
+    override suspend fun adminPromote(address: String, permissions: List<String>, reason: String) = mapErrors {
+        raw.adminPromote(address, permissions, reason)
+    }
+    override suspend fun adminDemote(address: String, reason: String) = mapErrors { raw.adminDemote(address, reason) }
+    override suspend fun adminSetRegistration(open: Boolean?, invitations: String?) = mapErrors {
+        raw.adminSetRegistration(open, invitations)
+    }
+    override suspend fun adminListInvitations(page: Int) = mapErrors {
+        raw.adminListInvitations(page).map { AdminInvitationRow(it.id, it.code, it.creator) }
+    }
+    override suspend fun adminDeleteInvitation(id: String) = mapErrors { raw.adminDeleteInvitation(id) }
+    override suspend fun adminHostKeys(domain: String) = mapErrors {
+        raw.adminHostKeys(domain).let { AdminHostKeysInfo(it.domain, it.known, it.published) }
+    }
+    override suspend fun adminAcceptHostKeys(domain: String) = mapErrors { raw.adminAcceptHostKeys(domain) }
+    override suspend fun adminAnnounce(title: String, text: String) = mapErrors { raw.adminAnnounce(title, text) }
 
     private fun uniffi.socialapp_core.SpaceRoleInfo.toModel() = SpaceRoleInfo(
         address = address,

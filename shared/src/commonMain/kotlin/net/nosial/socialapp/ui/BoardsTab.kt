@@ -132,6 +132,7 @@ fun BoardsTab(
     var showCreateBoard by remember { mutableStateOf(false) }
     var manageBoardAddress by remember { mutableStateOf<String?>(null) }
     var editingPost by remember { mutableStateOf<BoardPost?>(null) }
+    var reportPostTarget by remember { mutableStateOf<BoardPost?>(null) }
     var newPostTarget by remember { mutableStateOf<SpaceSummary?>(null) }
     var showNewPostDialog by remember { mutableStateOf(false) }
     var exportPost by remember { mutableStateOf<BoardPost?>(null) }
@@ -511,6 +512,9 @@ fun BoardsTab(
                                                     .onFailure { onToast("Delete failed: ${it.message}") }
                                             }
                                         }) { Text("Delete", color = SocialColors.Danger) }
+                                        TextButton(onClick = { reportPostTarget = post }) {
+                                            Text("Report", color = SocialColors.Danger)
+                                        }
                                     }
                                 }
                                 HorizontalDivider(color = SocialColors.Divider)
@@ -902,6 +906,17 @@ fun BoardsTab(
                         .onFailure { e -> onToast("Could not publish post: ${e.message}") }
                 }
             },
+        )
+    }
+
+    reportPostTarget?.let { target ->
+        ReportAbuseDialog(
+            targetLabel = "Post by ${target.author} in ${target.board}",
+            destinationServer = target.board.substringAfter('@', "home server"),
+            evidenceSummary = target.title.ifBlank { target.text.take(100) },
+            onDismiss = { reportPostTarget = null },
+            onSubmit = { reason, note -> account.reportBoardItem(target.board, target.id, reason, note) },
+            onToast = onToast,
         )
     }
 

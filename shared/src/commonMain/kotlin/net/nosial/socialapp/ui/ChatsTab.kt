@@ -220,6 +220,8 @@ fun ChatsTab(
     var sharedFilesDialog by remember { mutableStateOf<List<ChatAttachment>?>(null) }
     var peerHistoryDialog by remember { mutableStateOf<List<Conversation>?>(null) }
     var manageGroupAddress by remember { mutableStateOf<String?>(null) }
+    var callChat by remember { mutableStateOf<Conversation?>(null) }
+    var reportMsgTarget by remember { mutableStateOf<Pair<Conversation, ChatMessage>?>(null) }
     var lastTypingMark by remember { mutableStateOf<kotlin.time.TimeMark?>(null) }
 
     suspend fun loadMessagesFor(chat: Conversation?, showLoading: Boolean = false) {
@@ -814,6 +816,9 @@ fun ChatsTab(
                             }
                         },
                         actions = {
+                            IconButton(onClick = { callChat = chat }) {
+                                Icon(Icons.Outlined.Call, contentDescription = "Call")
+                            }
                             Box {
                                 IconButton(onClick = { overflowOpen = true }) {
                                     Icon(Icons.Outlined.MoreVert, contentDescription = "More")
@@ -1316,6 +1321,26 @@ fun ChatsTab(
         )
     }
 
+    callChat?.let { target ->
+        CallSignalingDialog(
+            account = account,
+            chat = target,
+            onDismiss = { callChat = null },
+            onToast = onToast,
+        )
+    }
+
+    reportMsgTarget?.let { (chat, msg) ->
+        ReportAbuseDialog(
+            targetLabel = "Message by ${msg.author}",
+            destinationServer = chat.peer.substringAfter('@', "home server"),
+            evidenceSummary = msg.previewSummary().take(120),
+            onDismiss = { reportMsgTarget = null },
+            onSubmit = { reason, note -> account.reportChatMessage(chat.id, msg.id, reason, note) },
+            onToast = onToast,
+        )
+    }
+
     // Bottom sheet: Message actions
     sheetMessage?.let { msg ->
         val chat = selected
@@ -1405,6 +1430,17 @@ fun ChatsTab(
                                     .onSuccess { loadMessagesFor(chat); onToast("Message removed") }
                                     .onFailure { onToast("Remove failed: ${it.message}") }
                             }
+                        },
+                    )
+                }
+                if (chat != null && !msg.mine) {
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        leadingContent = { Icon(Icons.Outlined.ErrorOutline, null, tint = SocialColors.Danger) },
+                        headlineContent = { Text("Report message", color = SocialColors.Danger) },
+                        modifier = Modifier.clickable {
+                            sheetMessage = null
+                            reportMsgTarget = chat to msg
                         },
                     )
                 }

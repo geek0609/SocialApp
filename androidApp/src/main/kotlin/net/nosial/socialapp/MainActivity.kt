@@ -2,7 +2,10 @@ package net.nosial.socialapp
 
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -53,6 +56,7 @@ class MainActivity : ComponentActivity() {
             holder.state.notifyResumed()
         }
         handleNotificationIntent(intent)
+        handleIncomingFileIntent(intent)
         setContent {
             SocialAppRoot(session = holder.state.session, state = holder.state)
         }
@@ -62,12 +66,56 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleNotificationIntent(intent)
+        handleIncomingFileIntent(intent)
     }
 
     override fun onResume() {
         super.onResume()
         holder.state.notifyResumed()
     }
+
+    private fun handleIncomingFileIntent(intent: Intent?) {
+        if (intent == null) return
+        val uri: Uri? = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_SEND -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            else -> null
+        }
+        if (uri == null) return
+        val name = queryDisplayName(uri) ?: uri.lastPathSegment ?: "file"
+        CoroutineScope(Dispatchers.IO).launch {
+            val bytes = runCatching {
+                contentResolver.openInputStream(uri)?.use { stream ->
+                    val maxBytes = 16 * 1024 * 1024
+                    val buf = java.io.ByteArrayOutputStream()
+                    val chunk = ByteArray(16 * 1024)
+                    var total = 0
+                    while (true) {
+                        val n = stream.read(chunk)
+                        if (n <= 0) break
+                        total += n
+                        if (total > maxBytes) return@use null
+                        buf.write(chunk, 0, n)
+                    }
+                    buf.toByteArray()
+                }
+            }.getOrNull()
+            if (bytes != null && bytes.isNotEmpty()) {
+                runOnUiThread { holder.state.openExternalFile(name, bytes) }
+            }
+        }
+    }
+
+    private fun queryDisplayName(uri: Uri): String? = runCatching {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull()
 
     private fun handleNotificationIntent(intent: Intent?) {
         if (intent == null) return

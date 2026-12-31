@@ -509,7 +509,125 @@ data class SpaceRoleInfo(
     val joinRequests: List<SpaceJoinRequestItem> = emptyList(),
 )
 
+data class KeyFileInspection(
+    val kind: String,
+    val address: String,
+    val locked: Boolean,
+    val isSession: Boolean,
+    val fingerprint: String,
+)
+data class HistoryArchiveItem(val name: String, val fileName: String, val bytes: Long, val parts: Int)
+data class BackupManifestSummary(
+    val directory: String,
+    val sessionExported: Boolean,
+    val archives: List<String>,
+    val totalBytes: Long,
+    val note: String,
+)
+
+data class IceServerItem(val urls: List<String>, val username: String, val credential: String, val expires: Long)
+data class CallParticipantItem(val address: String, val muted: Boolean)
+data class ActiveCallInfo(val scope: String, val callId: String, val started: Long, val participants: List<CallParticipantItem>)
+
+data class BotCommandItem(val command: String, val description: String = "")
+data class BotDetail(
+    val address: String,
+    val created: Long,
+    val enabledFeatures: List<String>,
+    val allowedFeatures: List<String>,
+    val commands: List<BotCommandItem>,
+    val keyFingerprints: List<String>,
+    val rawKeys: List<String>,
+)
+
+data class AdminServerSummary(
+    val domain: String,
+    val version: String,
+    val started: Long,
+    val databaseLatencyMs: Long,
+    val activeAccounts: Long,
+    val capabilities: List<String>,
+    val administrators: List<String>,
+)
+data class AdminAccountRow(val address: String, val accountId: String, val status: String, val flags: List<String>)
+data class AdminReportRow(val subject: String, val reporters: Long, val reasons: List<String>)
+data class AdminReportDetailRow(val reporter: String, val reason: String, val note: String)
+data class AdminLogRow(val actor: String, val method: String, val target: String, val detail: String)
+data class AdminBlockRow(val subject: String, val note: String, val actor: String, val created: Long)
+data class AdminRoleRow(val address: String, val permissions: List<String>, val configured: Boolean)
+data class AdminSpaceRow(val address: String, val privateSpace: Boolean, val owner: String, val listed: Boolean)
+data class AdminInvitationRow(val id: String, val code: String, val creator: String)
+data class AdminHostKeysInfo(val domain: String, val known: List<String>, val published: List<String>)
+
 interface SocialAccount {
+    // M11 Portable & history backups
+    suspend fun listHistoryArchives(): List<HistoryArchiveItem> = emptyList()
+    suspend fun exportHistoryArchive(name: String, targetDir: String, password: String = "", replace: Boolean = true): String =
+        error("History export unavailable")
+    suspend fun importHistoryArchive(name: String, sourceDir: String, password: String = ""): Int =
+        error("History import unavailable")
+    suspend fun exportFullBackup(targetDir: String, password: String = ""): BackupManifestSummary =
+        error("Account backup unavailable")
+    suspend fun importMailFile(bytes: ByteArray, password: String = ""): PortablePreview =
+        error("Mail import unavailable")
+
+    // M12 P2P calls signaling
+    suspend fun p2pIceServers(): List<IceServerItem> = emptyList()
+    suspend fun p2pRing(chatId: String, media: List<String> = listOf("audio")): String = error("Calls unavailable")
+    suspend fun p2pAccept(chatId: String, callId: String, media: List<String> = listOf("audio")): Unit = error("Calls unavailable")
+    suspend fun p2pSignalDirect(chatId: String, callId: String, kind: String, sdpOrCandidate: String = ""): Unit = error("Calls unavailable")
+    suspend fun p2pJoinGroupCall(spaceAddress: String, callId: String = "", media: List<String> = listOf("audio")): String = error("Group calls unavailable")
+    suspend fun p2pSignalGroup(spaceAddress: String, callId: String, kind: String): Unit = error("Group calls unavailable")
+    suspend fun p2pGetCall(spaceAddress: String, callId: String): ActiveCallInfo? = null
+    suspend fun p2pRecordCall(chatId: String, callId: String, outcome: String, durationSecs: Long = 0L, media: List<String> = listOf("audio")): Unit =
+        error("Call history unavailable")
+    fun p2pMediaCapability(): String = "P2P signaling ready; native WebRTC+SFrame media pending."
+
+    // M13 Bots management
+    suspend fun botDetail(address: String): BotDetail = error("Bot details unavailable")
+    suspend fun botSetCommands(address: String, commands: List<BotCommandItem>): Unit = error("Bot commands unavailable")
+    suspend fun botSetFeatures(address: String, features: List<String>): BotDetail = error("Bot features unavailable")
+    suspend fun botSetRequirements(address: String, permissions: List<String>, scopes: List<String>): Unit = error("Bot requirements unavailable")
+    suspend fun botIssueKey(address: String, password: String = ""): ByteArray = error("Bot key issuance unavailable")
+    suspend fun botRevokeKey(address: String, rawKey: String): Boolean = error("Bot key revocation unavailable")
+    suspend fun botPutPicture(bytes: ByteArray): Unit = error("Bot picture unavailable")
+    suspend fun botPressButton(botAddress: String, action: String, messageId: String, chatId: String = "", space: String = ""): Unit =
+        error("Bot interaction unavailable")
+
+    // M14 Reports & server administration
+    suspend fun reportChatMessage(chatId: String, messageId: String, reason: String, note: String = ""): Unit = error("Reporting unavailable")
+    suspend fun reportMailMessage(mailId: String, reason: String, note: String = ""): Unit = error("Reporting unavailable")
+    suspend fun reportBoardItem(boardAddress: String, itemId: String, reason: String, note: String = ""): Unit = error("Reporting unavailable")
+    suspend fun reportLink(link: String, reason: String, note: String = ""): Unit = error("Reporting unavailable")
+    suspend fun reportHost(domain: String, reason: String, note: String = ""): Unit = error("Reporting unavailable")
+    suspend fun adminIsAvailable(): Boolean = false
+    suspend fun adminServerSummary(): AdminServerSummary = error("Administration unavailable")
+    suspend fun adminListAccounts(query: String = "", page: Int = 1): List<AdminAccountRow> = emptyList()
+    suspend fun adminSetAccountStatus(address: String, active: Boolean, reason: String = ""): Boolean = error("Administration unavailable")
+    suspend fun adminSetVerified(address: String, verified: Boolean, reason: String = ""): Boolean = error("Administration unavailable")
+    suspend fun adminCloseSessions(address: String, reason: String = ""): Boolean = error("Administration unavailable")
+    suspend fun adminResetFactors(address: String, password: Boolean, otp: Boolean, reason: String = ""): Boolean = error("Administration unavailable")
+    suspend fun adminDeleteAccount(address: String, reason: String = ""): Boolean = error("Administration unavailable")
+    suspend fun adminModerateProfile(address: String, field: String, deletePicture: Boolean = false, reason: String = ""): Boolean = error("Administration unavailable")
+    suspend fun adminTransferBot(botAddress: String, newOwner: String, reason: String = ""): Boolean = error("Administration unavailable")
+    suspend fun adminListSpaces(kind: String, privateSpaces: Boolean = false, query: String = "", page: Int = 1): List<AdminSpaceRow> = emptyList()
+    suspend fun adminWithholdSpace(space: String, reason: String = ""): Boolean = error("Administration unavailable")
+    suspend fun adminListReports(page: Int = 1): List<AdminReportRow> = emptyList()
+    suspend fun adminGetReportEntries(subject: String): List<AdminReportDetailRow> = emptyList()
+    suspend fun adminDeleteReports(subject: String, reason: String = ""): Boolean = error("Administration unavailable")
+    suspend fun adminListLog(page: Int = 1): List<AdminLogRow> = emptyList()
+    suspend fun adminListBlocks(page: Int = 1): List<AdminBlockRow> = emptyList()
+    suspend fun adminBlock(subject: String, note: String = "", reason: String = ""): Boolean = error("Administration unavailable")
+    suspend fun adminUnblock(subject: String, reason: String = ""): Boolean = error("Administration unavailable")
+    suspend fun adminListAdministrators(): List<AdminRoleRow> = emptyList()
+    suspend fun adminPromote(address: String, permissions: List<String>, reason: String = ""): Boolean = error("Administration unavailable")
+    suspend fun adminDemote(address: String, reason: String = ""): Boolean = error("Administration unavailable")
+    suspend fun adminSetRegistration(open: Boolean?, invitations: String?): Boolean = error("Administration unavailable")
+    suspend fun adminListInvitations(page: Int = 1): List<AdminInvitationRow> = emptyList()
+    suspend fun adminDeleteInvitation(id: String): Boolean = error("Administration unavailable")
+    suspend fun adminHostKeys(domain: String): AdminHostKeysInfo = error("Administration unavailable")
+    suspend fun adminAcceptHostKeys(domain: String): Boolean = error("Administration unavailable")
+    suspend fun adminAnnounce(title: String, text: String): Boolean = error("Administration unavailable")
     suspend fun createGroupWithOptions(domain: String, slug: String, title: String, description: String, privateSpace: Boolean): Conversation =
         if (!privateSpace && domain.isBlank()) createGroup(slug, title, description) else error("Private/cross-server group creation unavailable")
     suspend fun deleteGroup(address: String): Unit = error("Group deletion unavailable")
@@ -885,6 +1003,10 @@ interface SocialBackend {
 
     /** Reads the account address from an identity file without connecting, or null when unavailable. */
     fun peekIdentityAddress(key: ByteArray, password: String): String? = null
+
+    /** Inspects any Socialbox .sbkey file (account, bot, host, or saved session). */
+    fun inspectKeyFile(bytes: ByteArray, password: String = ""): KeyFileInspection =
+        error("Key inspection unavailable")
 
     suspend fun resumeSession(
         bytes: ByteArray,

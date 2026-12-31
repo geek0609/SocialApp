@@ -43,6 +43,10 @@ mod profile;
 mod conversations;
 mod letter;
 mod spaces;
+mod backups;
+mod calls;
+mod bots_ext;
+mod admin;
 uniffi::setup_scaffolding!();
 
 /// Files pass through memory whole, and rSocialbox holds at most this much of one.
@@ -1816,30 +1820,36 @@ pub async fn sign_in(
     questions: Arc<dyn Questions>,
 ) -> CoreResult<Arc<Account>> {
     on_rt(async move {
-        let identity =
-            IdentityFile::from_bytes(&key, (!password.is_empty()).then_some(password.as_str()))
-                .map_err(|e| match e {
-                    rsocialbox::Error::Cryptography(_) if password.is_empty() => {
-                        err("This key file is locked. Enter its passphrase.")
-                    }
-                    rsocialbox::Error::Cryptography(_) => {
-                        err("This passphrase doesn’t open the key file. Use the one the file was saved with.")
-                    }
-                    _ => err("This is not an account key file, or it is damaged."),
-                })?;
-        let lock = lock_account(&directory, &identity.address).await?;
-        let challenges = SessionChallenges::new(&identity.address, questions);
+        let file_key = (!password.is_empty()).then(|| rsocialbox::files::FileKey::Password(password.clone().into()));
+        let auth = rsocialbox::files::AuthKey::from_bytes_with(&key, file_key.as_ref()).map_err(|e| match e {
+            rsocialbox::Error::Cryptography(_) if password.is_empty() => {
+                err("This key file is locked. Enter its passphrase.")
+            }
+            rsocialbox::Error::Cryptography(_) => {
+                err("This passphrase doesn’t open the key file. Use the one the file was saved with.")
+            }
+            _ => err("This is not an account, bot or host key file, or it is damaged."),
+        })?;
+        let address = auth.address().clone();
+        let lock = lock_account(&directory, &address).await?;
+        let challenges = SessionChallenges::new(&address, questions);
         let resolver = build_resolver(&directory, &prefs.dns_server, &dns_mocks)?;
-        let client = SocialboxClient::builder()
+        let base_builder = SocialboxClient::builder()
             .resolver(resolver)
             .client("SocialApp", env!("CARGO_PKG_VERSION"))
             .transports(parse_transports(&prefs.transport))
             .timeout(timeout_duration(prefs.timeout_secs))
             .proxy_remote(prefs.proxy_remote)
-            .identity(identity)
-            .challenge_handler(challenges)
-            .connect()
-            .await?;
+            .challenge_handler(challenges);
+        let builder = match auth {
+            rsocialbox::files::AuthKey::Account(identity) => base_builder.identity(*identity),
+            rsocialbox::files::AuthKey::Bot(bot_key) => base_builder.bot(*bot_key)?,
+            rsocialbox::files::AuthKey::Host(host_key) => {
+                let dom = host_key.address.domain().to_owned();
+                base_builder.host(&dom, host_key.host_key)?
+            }
+        };
+        let client = builder.connect().await?;
         if !client.session_info().is_some_and(|s| s.authenticated) {
             return Err(err("Authentication did not complete."));
         }

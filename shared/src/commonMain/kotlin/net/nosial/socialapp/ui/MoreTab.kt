@@ -33,7 +33,13 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
@@ -110,7 +116,7 @@ import net.nosial.socialapp.platform.keep
 import net.nosial.socialapp.theme.LocalAppUiSettings
 import net.nosial.socialapp.theme.SocialColors
 
-private enum class MoreSection { Files, Bots, Settings }
+private enum class MoreSection { Files, Bots, Settings, Admin }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -140,6 +146,13 @@ fun MoreTab(
 
     var activeSection by remember { mutableStateOf<MoreSection?>(null) }
     var inspectBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var showBackupDialog by remember { mutableStateOf(false) }
+    var showReportLinkDialog by remember { mutableStateOf(false) }
+    var adminAvailable by remember(account) { mutableStateOf(false) }
+
+    LaunchedEffect(account) {
+        adminAvailable = runCatching { account.adminIsAvailable() }.getOrDefault(false)
+    }
 
     PlatformBackHandler(enabled = !wide && activeSection != null) {
         activeSection = null
@@ -226,13 +239,36 @@ fun MoreTab(
                     activeSection = MoreSection.Settings
                 }
 
+                if (adminAvailable) {
+                    menuRow(
+                        section = MoreSection.Admin,
+                        icon = Icons.Outlined.AdminPanelSettings,
+                        title = "Server administration",
+                        subtitle = "Accounts, reports, blocks, spaces and audit log",
+                    ) { activeSection = MoreSection.Admin }
+                }
+
                 HorizontalDivider(color = SocialColors.Divider)
+                ListItem(
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    leadingContent = { Icon(Icons.Outlined.Backup, null) },
+                    headlineContent = { Text("History archives & backups") },
+                    supportingContent = { Text("Export or import .sba archives and inspect .sbkey files", color = SocialColors.TextMuted) },
+                    modifier = Modifier.clickable { showBackupDialog = true },
+                )
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { Icon(Icons.Outlined.Description, null) },
                     headlineContent = { Text("Open Socialbox file") },
                     supportingContent = { Text("Inspect and verify .sbmail, .sbchat or .sbpost", color = SocialColors.TextMuted) },
                     modifier = Modifier.clickable { openPortablePicker() },
+                )
+                ListItem(
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    leadingContent = { Icon(Icons.Outlined.Flag, null) },
+                    headlineContent = { Text("Report a link or server") },
+                    supportingContent = { Text("Send abuse evidence to server administrators", color = SocialColors.TextMuted) },
+                    modifier = Modifier.clickable { showReportLinkDialog = true },
                 )
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -279,6 +315,11 @@ fun MoreTab(
                 onSaveFile = onSaveFile,
                 onToast = onToast,
             )
+            MoreSection.Admin -> AdminConsolePane(
+                account = account,
+                onBack = onBack,
+                onToast = onToast,
+            )
         }
     }
 
@@ -288,6 +329,52 @@ fun MoreTab(
         master = menuPane,
         detail = { detailPane(selected ?: MoreSection.Settings) },
     )
+
+    if (showBackupDialog) {
+        BackupAndArchivesDialog(
+            account = account,
+            backend = backend,
+            onDismiss = { showBackupDialog = false },
+            onToast = onToast,
+        )
+    }
+
+    if (showReportLinkDialog) {
+        var target by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showReportLinkDialog = false },
+            title = { Text("Report link or server") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = target,
+                        onValueChange = { target = it },
+                        label = { Text("Socialbox link or server domain") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text("Reports go to ${dom.ifBlank { "your home server" }} administrators.", color = SocialColors.TextMuted, fontSize = 12.sp)
+                }
+            },
+            confirmButton = {
+                Button(enabled = target.trim().isNotEmpty(), onClick = {
+                    val value = target.trim()
+                    showReportLinkDialog = false
+                    scope.launch {
+                        attempt {
+                            if (value.contains("://") || value.contains("@")) {
+                                account.reportLink(value, "spam", "")
+                            } else {
+                                account.reportHost(value, "spam", "")
+                            }
+                        }.onSuccess { onToast("Report submitted") }
+                            .onFailure { onToast("Report failed: ${it.message}") }
+                    }
+                }) { Text("Submit") }
+            },
+            dismissButton = { TextButton(onClick = { showReportLinkDialog = false }) { Text("Cancel") } },
+        )
+    }
 
     PortableFileInspectorHost(
         pendingBytes = inspectBytes,
@@ -495,6 +582,7 @@ private fun BotsPane(
     var bots by remember { mutableStateOf<List<BotSummary>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var showCreate by remember { mutableStateOf(false) }
+    var manageBotAddress by remember { mutableStateOf<String?>(null) }
     var createdBot by remember { mutableStateOf<CreatedBot?>(null) }
     var savedBotKeyPath by remember { mutableStateOf<String?>(null) }
     var saveBotKeyError by remember { mutableStateOf<String?>(null) }
@@ -582,11 +670,25 @@ private fun BotsPane(
                                     Icon(Icons.Outlined.Delete, contentDescription = "Delete bot", tint = SocialColors.Danger)
                                 }
                             },
+                            modifier = Modifier.clickable { manageBotAddress = b.address },
                         )
                     }
                 }
             }
         }
+    }
+
+    manageBotAddress?.let { botAddr ->
+        BotManagementDialog(
+            account = account,
+            botAddress = botAddr,
+            onSaveFile = onSaveFile,
+            onDismiss = {
+                manageBotAddress = null
+                loadBots()
+            },
+            onToast = onToast,
+        )
     }
 
     if (showCreate) {

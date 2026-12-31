@@ -1150,6 +1150,232 @@ class LiveBridgeE2eTest {
         }
     }
 
+    @Test
+    fun backupsCallsBotsReportingAndAdminWork() = runBlocking {
+        val dnsMocks = testServers()
+        val backend = UniffiSocialBackend
+        val tempRoot = Files.createTempDirectory("socialapp-m1114-e2e-").toFile()
+        try {
+            val stamp = System.currentTimeMillis()
+            val pass = "m1114-passphrase-2026"
+            val aliceAddr = "m11a$stamp@coffee.com"
+            val bobAddr = "m11b$stamp@coffee.com"
+            val aliceDir = File(tempRoot, "alice").apply { mkdirs() }.absolutePath
+            val bobDir = File(tempRoot, "bob").apply { mkdirs() }.absolutePath
+            val botDir = File(tempRoot, "bot").apply { mkdirs() }.absolutePath
+            val hostDir = File(tempRoot, "host").apply { mkdirs() }.absolutePath
+            val backupDir = File(tempRoot, "backup").apply { mkdirs() }.absolutePath
+
+            val aliceReg = backend.prepareRegistration(aliceAddr, aliceDir, dnsMocks)
+            val bobReg = backend.prepareRegistration(bobAddr, bobDir, dnsMocks)
+            val alice = backend.completeRegistration(aliceReg.key, aliceReg.recovery, aliceDir, dnsMocks, ::acceptDefaultChallenges)
+            val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, dnsMocks, ::acceptDefaultChallenges)
+            bob.setDiscoverable(true)
+
+            // Seed a direct chat and mail so history archives and reporting targets exist
+            val chat = alice.startChat(bobAddr)
+            alice.sendText(chat.id, "hello from m1114")
+            val bobInvite = bob.mailbox("All").first { bob.openMail(it.id).kind == "chat_invite" }
+            bob.answerInvite(bobInvite.id, true)
+            val bobChat = bob.refreshChats().first { it.peer == aliceAddr }
+            bob.sendText(bobChat.id, "reply from bob")
+            alice.refreshChats()
+            val aliceMsgs = alice.messages(chat.id)
+            val bobMsg = aliceMsgs.first { it.text == "reply from bob" }
+
+            alice.sendMail(bobAddr, "Archive test", "Mail body for portable import")
+            val bobMail = bob.mailbox("All").first { it.subject == "Archive test" }
+            val exportedMail = bob.exportMail(bobMail.id, pass)
+
+            // --- M11: Key inspection, history archives (.sba), full backup, mail import ---
+            val sealedAliceKey = backend.sealKey(aliceReg.key, pass)
+            val lockedCheck = backend.inspectKeyFile(sealedAliceKey, "")
+            assertTrue(lockedCheck.locked, "expected sealed key to report locked without passphrase")
+            assertEquals("locked", lockedCheck.kind)
+            val unlockedCheck = backend.inspectKeyFile(sealedAliceKey, pass)
+            assertEquals("account", unlockedCheck.kind)
+            assertEquals(aliceAddr, unlockedCheck.address)
+            assertTrue(unlockedCheck.locked, "sealed key remains passphrase-protected on disk")
+
+            val archives = alice.listHistoryArchives()
+            assertTrue(archives.isNotEmpty(), "expected local .sba archives after chat/mail activity")
+            val archiveName = archives.first().name
+            val exportedName = alice.exportHistoryArchive(archiveName, backupDir, pass, true)
+            assertTrue(exportedName.isNotBlank())
+            assertTrue(
+                File(backupDir).listFiles().orEmpty().any { it.name.startsWith(exportedName) && it.name.endsWith(".sba") },
+                "exported .sba archive must exist for $exportedName",
+            )
+            val duplicateCount = alice.importHistoryArchive(archiveName, backupDir, pass)
+            assertEquals(0, duplicateCount, "re-importing identical archive should add 0 duplicates")
+
+            val fullBackupDir = File(tempRoot, "full-backup").apply { mkdirs() }.absolutePath
+            val manifest = alice.exportFullBackup(fullBackupDir, pass)
+            assertTrue(manifest.sessionExported)
+            assertTrue(manifest.archives.isNotEmpty())
+            assertTrue(File(fullBackupDir, "backup-manifest.json").exists())
+
+            val importedMail = alice.importMailFile(exportedMail, pass)
+            assertTrue(importedMail.summary.isNotBlank() || importedMail.kind.isNotBlank())
+
+            // --- M12: P2P ICE discovery, direct signaling/record, and group call join/leave ---
+            val ice = alice.p2pIceServers()
+            assertTrue(ice.isNotEmpty(), "coffee.yml configures STUN/TURN servers")
+            val directCallId = alice.p2pRing(chat.id, listOf("audio"))
+            assertTrue(directCallId.isNotBlank())
+            alice.p2pSignalDirect(chat.id, directCallId, "cancel")
+            alice.p2pRecordCall(chat.id, directCallId, "cancelled", 0L, listOf("audio"))
+
+            val grp = alice.createGroup("callgrp$stamp", "Call Group", "P2P test")
+            val groupCallId = alice.p2pJoinGroupCall(grp.peer, "", listOf("audio"))
+            assertTrue(groupCallId.isNotBlank())
+            val activeGroupCall = alice.p2pGetCall(grp.peer, groupCallId)
+            assertTrue(activeGroupCall != null && activeGroupCall.callId == groupCallId)
+            alice.p2pSignalGroup(grp.peer, groupCallId, "leave")
+
+            // --- M13: Bot management, key issuance, bot sign-in, and key revocation ---
+            val botSlug = "m13${stamp}bot"
+            val createdBot = alice.createBot(botSlug, "M13 Bot", pass)
+            val botKeyInspect = backend.inspectKeyFile(createdBot.key, pass)
+            assertEquals("bot", botKeyInspect.kind)
+            assertEquals(createdBot.bot.address, botKeyInspect.address)
+
+            val updatedFeat = alice.botSetFeatures(createdBot.bot.address, listOf("inbox", "direct_chats"))
+            assertTrue(updatedFeat.enabledFeatures.contains("direct_chats"))
+            alice.botSetCommands(
+                createdBot.bot.address,
+                listOf(net.nosial.socialapp.model.BotCommandItem("ping", "Reply pong")),
+            )
+            alice.botSetRequirements(createdBot.bot.address, emptyList(), listOf("reach"))
+            val beforeIssue = alice.botDetail(createdBot.bot.address)
+            assertTrue(beforeIssue.commands.any { it.command == "ping" })
+
+            val extraBotKey = alice.botIssueKey(createdBot.bot.address, pass)
+            val afterIssue = alice.botDetail(createdBot.bot.address)
+            val issuedRawKey = (afterIssue.rawKeys - beforeIssue.rawKeys.toSet()).first()
+
+            val botAccount = backend.signIn(extraBotKey, pass, botDir, dnsMocks)
+            assertEquals(createdBot.bot.address, botAccount.profile().address)
+            botAccount.signOut()
+
+            assertTrue(alice.botRevokeKey(createdBot.bot.address, issuedRawKey))
+            val revokedSignIn = runCatching { backend.signIn(extraBotKey, pass, botDir, dnsMocks) }
+            assertTrue(revokedSignIn.isFailure, "revoked bot key must not sign in")
+            alice.deleteBot(createdBot.bot.address)
+
+            // --- M14: User reporting & server administration via host key ---
+            assertTrue(!alice.adminIsAvailable(), "regular account must not have admin access")
+            assertFails { alice.adminListReports(1) }
+            // coffee.yml does not enable reports; verify the report RPC reaches the server and surfaces its clear error
+            val reportErr = runCatching { alice.reportChatMessage(chat.id, bobMsg.id, "spam", "m14 e2e test") }.exceptionOrNull()
+            if (reportErr != null) {
+                assertTrue(
+                    reportErr.message.orEmpty().contains("does not take reports", ignoreCase = true) ||
+                        reportErr.message.orEmpty().contains("FeatureDisabled", ignoreCase = true),
+                    "Unexpected report error: ${reportErr.message}",
+                )
+            }
+
+            // teapot.yml enables management + host_sign_in; verify live host-key inspection & admin console operations
+            val hostKeyBytes = makeHostKeyBytes("teapot.com", "ml-dsa-65:aOmsuPeVNFCSIHhuH6bHZZODfZ4mjMFMd71tqGpdl8k")
+            val hostInspect = backend.inspectKeyFile(hostKeyBytes, "")
+            assertEquals("host", hostInspect.kind)
+            assertEquals("host@teapot.com", hostInspect.address)
+
+            val hostAdmin = backend.signIn(hostKeyBytes, "", hostDir, dnsMocks)
+            assertTrue(hostAdmin.adminIsAvailable(), "host operator must have admin access")
+            val summary = hostAdmin.adminServerSummary()
+            assertEquals("teapot.com", summary.domain)
+            val admins = hostAdmin.adminListAdministrators()
+            assertTrue(admins.any { it.address == "keeper@teapot.com" }, "teapot.yml configures keeper@teapot.com")
+            hostAdmin.adminListAccounts("", 1)
+            runCatching { hostAdmin.adminListReports(1) }
+            assertTrue(hostAdmin.adminBlock(bobAddr, "e2e block", "m14 test"))
+            assertTrue(hostAdmin.adminListBlocks(1).any { it.subject == bobAddr })
+            assertTrue(hostAdmin.adminUnblock(bobAddr, "m14 cleanup"))
+            val auditLog = hostAdmin.adminListLog(1)
+            assertTrue(auditLog.isNotEmpty(), "admin actions must appear in audit log")
+
+            hostAdmin.signOut()
+            alice.signOut()
+            bob.signOut()
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    private fun makeHostKeyBytes(domain: String, privateKey: String): ByteArray {
+        val out = ByteArrayOutputStream()
+        fun writeU16(v: Int) {
+            out.write((v ushr 8) and 0xFF)
+            out.write(v and 0xFF)
+        }
+        fun writeU32(v: Int) {
+            out.write((v ushr 24) and 0xFF)
+            out.write((v ushr 16) and 0xFF)
+            out.write((v ushr 8) and 0xFF)
+            out.write(v and 0xFF)
+        }
+        fun writeU64(v: Long) {
+            for (shift in 56 downTo 0 step 8) out.write(((v ushr shift) and 0xFF).toInt())
+        }
+        fun writeMsgPackStr(buf: ByteArrayOutputStream, s: String) {
+            val b = s.encodeToByteArray()
+            if (b.size <= 31) {
+                buf.write(0xA0 or b.size)
+            } else {
+                buf.write(0xD9)
+                buf.write(b.size)
+            }
+            buf.write(b)
+        }
+
+        // SBOX header
+        out.write(byteArrayOf(0x53, 0x42, 0x4F, 0x58, 0x0D, 0x0A, 0x1A, 0x0A))
+        writeU16(1) // version
+        writeU16(0) // flags (cleartext)
+        val mime = "socialbox/authkey".encodeToByteArray()
+        writeU16(mime.size)
+        out.write(mime)
+
+        val props = ByteArrayOutputStream().apply {
+            write(0x82) // map(2)
+            writeMsgPackStr(this, "type")
+            writeMsgPackStr(this, "host")
+            writeMsgPackStr(this, "file_uuid")
+            write(0xC4)
+            write(16)
+            write(ByteArray(16) { (it + 1).toByte() })
+        }.toByteArray()
+        writeU32(props.size)
+        out.write(props)
+
+        val payload = ByteArrayOutputStream().apply {
+            write(0x83) // map(3)
+            writeMsgPackStr(this, "address")
+            writeMsgPackStr(this, "host@$domain")
+            writeMsgPackStr(this, "host_key")
+            writeMsgPackStr(this, privateKey)
+            writeMsgPackStr(this, "created")
+            write(0xCF)
+            val ts = System.currentTimeMillis()
+            for (shift in 56 downTo 0 step 8) write(((ts ushr shift) and 0xFF).toInt())
+        }.toByteArray()
+        out.write(0x01) // TAG_OBJECT
+        writeU64(payload.size.toLong())
+        out.write(payload)
+
+        val footer = ByteArrayOutputStream().apply {
+            write(0x81) // map(1)
+            writeMsgPackStr(this, "sections")
+            write(0x01)
+        }.toByteArray()
+        out.write(0x00) // TAG_END
+        writeU64(footer.size.toLong())
+        out.write(footer)
+        return out.toByteArray()
+    }
+
     private fun makeTinyPng(): ByteArray {
         fun chunk(type: String, data: ByteArray): ByteArray {
             val out = ByteArrayOutputStream()

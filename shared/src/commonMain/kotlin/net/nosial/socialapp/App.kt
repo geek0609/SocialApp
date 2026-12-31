@@ -27,7 +27,13 @@ import net.nosial.socialapp.theme.AppUiSettings
 import net.nosial.socialapp.theme.SocialAppTheme
 import net.nosial.socialapp.theme.SocialColors
 import net.nosial.socialapp.ui.AccessScreen
+import net.nosial.socialapp.ui.ExternalFileHost
 import net.nosial.socialapp.ui.SocialShell
+
+data class PendingExternalFile(
+    val name: String,
+    val bytes: ByteArray,
+)
 
 /** The signed-in account and its device session, kept outside the UI so Android can recreate its activity. */
 @Stable
@@ -55,7 +61,12 @@ class AppState(
     var signOutWarning by mutableStateOf<String?>(null)
     var notice by mutableStateOf<String?>(null)
     var pendingRoute by mutableStateOf<NotificationTapTarget?>(null)
+    var pendingExternalFile by mutableStateOf<PendingExternalFile?>(null)
     var resumeTick by mutableIntStateOf(0)
+
+    fun openExternalFile(name: String, bytes: ByteArray) {
+        pendingExternalFile = PendingExternalFile(name, bytes)
+    }
 
     /** Whether to open the saved session right away; not after signing out or locking. */
     var openSaved by mutableStateOf(true)
@@ -355,5 +366,12 @@ fun SocialAppRoot(
                 )
             }
         }
+        ExternalFileHost(
+            pending = state.pendingExternalFile,
+            account = state.account,
+            backend = backend,
+            onDone = { state.pendingExternalFile = null },
+            onToast = { state.notice = it },
+        )
     }
 }

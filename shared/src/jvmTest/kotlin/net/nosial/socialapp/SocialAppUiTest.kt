@@ -1526,9 +1526,15 @@ class SocialAppUiTest {
 
             val aliceAccount = FakeAccount(accountAddress = "alice@coffee.com")
             val bobAccount = FakeAccount(accountAddress = "bob@teapot.com")
+            var bobResumed = false
             val backend = FakeBackend(
                 onResumeAccount = { dir ->
-                    if (dir == bobSlot.directory) bobAccount else aliceAccount
+                    if (dir == bobSlot.directory) {
+                        bobResumed = true
+                        bobAccount
+                    } else {
+                        aliceAccount
+                    }
                 },
             )
 
@@ -1544,9 +1550,10 @@ class SocialAppUiTest {
                 onNodeWithTag("profile_avatar_button").performClick()
                 onNodeWithText("alice@coffee.com").assertIsDisplayed()
                 onNodeWithText("bob@teapot.com").performClick()
-                waitUntil(timeoutMillis = 5_000) { aliceAccount.disconnectCalls >= 1 }
+                waitUntil(timeoutMillis = 5_000) { aliceAccount.disconnectCalls >= 1 && bobResumed }
                 waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("profile_avatar_button").fetchSemanticsNodes().isNotEmpty() }
                 onNodeWithTag("profile_avatar_button").performClick()
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("bob@teapot.com").fetchSemanticsNodes().isNotEmpty() }
                 onNodeWithText("bob@teapot.com").assertIsDisplayed()
                 onNodeWithText("Lock account").performScrollTo().performClick()
                 waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("unlock_submit_button").fetchSemanticsNodes().isNotEmpty() }
@@ -2297,6 +2304,195 @@ class SocialAppUiTest {
             }
             onNodeWithText("Save settings").performClick()
             waitUntil(timeoutMillis = 5_000) { savedTopic == "Old topic" }
+        }
+    }
+
+    @Test
+    fun backupCallsBotManagementReportAndAdminDialogsWork() = withSession { session ->
+        var exportedFull = false
+        var rangCall = false
+        var cancelledCall = false
+        var savedBotCmd: String? = null
+        var submittedReport: String? = null
+        var confirmedAnnounce = false
+
+        val fake = object : SocialAccount by FakeAccount() {
+            override suspend fun listHistoryArchives() = listOf(
+                net.nosial.socialapp.model.HistoryArchiveItem("inbox", "inbox.sba", 2048L, 1),
+            )
+            override suspend fun exportFullBackup(targetDir: String, password: String): net.nosial.socialapp.model.BackupManifestSummary {
+                exportedFull = true
+                return net.nosial.socialapp.model.BackupManifestSummary(targetDir, true, listOf("inbox.sba"), 4096L, "Includes local archives")
+            }
+            override suspend fun p2pIceServers() = listOf(
+                net.nosial.socialapp.model.IceServerItem(listOf("stun:coffee.com:3478"), "", "", 0L),
+            )
+            override suspend fun p2pRing(chatId: String, media: List<String>): String {
+                rangCall = true
+                return "call-1234567890"
+            }
+            override suspend fun p2pSignalDirect(chatId: String, callId: String, kind: String, sdpOrCandidate: String) {
+                if (kind == "cancel") cancelledCall = true
+            }
+            override suspend fun botDetail(address: String) = net.nosial.socialapp.model.BotDetail(
+                address = address,
+                created = 0L,
+                enabledFeatures = listOf("inbox"),
+                allowedFeatures = listOf("inbox", "direct_chats"),
+                commands = listOf(net.nosial.socialapp.model.BotCommandItem("help", "Show help")),
+                keyFingerprints = listOf("abcd1234"),
+                rawKeys = listOf("rawkey1"),
+            )
+            override suspend fun botSetCommands(address: String, commands: List<net.nosial.socialapp.model.BotCommandItem>) {
+                savedBotCmd = commands.lastOrNull()?.command
+            }
+            override suspend fun adminIsAvailable() = true
+            override suspend fun adminServerSummary() = net.nosial.socialapp.model.AdminServerSummary(
+                domain = "coffee.com",
+                version = "0.5.0",
+                started = 0L,
+                databaseLatencyMs = 4L,
+                activeAccounts = 12L,
+                capabilities = listOf("inbox", "direct_chats"),
+                administrators = listOf("keeper@coffee.com"),
+            )
+            override suspend fun adminAnnounce(title: String, text: String): Boolean {
+                confirmedAnnounce = title == "Maintenance" && text == "Soon"
+                return true
+            }
+        }
+        val fakeBackend = object : SocialBackend by FakeBackend() {
+            override fun inspectKeyFile(bytes: ByteArray, password: String) = net.nosial.socialapp.model.KeyFileInspection(
+                kind = "bot",
+                address = "helperbot@coffee.com",
+                locked = false,
+                isSession = false,
+                fingerprint = "feedface12345678",
+            )
+        }
+
+        runComposeUiTest {
+            // 1. M11 Backup dialog + external .sbkey inspection
+            setContent {
+                SocialAppTheme(useCustomFont = false) {
+                    net.nosial.socialapp.ui.BackupAndArchivesDialog(
+                        account = fake,
+                        backend = fakeBackend,
+                        onDismiss = {},
+                        onToast = {},
+                    )
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("inbox").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Export full backup").performClick()
+            waitUntil(timeoutMillis = 5_000) { exportedFull }
+            onNodeWithText("Backup inventory").assertIsDisplayed()
+        }
+
+        runComposeUiTest {
+            // 2. M11 External .sbkey file handler
+            setContent {
+                SocialAppTheme(useCustomFont = false) {
+                    net.nosial.socialapp.ui.ExternalFileHost(
+                        pending = PendingExternalFile("helper.sbkey", byteArrayOf(1, 2, 3)),
+                        account = null,
+                        backend = fakeBackend,
+                        onDone = {},
+                        onToast = {},
+                    )
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Identity: helperbot@coffee.com").fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+
+        runComposeUiTest {
+            // 3. M12 Call signaling dialog + explicit media capability notice
+            setContent {
+                SocialAppTheme(useCustomFont = false) {
+                    net.nosial.socialapp.ui.CallSignalingDialog(
+                        account = fake,
+                        chat = Conversation("chat-1", "bob@coffee.com", "Bob", false, "Open"),
+                        onDismiss = {},
+                        onToast = {},
+                    )
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("ICE servers discovered: 1").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Ring").performClick()
+            waitUntil(timeoutMillis = 5_000) { rangCall }
+            onNodeWithText("Cancel / Hang up").performClick()
+            waitUntil(timeoutMillis = 5_000) { cancelledCall }
+        }
+
+        runComposeUiTest {
+            // 4. M13 Bot management dialog
+            setContent {
+                SocialAppTheme(useCustomFont = false) {
+                    net.nosial.socialapp.ui.BotManagementDialog(
+                        account = fake,
+                        botAddress = "helperbot@coffee.com",
+                        onSaveFile = { _, _ -> "/tmp/key.sbkey" },
+                        onDismiss = {},
+                        onToast = {},
+                    )
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("/help").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Command").performTextInput("ping")
+            onNodeWithText("Add command").performClick()
+            waitUntil(timeoutMillis = 5_000) { savedBotCmd == "ping" }
+        }
+
+        runComposeUiTest {
+            // 5. M14 Report abuse dialog shows destination + evidence before sending
+            setContent {
+                SocialAppTheme(useCustomFont = false) {
+                    net.nosial.socialapp.ui.ReportAbuseDialog(
+                        targetLabel = "spammer@teapot.com",
+                        destinationServer = "coffee.com",
+                        evidenceSummary = "Selected chat message",
+                        onDismiss = {},
+                        onSubmit = { reason, note -> submittedReport = "$reason:$note" },
+                        onToast = {},
+                    )
+                }
+            }
+            onNodeWithText("Destination server: coffee.com").assertIsDisplayed()
+            onNodeWithText("Evidence sent: Selected chat message").assertIsDisplayed()
+            onNodeWithText("Submit report").performClick()
+            waitUntil(timeoutMillis = 5_000) { submittedReport == "spam:" }
+        }
+
+        runComposeUiTest {
+            // 6. M14 Admin console requires confirmation before destructive/broadcast actions
+            setContent {
+                SocialAppTheme(useCustomFont = false) {
+                    net.nosial.socialapp.ui.AdminConsolePane(
+                        account = fake,
+                        onBack = null,
+                        onToast = {},
+                    )
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("coffee.com").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Title").performScrollTo().performTextInput("Maintenance")
+            onNodeWithText("Message").performScrollTo().performTextInput("Soon")
+            onNodeWithText("Send announcement").performScrollTo().performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Confirm administrative action").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Confirm").performClick()
+            waitUntil(timeoutMillis = 5_000) { confirmedAnnounce }
         }
     }
 }
