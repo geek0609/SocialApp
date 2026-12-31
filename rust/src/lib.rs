@@ -268,6 +268,47 @@ pub struct FileItem {
     pub content_type: String,
     pub starred: bool,
     pub trashed: bool,
+    pub folder_id: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FolderItem {
+    pub id: String,
+    pub name: String,
+    pub parent_id: String,
+    pub created: i64,
+    pub modified: i64,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct TransferProgressItem {
+    pub id: String,
+    pub name: String,
+    pub upload: bool,
+    pub done: i64,
+    pub total: i64,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FileGrantItem {
+    pub grantee: String,
+    pub created: i64,
+    pub expires: i64,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FileReconciliationItem {
+    pub missing_count: u32,
+    pub unnamed_count: u32,
+    pub missing_ids: Vec<String>,
+    pub unnamed_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct LocalCacheInfo {
+    pub bytes: u64,
+    pub limit_bytes: u64,
+    pub files: u32,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -361,6 +402,7 @@ struct AccountInner {
     client: SocialboxClient,
     file_refs: Arc<Mutex<HashMap<String, FileReference>>>,
     pending_links: Arc<Mutex<HashMap<String, (LinkCode, LinkRequest)>>>,
+    active_transfers: Arc<Mutex<HashMap<String, tokio::task::AbortHandle>>>,
     keeper: Arc<Keeper>,
 }
 
@@ -1347,6 +1389,7 @@ async fn attach(client: SocialboxClient, directory: &str, lock: File) -> CoreRes
             client,
             file_refs: Arc::new(Mutex::new(HashMap::new())),
             pending_links: Arc::new(Mutex::new(HashMap::new())),
+            active_transfers: Arc::new(Mutex::new(HashMap::new())),
         },
     }))
 }
@@ -1900,6 +1943,7 @@ async fn attach_existing_history(client: SocialboxClient, lock: File) -> CoreRes
             client,
             file_refs: Arc::new(Mutex::new(HashMap::new())),
             pending_links: Arc::new(Mutex::new(HashMap::new())),
+            active_transfers: Arc::new(Mutex::new(HashMap::new())),
         },
     }))
 }
@@ -2845,6 +2889,277 @@ impl Account {
         on_rt(async move { inner.set_file_trashed(host, id, trashed).await }).await
     }
 
+    pub async fn upload_file_path(
+        &self,
+        path: String,
+        name: String,
+        content_type: String,
+        folder_id: String,
+        transfer_id: String,
+    ) -> CoreResult<FileItem> {
+        let inner = self.inner.clone();
+        let active = Arc::clone(&self.inner.active_transfers);
+        let tid = if transfer_id.trim().is_empty() {
+            Uuid::new_v4().to_string()
+        } else {
+            transfer_id.trim().to_owned()
+        };
+        let tid_cleanup = tid.clone();
+        let handle = runtime().spawn(async move {
+            inner
+                .upload_file_path(path, name, content_type, folder_id)
+                .await
+        });
+        locked(&active).insert(tid, handle.abort_handle());
+        let res = handle.await;
+        locked(&active).remove(&tid_cleanup);
+        match res {
+            Ok(inner_res) => inner_res,
+            Err(e) if e.is_cancelled() => Err(err("Transfer cancelled.")),
+            Err(e) => Err(err(format!("Transfer failed: {e}"))),
+        }
+    }
+
+    pub async fn resume_file_upload(
+        &self,
+        host: String,
+        id: String,
+        path: String,
+        transfer_id: String,
+    ) -> CoreResult<FileItem> {
+        let inner = self.inner.clone();
+        let active = Arc::clone(&self.inner.active_transfers);
+        let tid = if transfer_id.trim().is_empty() {
+            Uuid::new_v4().to_string()
+        } else {
+            transfer_id.trim().to_owned()
+        };
+        let tid_cleanup = tid.clone();
+        let handle = runtime().spawn(async move { inner.resume_file_upload(host, id, path).await });
+        locked(&active).insert(tid, handle.abort_handle());
+        let res = handle.await;
+        locked(&active).remove(&tid_cleanup);
+        match res {
+            Ok(inner_res) => inner_res,
+            Err(e) if e.is_cancelled() => Err(err("Transfer cancelled.")),
+            Err(e) => Err(err(format!("Transfer failed: {e}"))),
+        }
+    }
+
+    pub async fn download_file_to_path(
+        &self,
+        host: String,
+        id: String,
+        target_path: String,
+        transfer_id: String,
+    ) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        let active = Arc::clone(&self.inner.active_transfers);
+        let tid = if transfer_id.trim().is_empty() {
+            Uuid::new_v4().to_string()
+        } else {
+            transfer_id.trim().to_owned()
+        };
+        let tid_cleanup = tid.clone();
+        let path_cleanup = target_path.clone();
+        let handle = runtime().spawn(async move {
+            inner.download_file_to_path(host, id, target_path).await
+        });
+        locked(&active).insert(tid, handle.abort_handle());
+        let res = handle.await;
+        locked(&active).remove(&tid_cleanup);
+        match res {
+            Ok(inner_res) => inner_res,
+            Err(e) if e.is_cancelled() => {
+                let _ = std::fs::remove_file(&path_cleanup);
+                Err(err("Transfer cancelled."))
+            }
+            Err(e) => Err(err(format!("Transfer failed: {e}"))),
+        }
+    }
+
+    pub fn active_transfers(&self) -> Vec<TransferProgressItem> {
+        self.inner
+            .client
+            .files()
+            .transfers()
+            .into_iter()
+            .map(|t| TransferProgressItem {
+                id: t.file_uuid.to_string(),
+                name: t.name,
+                upload: t.upload,
+                done: t.done,
+                total: t.total,
+            })
+            .collect()
+    }
+
+    pub fn cancel_transfer(&self, transfer_id: String) -> bool {
+        let trimmed = transfer_id.trim();
+        let aborted = if trimmed.is_empty() {
+            let handles: Vec<_> = locked(&self.inner.active_transfers)
+                .drain()
+                .map(|(_, h)| h)
+                .collect();
+            let had = !handles.is_empty();
+            for h in handles {
+                h.abort();
+            }
+            had
+        } else if let Some(h) = locked(&self.inner.active_transfers).remove(trimmed) {
+            h.abort();
+            true
+        } else {
+            false
+        };
+        if aborted {
+            self.inner.client.files().close_data();
+        }
+        aborted
+    }
+
+    pub async fn list_folders(&self) -> CoreResult<Vec<FolderItem>> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.list_folders().await }).await
+    }
+
+    pub async fn create_folder(&self, name: String, parent_id: String) -> CoreResult<FolderItem> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.create_folder(name, parent_id).await }).await
+    }
+
+    pub async fn update_folder(
+        &self,
+        id: String,
+        name: String,
+        parent_id: String,
+    ) -> CoreResult<FolderItem> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.update_folder(id, name, parent_id).await }).await
+    }
+
+    pub async fn delete_folder(&self, id: String) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.delete_folder(id).await }).await
+    }
+
+    pub async fn move_file(
+        &self,
+        host: String,
+        id: String,
+        new_name: String,
+        folder_id: String,
+    ) -> CoreResult<FileItem> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.move_file(host, id, new_name, folder_id).await }).await
+    }
+
+    pub async fn remove_file_entry(
+        &self,
+        host: String,
+        id: String,
+        delete_hosted_data: bool,
+    ) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.remove_file_entry(host, id, delete_hosted_data).await }).await
+    }
+
+    pub async fn empty_trash(&self) -> CoreResult<u32> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.empty_trash().await }).await
+    }
+
+    pub async fn list_file_grants(&self, id: String) -> CoreResult<Vec<FileGrantItem>> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.list_file_grants(id).await }).await
+    }
+
+    pub async fn grant_file_access(&self, id: String, grantees: Vec<String>) -> CoreResult<bool> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.grant_file_access(id, grantees).await }).await
+    }
+
+    pub async fn revoke_file_access(&self, id: String, grantees: Vec<String>) -> CoreResult<bool> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.revoke_file_access(id, grantees).await }).await
+    }
+
+    pub async fn request_file_copy(&self, host: String, id: String) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.request_file_copy(host, id).await }).await
+    }
+
+    pub async fn rehost_file(&self, host: String, id: String, source_path: String) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.rehost_file(host, id, source_path).await }).await
+    }
+
+    pub fn enable_local_keeper(&self, directory: String) -> CoreResult<()> {
+        std::fs::create_dir_all(&directory)?;
+        self.inner.client.files().keep(Path::new(&directory));
+        Ok(())
+    }
+
+    pub fn disable_local_keeper(&self) {
+        self.inner.client.files().stop_keeping();
+    }
+
+    pub fn is_local_keeper(&self) -> bool {
+        self.inner.client.files().is_keeper()
+    }
+
+    pub async fn update_local_copies(&self) -> CoreResult<u32> {
+        let client = self.inner.client.clone();
+        on_rt(async move { Ok(count(client.files().update_copies().await?.len())) }).await
+    }
+
+    pub async fn reconcile_files(&self) -> CoreResult<FileReconciliationItem> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.reconcile_files().await }).await
+    }
+
+    pub async fn cleanup_unnamed_files(&self, ids: Vec<String>) -> CoreResult<u32> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.cleanup_unnamed_files(ids).await }).await
+    }
+
+    pub fn local_cache_info(&self, cache_dir: String, limit_bytes: u64) -> CoreResult<LocalCacheInfo> {
+        let dir = PathBuf::from(&cache_dir);
+        std::fs::create_dir_all(&dir)?;
+        let mut bytes: u64 = 0;
+        let mut files: usize = 0;
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            for entry in rd.flatten() {
+                if let Ok(meta) = entry.metadata() {
+                    if meta.is_file() {
+                        bytes = bytes.saturating_add(meta.len());
+                        files += 1;
+                    }
+                }
+            }
+        }
+        Ok(LocalCacheInfo {
+            bytes,
+            limit_bytes,
+            files: count(files),
+        })
+    }
+
+    pub fn clear_local_cache(&self, cache_dir: String) -> CoreResult<()> {
+        let dir = PathBuf::from(&cache_dir);
+        if dir.exists() {
+            if let Ok(rd) = std::fs::read_dir(&dir) {
+                for entry in rd.flatten() {
+                    let path = entry.path();
+                    if path.is_file() {
+                        let _ = std::fs::remove_file(path);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub async fn boards(&self) -> CoreResult<Vec<SpaceSummary>> {
         let inner = self.inner.clone();
         on_rt(async move { inner.boards().await }).await
@@ -3748,6 +4063,7 @@ impl AccountInner {
                     content_type: a.content_type,
                     starred: false,
                     trashed: false,
+                    folder_id: String::new(),
                 }
             })
             .collect();
@@ -3882,18 +4198,7 @@ impl AccountInner {
                 .filter(|f| f.trashed.is_none())
                 .collect()
         };
-        Ok(entries
-            .into_iter()
-            .map(|f| FileItem {
-                id: f.reference.file_uuid.to_string(),
-                host: f.reference.host().to_owned(),
-                name: f.reference.name,
-                size: f.reference.size,
-                content_type: f.reference.content_type,
-                starred: f.starred,
-                trashed: f.trashed.is_some(),
-            })
-            .collect())
+        Ok(entries.into_iter().map(map_file_entry).collect())
     }
 
     pub async fn upload_file(&self, name: String, data: Vec<u8>) -> CoreResult<()> {
@@ -3904,6 +4209,313 @@ impl AccountInner {
             .upload_bytes(&data, &name, &mime, None)
             .await?;
         Ok(())
+    }
+
+    pub async fn upload_file_path(
+        &self,
+        path: String,
+        name: String,
+        content_type: String,
+        folder_id: String,
+    ) -> CoreResult<FileItem> {
+        let src = Path::new(&path);
+        if !src.is_file() {
+            return Err(err("Source file does not exist."));
+        }
+        let file_name = if name.trim().is_empty() {
+            src.file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("file")
+                .to_owned()
+        } else {
+            name.trim().to_owned()
+        };
+        let mime = if content_type.trim().is_empty() {
+            guess_mime(&file_name)
+        } else {
+            content_type.trim().to_owned()
+        };
+        let folder = if folder_id.trim().is_empty() {
+            None
+        } else {
+            Some(Uuid::parse_str(folder_id.trim())?)
+        };
+        let entry = self
+            .client
+            .files()
+            .upload(src, &file_name, &mime, folder)
+            .await?;
+        Ok(map_file_entry(entry))
+    }
+
+    pub async fn resume_file_upload(
+        &self,
+        host: String,
+        id: String,
+        path: String,
+    ) -> CoreResult<FileItem> {
+        let files = self.client.files();
+        let entry = files
+            .get_entry(&host, &Uuid::parse_str(&id)?)
+            .await?
+            .ok_or_else(|| err("File entry missing"))?;
+        files.resume(&entry, Path::new(&path)).await?;
+        Ok(map_file_entry(entry))
+    }
+
+    pub async fn download_file_to_path(
+        &self,
+        host: String,
+        id: String,
+        target_path: String,
+    ) -> CoreResult<()> {
+        let files = self.client.files();
+        let reference = match self.shared_file(&id) {
+            Some(reference) => reference,
+            None => {
+                files
+                    .get_entry(&host, &Uuid::parse_str(&id)?)
+                    .await?
+                    .ok_or_else(|| err("File missing"))?
+                    .reference
+            }
+        };
+        let target = Path::new(&target_path);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut last_err = None;
+        for attempt in 0..3u32 {
+            match files.download(&reference, target).await {
+                Ok(()) => return Ok(()),
+                Err(e) => {
+                    let _ = std::fs::remove_file(target);
+                    let retryable = !matches!(
+                        e,
+                        rsocialbox::Error::Protocol { .. } | rsocialbox::Error::Verification { .. }
+                    );
+                    last_err = Some(e);
+                    if !retryable || attempt == 2 {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(500 * u64::from(attempt + 1))).await;
+                }
+            }
+        }
+        Err(last_err.map(CoreError::from).unwrap_or_else(|| err("Download failed")))
+    }
+
+    pub async fn list_folders(&self) -> CoreResult<Vec<FolderItem>> {
+        let mut folders = self.client.files().list_folders().await?;
+        folders.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        Ok(folders
+            .into_iter()
+            .map(|f| FolderItem {
+                id: f.folder_uuid.to_string(),
+                name: f.name,
+                parent_id: f.parent_uuid.map(|u| u.to_string()).unwrap_or_default(),
+                created: f.created,
+                modified: f.modified,
+            })
+            .collect())
+    }
+
+    pub async fn create_folder(&self, name: String, parent_id: String) -> CoreResult<FolderItem> {
+        let parent = if parent_id.trim().is_empty() {
+            None
+        } else {
+            Some(Uuid::parse_str(parent_id.trim())?)
+        };
+        let f = self.client.files().create_folder(name.trim(), parent).await?;
+        Ok(FolderItem {
+            id: f.folder_uuid.to_string(),
+            name: f.name,
+            parent_id: f.parent_uuid.map(|u| u.to_string()).unwrap_or_default(),
+            created: f.created,
+            modified: f.modified,
+        })
+    }
+
+    pub async fn update_folder(
+        &self,
+        id: String,
+        name: String,
+        parent_id: String,
+    ) -> CoreResult<FolderItem> {
+        let uuid = Uuid::parse_str(id.trim())?;
+        let parent = if parent_id.trim().is_empty() {
+            None
+        } else {
+            Some(Uuid::parse_str(parent_id.trim())?)
+        };
+        let files = self.client.files();
+        let existing = files
+            .list_folders()
+            .await?
+            .into_iter()
+            .find(|f| f.folder_uuid == uuid)
+            .ok_or_else(|| err("Folder not found"))?;
+        let f = files.update_folder(&existing, name.trim(), parent).await?;
+        Ok(FolderItem {
+            id: f.folder_uuid.to_string(),
+            name: f.name,
+            parent_id: f.parent_uuid.map(|u| u.to_string()).unwrap_or_default(),
+            created: f.created,
+            modified: f.modified,
+        })
+    }
+
+    pub async fn delete_folder(&self, id: String) -> CoreResult<()> {
+        let uuid = Uuid::parse_str(id.trim())?;
+        let files = self.client.files();
+        let existing = files
+            .list_folders()
+            .await?
+            .into_iter()
+            .find(|f| f.folder_uuid == uuid)
+            .ok_or_else(|| err("Folder not found"))?;
+        files.delete_folder(&existing).await?;
+        Ok(())
+    }
+
+    pub async fn move_file(
+        &self,
+        host: String,
+        id: String,
+        new_name: String,
+        folder_id: String,
+    ) -> CoreResult<FileItem> {
+        let files = self.client.files();
+        let entry = files
+            .get_entry(&host, &Uuid::parse_str(&id)?)
+            .await?
+            .ok_or_else(|| err("File missing"))?;
+        let name = if new_name.trim().is_empty() {
+            entry.reference.name.clone()
+        } else {
+            new_name.trim().to_owned()
+        };
+        let folder = if folder_id.trim().is_empty() {
+            None
+        } else {
+            Some(Uuid::parse_str(folder_id.trim())?)
+        };
+        let updated = files.move_entry(&entry, &name, folder).await?;
+        Ok(map_file_entry(updated))
+    }
+
+    pub async fn remove_file_entry(
+        &self,
+        host: String,
+        id: String,
+        delete_hosted_data: bool,
+    ) -> CoreResult<()> {
+        let uuid = Uuid::parse_str(&id)?;
+        let files = self.client.files();
+        let entry = files
+            .get_entry(&host, &uuid)
+            .await?
+            .ok_or_else(|| err("File missing"))?;
+        if delete_hosted_data {
+            files.delete_entry(&entry).await?;
+        } else {
+            let key = format!("{}/{}", entry.reference.host(), entry.reference.file_uuid);
+            self.client
+                .sync()
+                .delete(rsocialbox::client::files::ENTRIES, &key)
+                .await?;
+        }
+        Ok(())
+    }
+
+    pub async fn empty_trash(&self) -> CoreResult<u32> {
+        Ok(count(self.client.files().empty_trash().await?))
+    }
+
+    pub async fn list_file_grants(&self, id: String) -> CoreResult<Vec<FileGrantItem>> {
+        let uuid = Uuid::parse_str(&id)?;
+        Ok(self
+            .client
+            .files()
+            .list_grants(&uuid)
+            .await?
+            .into_iter()
+            .map(|g| FileGrantItem {
+                grantee: g.grantee.to_string(),
+                created: g.created,
+                expires: g.expires,
+            })
+            .collect())
+    }
+
+    pub async fn grant_file_access(&self, id: String, grantees: Vec<String>) -> CoreResult<bool> {
+        let uuid = Uuid::parse_str(&id)?;
+        let peers: Vec<PeerAddress> = grantees
+            .iter()
+            .map(|g| PeerAddress::parse(g.trim()))
+            .collect::<Result<_, _>>()?;
+        Ok(self.client.files().grant(&uuid, &peers).await?)
+    }
+
+    pub async fn revoke_file_access(&self, id: String, grantees: Vec<String>) -> CoreResult<bool> {
+        let uuid = Uuid::parse_str(&id)?;
+        let peers: Vec<PeerAddress> = grantees
+            .iter()
+            .map(|g| PeerAddress::parse(g.trim()))
+            .collect::<Result<_, _>>()?;
+        Ok(self.client.files().revoke(&uuid, &peers).await?)
+    }
+
+    pub async fn request_file_copy(&self, host: String, id: String) -> CoreResult<()> {
+        let files = self.client.files();
+        let entry = files
+            .get_entry(&host, &Uuid::parse_str(&id)?)
+            .await?
+            .ok_or_else(|| err("File missing"))?;
+        files.request(&entry.reference).await?;
+        Ok(())
+    }
+
+    pub async fn rehost_file(&self, host: String, id: String, source_path: String) -> CoreResult<()> {
+        let files = self.client.files();
+        let entry = files
+            .get_entry(&host, &Uuid::parse_str(&id)?)
+            .await?
+            .ok_or_else(|| err("File missing"))?;
+        files.rehost(&entry.reference, Path::new(&source_path)).await?;
+        Ok(())
+    }
+
+    pub async fn reconcile_files(&self) -> CoreResult<FileReconciliationItem> {
+        let rec = self.client.files().reconcile().await?;
+        let missing_ids: Vec<String> = rec
+            .missing
+            .iter()
+            .map(|e| e.reference.file_uuid.to_string())
+            .collect();
+        let unnamed_ids: Vec<String> = rec
+            .unnamed
+            .iter()
+            .map(|f| f.file_uuid.to_string())
+            .collect();
+        Ok(FileReconciliationItem {
+            missing_count: count(missing_ids.len()),
+            unnamed_count: count(unnamed_ids.len()),
+            missing_ids,
+            unnamed_ids,
+        })
+    }
+
+    pub async fn cleanup_unnamed_files(&self, ids: Vec<String>) -> CoreResult<u32> {
+        let uuids: Vec<Uuid> = ids
+            .iter()
+            .map(|s| Uuid::parse_str(s.trim()))
+            .collect::<Result<_, _>>()?;
+        if uuids.is_empty() {
+            return Ok(0);
+        }
+        let deleted = self.client.files().delete(&uuids).await?;
+        Ok(count(deleted.len()))
     }
 
     pub async fn download_file(&self, host: String, id: String) -> CoreResult<Vec<u8>> {
@@ -4807,6 +5419,19 @@ impl AccountInner {
             .into_iter()
             .find(|m| m.state_name() == id)
             .ok_or_else(|| err("Message missing"))
+    }
+}
+
+fn map_file_entry(f: rsocialbox::objects::FileEntry) -> FileItem {
+    FileItem {
+        id: f.reference.file_uuid.to_string(),
+        host: f.reference.host().to_owned(),
+        name: f.reference.name,
+        size: f.reference.size,
+        content_type: f.reference.content_type,
+        starred: f.starred,
+        trashed: f.trashed.is_some(),
+        folder_id: f.folder_uuid.map(|u| u.to_string()).unwrap_or_default(),
     }
 }
 

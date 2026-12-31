@@ -193,6 +193,18 @@ actual object PlatformEnv {
         }
     }
 
+    actual suspend fun pickFilePath(title: String): PickedFilePath? {
+        val file = chooseFile(title = title, saveAs = null) ?: return null
+        return withContext(Dispatchers.IO) {
+            PickedFilePath(
+                name = file.name,
+                path = file.absolutePath,
+                size = file.length(),
+                temporary = false,
+            )
+        }
+    }
+
     actual suspend fun saveFile(suggestedName: String, bytes: ByteArray): String? {
         val file = chooseFile(title = "Save file", saveAs = suggestedName)
             ?: return null
@@ -200,6 +212,38 @@ actual object PlatformEnv {
             file.writeBytes(bytes)
             file.absolutePath
         }
+    }
+
+    actual suspend fun saveFileFromPath(suggestedName: String, sourcePath: String): String? {
+        val dest = chooseFile(title = "Save file", saveAs = suggestedName) ?: return null
+        return withContext(Dispatchers.IO) {
+            val pending = File.createTempFile(".socialapp-", ".part", dest.absoluteFile.parentFile)
+            try {
+                File(sourcePath).inputStream().use { input ->
+                    pending.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+                }
+                replaceFile(pending, dest)
+                dest.absolutePath
+            } finally {
+                pending.delete()
+            }
+        }
+    }
+
+    actual fun availableDiskBytes(path: String): Long {
+        val f = File(path)
+        val probe = if (f.exists()) f else (f.parentFile ?: dataRoot)
+        return runCatching { probe.usableSpace }.getOrDefault(Long.MAX_VALUE)
+    }
+
+    actual fun discardTransferFile(path: String) {
+        val staged = File(path)
+        if (staged.parentFile == File(dataRoot, "transfers") && staged.isFile) staged.delete()
+    }
+
+    actual fun tempTransferFile(prefix: String, suffix: String): String {
+        val staging = File(dataRoot, "transfers").apply { mkdirs() }
+        return File.createTempFile(prefix, suffix, staging).absolutePath
     }
 
     private suspend fun chooseFile(title: String, saveAs: String?): File? {

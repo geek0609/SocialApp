@@ -266,6 +266,81 @@ private class FakeAccount(
     var movedToAddress: String? = null
     var rotatedRootSecretCalls = 0
     var fakeTransitionTarget: SocialAccount? = null
+    val driveFolders: MutableList<FolderItem> = mutableListOf()
+    val driveFiles: MutableList<FileItem> = mutableListOf()
+    val fileGrants: MutableMap<String, MutableList<FileGrantItem>> = mutableMapOf()
+    val removedEntryOnly: MutableList<String> = mutableListOf()
+    val removedWithData: MutableList<String> = mutableListOf()
+    var emptiedTrashCalls = 0
+
+    override suspend fun files(includeTrash: Boolean): List<FileItem> =
+        if (includeTrash) driveFiles.filter { it.trashed } else driveFiles.filter { !it.trashed }
+
+    override suspend fun listFolders(): List<FolderItem> = driveFolders.toList()
+
+    override suspend fun createFolder(name: String, parentId: String): FolderItem {
+        val f = FolderItem(id = "fld-${driveFolders.size + 1}", name = name, parentId = parentId)
+        driveFolders += f
+        return f
+    }
+
+    override suspend fun uploadFilePath(
+        path: String,
+        name: String,
+        contentType: String,
+        folderId: String,
+        transferId: String,
+    ): FileItem {
+        val f = FileItem(
+            id = "file-${driveFiles.size + 1}",
+            host = "coffee.com",
+            name = name,
+            size = 1024L,
+            contentType = contentType.ifBlank { "application/octet-stream" },
+            starred = false,
+            trashed = false,
+            folderId = folderId,
+        )
+        driveFiles += f
+        return f
+    }
+
+    override suspend fun moveFile(host: String, id: String, newName: String, folderId: String): FileItem {
+        val idx = driveFiles.indexOfFirst { it.id == id }
+        val updated = driveFiles[idx].copy(name = newName, folderId = folderId)
+        driveFiles[idx] = updated
+        return updated
+    }
+
+    override suspend fun removeFileEntry(host: String, id: String, deleteHostedData: Boolean) {
+        if (deleteHostedData) removedWithData += id else removedEntryOnly += id
+        driveFiles.removeAll { it.id == id }
+    }
+
+    override suspend fun emptyTrash(): Int {
+        emptiedTrashCalls++
+        val n = driveFiles.count { it.trashed }
+        driveFiles.removeAll { it.trashed }
+        return n
+    }
+
+    override suspend fun listFileGrants(id: String): List<FileGrantItem> = fileGrants[id]?.toList().orEmpty()
+
+    override suspend fun grantFileAccess(id: String, grantees: List<String>): Boolean {
+        val list = fileGrants.getOrPut(id) { mutableListOf() }
+        grantees.forEach { g -> if (list.none { it.grantee == g }) list += FileGrantItem(g, 1L, 0L) }
+        return true
+    }
+
+    override suspend fun revokeFileAccess(id: String, grantees: List<String>): Boolean {
+        fileGrants[id]?.removeAll { it.grantee in grantees }
+        return true
+    }
+
+    override suspend fun reconcileFiles(): FileReconciliationItem =
+        FileReconciliationItem(0, 1, emptyList(), listOf("orphan-1"))
+
+    override suspend fun cleanupUnnamedFiles(ids: List<String>): Int = ids.size
 
     override suspend fun inspectLinkCode(code: String): PendingLinkInspection {
         inspectedLinkCodes += code
@@ -549,7 +624,6 @@ private class FakeAccount(
     override suspend fun exportMail(id: String, password: String): ByteArray = ByteArray(4)
     override suspend fun sendMail(to: String, subject: String, text: String, replyToId: String) {}
 
-    override suspend fun files(includeTrash: Boolean): List<FileItem> = emptyList()
     override suspend fun uploadFile(name: String, data: ByteArray) {}
     override suspend fun downloadFile(host: String, id: String): ByteArray = ByteArray(0)
     override suspend fun setFileStarred(host: String, id: String, starred: Boolean) {}
@@ -1858,6 +1932,97 @@ class SocialAppUiTest {
             onNodeWithText("Continue").assertIsEnabled().performClick()
             waitUntil(timeoutMillis = 5_000) { transitioned != null }
             assertEquals(1, existing.recoveredSameServerCalls)
+        }
+    }
+
+    @Test
+    fun cancelledSaveAndFailedUploadDiscardOnlyTemporaryCopies() = withSession { session ->
+        val fake = FakeAccount()
+        fake.driveFiles += FileItem("old", "coffee.com", "report.pdf", 100L, "application/pdf", false, false)
+        val account = object : SocialAccount by fake {
+            override suspend fun uploadFilePath(
+                path: String, name: String, contentType: String, folderId: String, transferId: String,
+            ): FileItem = error("Upload failed")
+
+            override suspend fun downloadFileToPath(host: String, id: String, targetPath: String, transferId: String) {
+                java.io.File(targetPath).writeText("downloaded")
+            }
+        }
+        val upload = java.io.File(PlatformEnv.tempTransferFile("upload-", ".bin"))
+        var savedPath: String? = null
+        runComposeUiTest {
+            setContent {
+                SocialAppTheme(useCustomFont = false) {
+                    net.nosial.socialapp.ui.FilesDrivePane(
+                        account, session.directoryPath(), null, {},
+                        onPickFilePath = {
+                            net.nosial.socialapp.platform.PickedFilePath("report.pdf", upload.path, 100L, true)
+                        },
+                        onSaveFileFromPath = { _, path -> savedPath = path; null },
+                        onToast = {},
+                    )
+                }
+            }
+            onNodeWithTag("drive_upload", useUnmergedTree = true).performClick()
+            waitUntil(timeoutMillis = 5_000) { !upload.exists() }
+            onAllNodesWithText("Resume").assertCountEquals(0)
+            onNodeWithContentDescription("Download").performClick()
+            waitUntil(timeoutMillis = 5_000) { savedPath?.let { !java.io.File(it).exists() } == true }
+            assertEquals("old", fake.driveFiles.single().id)
+        }
+    }
+
+    @Test
+    fun filesDriveFoldersStreamingUploadGrantsAndDistinguishedDeleteWork() = withSession { session ->
+        val account = FakeAccount()
+        runComposeUiTest {
+            setContent {
+                SocialAppTheme(useCustomFont = false) {
+                    net.nosial.socialapp.ui.FilesDrivePane(
+                        account = account,
+                        accountDirectory = session.directoryPath(),
+                        onBack = null,
+                        onOpenPortable = {},
+                        onPickFilePath = {
+                            net.nosial.socialapp.platform.PickedFilePath("report.pdf", "/tmp/report.pdf", 1024L)
+                        },
+                        onSaveFileFromPath = { name, _ -> "/tmp/$name" },
+                        onToast = {},
+                    )
+                }
+            }
+            // Create folder
+            onNodeWithContentDescription("New folder").performClick()
+            onNodeWithText("Folder name").performTextInput("Projects")
+            onNodeWithText("Create").performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Projects").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // Streaming upload into root
+            onNodeWithTag("drive_upload", useUnmergedTree = true).performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("report.pdf").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // Grant and revoke peer access
+            onNodeWithContentDescription("File options").performClick()
+            onNodeWithText("Access grants").performClick()
+            onNodeWithTag("grant_peer_field").performTextInput("bob@coffee.com")
+            onNodeWithText("Grant").performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("bob@coffee.com").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Revoke").performClick()
+            waitUntil(timeoutMillis = 5_000) { account.fileGrants["file-1"].isNullOrEmpty() }
+            onNodeWithText("Done").performClick()
+
+            // Remove entry only vs Delete hosted data
+            onNodeWithContentDescription("File options").performClick()
+            onNodeWithText("Remove / Delete permanently").performClick()
+            onNodeWithText("Remove entry only").performClick()
+            waitUntil(timeoutMillis = 5_000) { account.removedEntryOnly == listOf("file-1") }
+            assertTrue(account.removedWithData.isEmpty())
         }
     }
 }

@@ -122,6 +122,42 @@ private fun uniffi.socialapp_core.FileItem.toModel(): FileItem = FileItem(
     contentType = contentType,
     starred = starred,
     trashed = trashed,
+    folderId = folderId,
+)
+
+private fun uniffi.socialapp_core.FolderItem.toModel(): FolderItem = FolderItem(
+    id = id,
+    name = name,
+    parentId = parentId,
+    created = created,
+    modified = modified,
+)
+
+private fun uniffi.socialapp_core.TransferProgressItem.toModel(): TransferProgressItem = TransferProgressItem(
+    id = id,
+    name = name,
+    upload = upload,
+    done = done,
+    total = total,
+)
+
+private fun uniffi.socialapp_core.FileGrantItem.toModel(): FileGrantItem = FileGrantItem(
+    grantee = grantee,
+    created = created,
+    expires = expires,
+)
+
+private fun uniffi.socialapp_core.FileReconciliationItem.toModel(): FileReconciliationItem = FileReconciliationItem(
+    missingCount = missingCount.toInt(),
+    unnamedCount = unnamedCount.toInt(),
+    missingIds = missingIds,
+    unnamedIds = unnamedIds,
+)
+
+private fun uniffi.socialapp_core.LocalCacheInfo.toModel(): LocalCacheInfo = LocalCacheInfo(
+    bytes = bytes.toLong(),
+    limitBytes = limitBytes.toLong(),
+    files = files.toInt(),
 )
 
 private fun uniffi.socialapp_core.MailDetail.toModel(): MailDetail = MailDetail(
@@ -642,6 +678,122 @@ private class UniffiSocialAccount(private val raw: Account) : SocialAccount {
 
     override suspend fun setFileTrashed(host: String, id: String, trashed: Boolean) = mapErrors {
         raw.setFileTrashed(host, id, trashed)
+    }
+
+    override suspend fun uploadFilePath(
+        path: String,
+        name: String,
+        contentType: String,
+        folderId: String,
+        transferId: String,
+    ): FileItem = mapErrors {
+        raw.uploadFilePath(path, name, contentType, folderId, transferId).toModel()
+    }
+
+    override suspend fun resumeFileUpload(
+        host: String,
+        id: String,
+        path: String,
+        transferId: String,
+    ): FileItem = mapErrors {
+        raw.resumeFileUpload(host, id, path, transferId).toModel()
+    }
+
+    override suspend fun downloadFileToPath(
+        host: String,
+        id: String,
+        targetPath: String,
+        transferId: String,
+    ) = mapErrors {
+        raw.downloadFileToPath(host, id, targetPath, transferId)
+    }
+
+    override fun activeTransfers(): List<TransferProgressItem> = mapErrors {
+        raw.activeTransfers().map { it.toModel() }
+    }
+
+    override fun cancelTransfer(transferId: String): Boolean = mapErrors {
+        raw.cancelTransfer(transferId)
+    }
+
+    override suspend fun listFolders(): List<FolderItem> = mapErrors {
+        raw.listFolders().map { it.toModel() }
+    }
+
+    override suspend fun createFolder(name: String, parentId: String): FolderItem = mapErrors {
+        raw.createFolder(name, parentId).toModel()
+    }
+
+    override suspend fun updateFolder(id: String, name: String, parentId: String): FolderItem = mapErrors {
+        raw.updateFolder(id, name, parentId).toModel()
+    }
+
+    override suspend fun deleteFolder(id: String) = mapErrors {
+        raw.deleteFolder(id)
+    }
+
+    override suspend fun moveFile(host: String, id: String, newName: String, folderId: String): FileItem = mapErrors {
+        raw.moveFile(host, id, newName, folderId).toModel()
+    }
+
+    override suspend fun removeFileEntry(host: String, id: String, deleteHostedData: Boolean) = mapErrors {
+        raw.removeFileEntry(host, id, deleteHostedData)
+    }
+
+    override suspend fun emptyTrash(): Int = mapErrors {
+        raw.emptyTrash().toInt()
+    }
+
+    override suspend fun listFileGrants(id: String): List<FileGrantItem> = mapErrors {
+        raw.listFileGrants(id).map { it.toModel() }
+    }
+
+    override suspend fun grantFileAccess(id: String, grantees: List<String>): Boolean = mapErrors {
+        raw.grantFileAccess(id, grantees)
+    }
+
+    override suspend fun revokeFileAccess(id: String, grantees: List<String>): Boolean = mapErrors {
+        raw.revokeFileAccess(id, grantees)
+    }
+
+    override suspend fun requestFileCopy(host: String, id: String) = mapErrors {
+        raw.requestFileCopy(host, id)
+    }
+
+    override suspend fun rehostFile(host: String, id: String, sourcePath: String) = mapErrors {
+        raw.rehostFile(host, id, sourcePath)
+    }
+
+    override fun enableLocalKeeper(directory: String) = mapErrors {
+        raw.enableLocalKeeper(directory)
+    }
+
+    override fun disableLocalKeeper() = mapErrors {
+        raw.disableLocalKeeper()
+    }
+
+    override fun isLocalKeeper(): Boolean = mapErrors {
+        raw.isLocalKeeper()
+    }
+
+    override suspend fun updateLocalCopies(): Int = mapErrors {
+        raw.updateLocalCopies().toInt()
+    }
+
+    override suspend fun reconcileFiles(): FileReconciliationItem = mapErrors {
+        raw.reconcileFiles().toModel()
+    }
+
+    override suspend fun cleanupUnnamedFiles(ids: List<String>): Int = mapErrors {
+        raw.cleanupUnnamedFiles(ids).toInt()
+    }
+
+    override fun localCacheInfo(cacheDir: String, limitBytes: Long): LocalCacheInfo = mapErrors {
+        raw.localCacheInfo(cacheDir, limitBytes.coerceAtLeast(0L).toULong()).toModel()
+    }
+
+    override fun clearLocalCache(cacheDir: String) = mapErrors {
+        raw.clearLocalCache(cacheDir)
     }
 
     override suspend fun boards(): List<SpaceSummary> = mapErrors {

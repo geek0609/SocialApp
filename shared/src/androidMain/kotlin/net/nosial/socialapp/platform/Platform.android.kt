@@ -22,6 +22,7 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -324,6 +325,49 @@ actual object PlatformEnv {
         }
     }
 
+    actual suspend fun pickFilePath(title: String): PickedFilePath? {
+        val ctx = AndroidPlatformBridge.appContext ?: return null
+        val uri = AndroidPlatformBridge.openDocument() ?: return null
+        var pending: File? = null
+        try {
+            return withContext(Dispatchers.IO) {
+                var displayName = "file"
+                ctx.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0 && cursor.moveToFirst()) {
+                        cursor.getString(idx)?.takeIf { it.isNotBlank() }?.let { displayName = it }
+                    }
+                }
+                val stagingDir = File(ctx.cacheDir, "transfers").apply { mkdirs() }
+                val staged = File.createTempFile("upload-", ".bin", stagingDir)
+                pending = staged
+                ctx.contentResolver.openInputStream(uri)?.use { input ->
+                    staged.outputStream().use { output ->
+                        val buf = ByteArray(64 * 1024)
+                        var remaining = stagingDir.usableSpace - 4L * 1024 * 1024
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            remaining -= n
+                            check(remaining >= 0) { "Not enough space to stage this upload." }
+                            output.write(buf, 0, n)
+                        }
+                    }
+                } ?: error("the file is not available")
+                PickedFilePath(
+                    name = displayName,
+                    path = staged.absolutePath,
+                    size = staged.length(),
+                    temporary = true,
+                )
+            }
+        } catch (e: Throwable) {
+            pending?.delete()
+            throw e
+        }
+    }
+
     actual suspend fun saveFile(suggestedName: String, bytes: ByteArray): String? {
         val ctx = AndroidPlatformBridge.appContext ?: return null
         val uri = AndroidPlatformBridge.createDocument(suggestedName) ?: return null
@@ -332,6 +376,42 @@ actual object PlatformEnv {
                 ?: error("the location is not available")
             suggestedName
         }
+    }
+
+    actual suspend fun saveFileFromPath(suggestedName: String, sourcePath: String): String? {
+        val ctx = AndroidPlatformBridge.appContext ?: return null
+        val uri = AndroidPlatformBridge.createDocument(suggestedName) ?: return null
+        return withContext(Dispatchers.IO) {
+            val src = File(sourcePath)
+            src.inputStream().use { input ->
+                ctx.contentResolver.openOutputStream(uri)?.use { output ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        output.write(buf, 0, n)
+                    }
+                } ?: error("the location is not available")
+            }
+            suggestedName
+        }
+    }
+
+    actual fun availableDiskBytes(path: String): Long {
+        val f = File(path)
+        val probe = if (f.exists()) f else (f.parentFile ?: dir())
+        return runCatching { probe.usableSpace }.getOrDefault(Long.MAX_VALUE)
+    }
+
+    actual fun discardTransferFile(path: String) {
+        val staged = File(path)
+        if (staged.parentFile == File(AndroidPlatformBridge.appContext?.cacheDir ?: dir(), "transfers") && staged.isFile) staged.delete()
+    }
+
+    actual fun tempTransferFile(prefix: String, suffix: String): String {
+        val base = AndroidPlatformBridge.appContext?.cacheDir ?: dir()
+        val staging = File(base, "transfers").apply { mkdirs() }
+        return File.createTempFile(prefix, suffix, staging).absolutePath
     }
 
     actual fun decodeImage(bytes: ByteArray, maxSide: Int): ImageBitmap? {

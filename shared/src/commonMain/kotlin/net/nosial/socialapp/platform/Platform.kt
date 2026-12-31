@@ -12,6 +12,13 @@ data class PickedFile(
     val bytes: ByteArray,
 )
 
+data class PickedFilePath(
+    val name: String,
+    val path: String,
+    val size: Long,
+    val temporary: Boolean = false,
+)
+
 /** The largest file the core can transfer. */
 const val MAX_FILE_SIZE = 64 * 1024 * 1024
 
@@ -212,7 +219,12 @@ expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
 expect object PlatformEnv {
     fun appDataDir(): String
     suspend fun pickFile(title: String = "Open file"): PickedFile?
+    suspend fun pickFilePath(title: String = "Open file"): PickedFilePath?
     suspend fun saveFile(suggestedName: String, bytes: ByteArray): String?
+    suspend fun saveFileFromPath(suggestedName: String, sourcePath: String): String?
+    fun availableDiskBytes(path: String): Long
+    fun discardTransferFile(path: String)
+    fun tempTransferFile(prefix: String, suffix: String = ".part"): String
     /** Decodes an image, scaled down so that no side is longer than [maxSide]. */
     fun decodeImage(bytes: ByteArray, maxSide: Int = MAX_IMAGE_SIDE): ImageBitmap?
     fun formatTimestamp(millis: Long): String

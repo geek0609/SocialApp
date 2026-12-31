@@ -488,6 +488,79 @@ class LiveBridgeE2eTest {
     }
 
     @Test
+    fun streamingFilesFoldersGrantsAndReconciliationWork() = runBlocking {
+        val dnsMocks = testServers()
+        val backend = UniffiSocialBackend
+        val root = Files.createTempDirectory("socialapp-m05-files-").toFile()
+        try {
+            val stamp = System.currentTimeMillis()
+            val aliceAddr = "m05a$stamp@coffee.com"
+            val bobAddr = "m05b$stamp@coffee.com"
+            val aliceDir = File(root, "alice").apply { mkdirs() }.absolutePath
+            val bobDir = File(root, "bob").apply { mkdirs() }.absolutePath
+
+            val aliceReg = backend.prepareRegistration(aliceAddr, aliceDir, dnsMocks)
+            val bobReg = backend.prepareRegistration(bobAddr, bobDir, dnsMocks)
+            val alice = backend.completeRegistration(aliceReg.key, aliceReg.recovery, aliceDir, dnsMocks, ::acceptDefaultChallenges)
+            val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, dnsMocks, ::acceptDefaultChallenges)
+            alice.setDiscoverable(true)
+            bob.setDiscoverable(true)
+
+            // 1. Folder create, rename, and list
+            val folder = alice.createFolder("Docs", "")
+            val renamedFolder = alice.updateFolder(folder.id, "Reports", "")
+            assertEquals("Reports", renamedFolder.name)
+            assertTrue(alice.listFolders().any { it.id == folder.id && it.name == "Reports" })
+
+            // 2. Bounded streaming upload & download of a 3 MiB file with exact byte match
+            val srcFile = File(root, "large.bin")
+            val payload = ByteArray(3 * 1024 * 1024) { ((it * 31 + 7) and 0xFF).toByte() }
+            srcFile.writeBytes(payload)
+            val uploaded = alice.uploadFilePath(srcFile.absolutePath, "large.bin", "application/octet-stream", folder.id, "t-up-1")
+            assertEquals("large.bin", uploaded.name)
+            assertEquals(folder.id, uploaded.folderId)
+            assertEquals(payload.size.toLong(), uploaded.size)
+
+            val dlFile = File(root, "downloaded.bin")
+            alice.downloadFileToPath(uploaded.host, uploaded.id, dlFile.absolutePath, "t-dl-1")
+            assertTrue(dlFile.readBytes().contentEquals(payload), "Streamed download bytes must match uploaded file")
+
+            // 3. Move & rename file to root
+            val moved = alice.moveFile(uploaded.host, uploaded.id, "report-final.bin", "")
+            assertEquals("report-final.bin", moved.name)
+            assertEquals("", moved.folderId)
+
+            // 4. Access grant, list grants, and revoke
+            assertTrue(alice.grantFileAccess(moved.id, listOf(bobAddr)))
+            val grants = alice.listFileGrants(moved.id)
+            assertTrue(grants.any { it.grantee == bobAddr })
+            assertTrue(alice.revokeFileAccess(moved.id, listOf(bobAddr)))
+            assertTrue(alice.listFileGrants(moved.id).none { it.grantee == bobAddr })
+
+            // 5. Trash, restore, trash again, and empty trash + folder delete
+            alice.setFileTrashed(moved.host, moved.id, true)
+            assertTrue(alice.files(includeTrash = true).any { it.id == moved.id })
+            alice.setFileTrashed(moved.host, moved.id, false)
+            assertTrue(alice.files(includeTrash = false).any { it.id == moved.id })
+            alice.setFileTrashed(moved.host, moved.id, true)
+            val emptied = alice.emptyTrash()
+            assertTrue(emptied >= 1)
+            alice.deleteFolder(folder.id)
+
+            // 6. Reconciliation & local cache info
+            val rec = alice.reconcileFiles()
+            assertTrue(rec.missingCount >= 0 && rec.unnamedCount >= 0)
+            val cacheInfo = alice.localCacheInfo(File(root, "cache").absolutePath, 64L * 1024 * 1024)
+            assertEquals(0L, cacheInfo.bytes)
+
+            alice.signOut()
+            bob.signOut()
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun fullLiveFlowAgainstTestServer() = runBlocking {
         val dnsMocks = testServers()
         val backend = UniffiSocialBackend

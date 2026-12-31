@@ -247,8 +247,9 @@ fun MoreTab(
     val detailPane: @Composable (MoreSection) -> Unit = { section ->
         val onBack: (() -> Unit)? = if (wide) null else ({ activeSection = null })
         when (section) {
-            MoreSection.Files -> FilesPane(
+            MoreSection.Files -> FilesDrivePane(
                 account = account,
+                accountDirectory = session.directoryPath(),
                 onBack = onBack,
                 onOpenPortable = ::openPortablePicker,
                 onToast = onToast,
