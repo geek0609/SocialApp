@@ -612,6 +612,31 @@ private class UniffiSocialAccount(private val raw: Account) : SocialAccount {
         raw.groupDetails(address).toModel()
     }
 
+    override suspend fun contactLists() = mapErrors {
+        raw.contactLists().map { ContactList(it.id, it.name, it.members) }
+    }
+    override suspend fun saveContactList(list: ContactList) = mapErrors {
+        raw.saveContactList(uniffi.socialapp_core.ContactList(list.id, list.name, list.members))
+    }
+    override suspend fun deleteContactList(id: String) = mapErrors { raw.deleteContactList(id) }
+    override suspend fun contactInvites() = mapErrors {
+        raw.contactInvites().map { ContactInvite(it.id, it.link) }
+    }
+    override suspend fun createContactInvite() = mapErrors { raw.createContactInvite() }
+    override suspend fun revokeContactInvite(id: String) = mapErrors { raw.revokeContactInvite(id) }
+    override fun contactInviteAddress(link: String) = mapErrors { raw.contactInviteAddress(link) }
+    override suspend fun openContactInvite(link: String) = mapErrors { raw.openContactInvite(link) }
+    override suspend fun exportContactCard(address: String, password: String) =
+        mapErrors { raw.exportContactCard(address, password) }
+    override suspend fun importContactCard(bytes: ByteArray, password: String) =
+        mapErrors { raw.importContactCard(bytes, password) }
+    override suspend fun contactAccess(address: String) = mapErrors {
+        raw.contactAccess(address).let {
+            ContactAccess(it.fingerprint, it.previousAddresses, it.issued, it.received, it.gone)
+        }
+    }
+    override suspend fun revokeContactGrant(address: String) = mapErrors { raw.revokeContactGrant(address) }
+
     override suspend fun contacts(): List<ContactItem> = mapErrors {
         raw.contacts().map { it.toModel() }
     }

@@ -488,6 +488,56 @@ class LiveBridgeE2eTest {
     }
 
     @Test
+    fun contactCardsGroupsAndRevocationSyncAcrossDevices() = runBlocking {
+        val dns = testServers()
+        val backend = UniffiSocialBackend
+        val root = Files.createTempDirectory("contacts-").toFile()
+        try {
+            val stamp = System.currentTimeMillis()
+            val a = "carda$stamp@coffee.com"
+            val b = "cardb$stamp@coffee.com"
+            fun dir(name: String) = root.resolve(name).apply { mkdirs() }.absolutePath
+            val aliceDir = dir("alice")
+            val bobDir = dir("bob")
+            val ar = backend.prepareRegistration(a, aliceDir, dns)
+            val br = backend.prepareRegistration(b, bobDir, dns)
+            val alice = backend.completeRegistration(ar.key, ar.recovery, aliceDir, dns, ::acceptDefaultChallenges)
+            val bob = backend.completeRegistration(br.key, br.recovery, bobDir, dns, ::acceptDefaultChallenges)
+            alice.setDiscoverable(true)
+            bob.setDiscoverable(true)
+            val link = alice.createContactInvite()
+            assertEquals(a, bob.contactInviteAddress(link))
+            assertFails { bob.contactInviteAddress("https://example.com") }
+            bob.openContactInvite(link)
+            alice.revokeContactInvite(alice.contactInvites().single { it.link == link }.id)
+            assertTrue(alice.contactInvites().none { it.link == link })
+            val card = bob.exportContactCard(b, "contact-passphrase")
+            assertFails { alice.importContactCard(card, "incorrect") }
+            assertEquals(b, alice.importContactCard(card, "contact-passphrase"))
+            alice.saveContactList(net.nosial.socialapp.model.ContactList("", "Team", listOf(b, b)))
+            val list = alice.contactLists().single()
+            assertEquals(listOf(b), list.members)
+            alice.saveContactList(list.copy(name = "Work"))
+            alice.setContactTrust(b, true)
+            val first = alice.contactAccess(b)
+            assertTrue(first.fingerprint.isNotBlank() && "contact" in first.issued)
+            val second = backend.signIn(ar.key, "", dir("second"), dns)
+            assertEquals("Work", second.contactLists().single().name)
+            assertEquals(first.fingerprint, second.contactAccess(b).fingerprint)
+            assertTrue("contact" in second.contactAccess(b).issued)
+            second.revokeContactGrant(b)
+            assertTrue(alice.contactAccess(b).issued.isEmpty())
+            second.deleteContactList(list.id)
+            assertTrue(alice.contactLists().isEmpty())
+            second.signOut()
+            alice.signOut()
+            bob.signOut()
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun streamingFilesFoldersGrantsAndReconciliationWork() = runBlocking {
         val dnsMocks = testServers()
         val backend = UniffiSocialBackend

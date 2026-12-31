@@ -113,9 +113,11 @@ fun ContactsTab(
         loadContacts()
     }
 
-    val filtered = remember(contacts, search) {
+    var group by remember(account) { mutableStateOf<net.nosial.socialapp.model.ContactList?>(null) }
+    val filtered = remember(contacts, search, group) {
         val q = search.trim().lowercase()
         contacts.filter { c ->
+            if (group?.members?.contains(c.address) == false) return@filter false
             q.isEmpty() ||
                 c.displayName.lowercase().contains(q) ||
                 c.address.lowercase().contains(q)
@@ -142,6 +144,7 @@ fun ContactsTab(
                     hint = "Search contacts",
                     trailing = accountAvatar,
                 )
+                ContactTools(account, contacts, group, { group = it }, ::loadContacts)
                 if (loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 if (filtered.isEmpty()) {
                     EmptyView(
@@ -279,24 +282,8 @@ fun ContactsTab(
                                     tint = if (c.verified) SocialColors.Verified else SocialColors.TextMuted,
                                 )
                             },
-                            headlineContent = { Text(if (c.verified) "Trusted contact" else "Not verified yet") },
-                            supportingContent = { Text("Trust level: ${c.trust}", color = SocialColors.TextMuted) },
-                            trailingContent = {
-                                TextButton(
-                                    onClick = {
-                                        scope.launch {
-                                            runCatching { account.setContactTrust(c.address, !c.verified) }
-                                                .onSuccess {
-                                                    loadContacts()
-                                                    onToast(if (c.verified) "Marked as known" else "Marked as trusted")
-                                                }
-                                                .onFailure { e -> onToast("Trust update failed: ${e.message}") }
-                                        }
-                                    },
-                                ) {
-                                    Text(if (c.verified) "Unverify" else "Trust")
-                                }
-                            },
+                            headlineContent = { Text(if (c.verified) "Trusted contact" else if (c.blocked) "Blocked" else "Known contact") },
+                            trailingContent = { ContactActions(account, c, ::loadContacts) },
                         )
                         if (c.notes.isNotBlank()) {
                             HorizontalDivider(color = SocialColors.Divider)

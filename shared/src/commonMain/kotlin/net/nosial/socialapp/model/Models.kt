@@ -425,7 +425,29 @@ interface PendingLinkHandle {
     suspend fun cancel()
 }
 
+data class ContactList(val id: String, val name: String, val members: List<String>)
+data class ContactInvite(val id: String, val link: String)
+data class ContactAccess(
+    val fingerprint: String,
+    val previousAddresses: List<String>,
+    val issued: List<String>,
+    val received: String,
+    val gone: Boolean,
+)
+
 interface SocialAccount {
+    suspend fun contactLists(): List<ContactList> = error("Contact lists unavailable")
+    suspend fun saveContactList(list: ContactList): Unit = error("Contact lists unavailable")
+    suspend fun deleteContactList(id: String): Unit = error("Contact lists unavailable")
+    suspend fun contactInvites(): List<ContactInvite> = error("Contact links unavailable")
+    suspend fun createContactInvite(): String = error("Contact links unavailable")
+    suspend fun revokeContactInvite(id: String): Unit = error("Contact links unavailable")
+    fun contactInviteAddress(link: String): String = error("Contact links unavailable")
+    suspend fun openContactInvite(link: String): Unit = error("Contact links unavailable")
+    suspend fun exportContactCard(address: String, password: String): ByteArray = error("Contact cards unavailable")
+    suspend fun importContactCard(bytes: ByteArray, password: String): String = error("Contact cards unavailable")
+    suspend fun contactAccess(address: String): ContactAccess = error("Contact verification unavailable")
+    suspend fun revokeContactGrant(address: String): Unit = error("Contact grants unavailable")
     suspend fun waitUpdates(afterSeq: Long, timeoutMs: Int = 20_000): List<AccountDelta> = emptyList()
     suspend fun syncStatus(): SyncStatus = SyncStatus(
         connected = true,

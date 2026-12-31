@@ -38,6 +38,7 @@ use tokio::sync::{Notify, Semaphore};
 use tokio::task::{JoinHandle, JoinSet};
 use uuid::Uuid;
 
+mod contacts;
 uniffi::setup_scaffolding!();
 
 /// Files pass through memory whole, and rSocialbox holds at most this much of one.
