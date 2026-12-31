@@ -43,6 +43,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import net.nosial.socialapp.model.*
 import net.nosial.socialapp.platform.DeviceSession
+import net.nosial.socialapp.platform.PickedFile
 import net.nosial.socialapp.platform.PlatformEnv
 import net.nosial.socialapp.theme.AppUiSettings
 import net.nosial.socialapp.theme.SocialAppTheme
@@ -204,6 +205,30 @@ private class FakeAccount(
     }
 
     override fun sessionId(): String = currentSessionId
+    var devicesList: MutableList<DeviceInfo> = mutableListOf(
+        DeviceInfo("111122223333", 0, true),
+        DeviceInfo("444455556666", 0, false),
+    )
+    var failDevicesOnce = false
+    var failRevokeOnce = false
+    var lastRevokedCompromised: Boolean? = null
+    override suspend fun devices(): List<DeviceInfo> {
+        if (failDevicesOnce) {
+            failDevicesOnce = false
+            error("Unable to fetch devices")
+        }
+        return devicesList.toList()
+    }
+    var revocations = 0
+    override suspend fun revokeDevice(fingerprint: String, key: ByteArray, password: String, compromised: Boolean) {
+        if (failRevokeOnce) {
+            failRevokeOnce = false
+            error("Check the account key file and its passphrase.")
+        }
+        revocations++
+        lastRevokedCompromised = compromised
+        devicesList.removeAll { it.fingerprint == fingerprint }
+    }
     override fun connectionGeneration(): Long = currentGeneration
 
     override fun profile(): AccountProfile = AccountProfile(
@@ -307,6 +332,62 @@ private class FakeAccount(
 
 @OptIn(ExperimentalTestApi::class)
 class SocialAppUiTest {
+    @Test
+    fun cancelDeviceRevocation() = runComposeUiTest {
+        val account = FakeAccount()
+        var width by mutableStateOf(380.dp)
+        setContent {
+            SocialAppTheme {
+                Box(Modifier.size(width, 600.dp)) { net.nosial.socialapp.ui.DeviceSettings(account) }
+            }
+        }
+        onNodeWithText("Devices").performClick()
+        onNodeWithText("This device").assertIsDisplayed()
+        onAllNodesWithText("Revoke").assertCountEquals(1)
+        onNodeWithText("Revoke").performClick()
+        width = 900.dp
+        waitForIdle()
+        onNodeWithText("Revoke session").assertIsNotEnabled()
+        onNodeWithText("Cancel").performClick()
+        onNodeWithText("4444 5555 6666").assertIsDisplayed()
+        assertEquals(0, account.revocations)
+    }
+
+    @Test
+    fun deviceSettingsFailureRetryAndCompromisedRevocation() = runComposeUiTest {
+        val account = FakeAccount().apply {
+            failDevicesOnce = true
+            failRevokeOnce = true
+        }
+        setContent {
+            SocialAppTheme {
+                Box(Modifier.size(400.dp, 700.dp)) {
+                    net.nosial.socialapp.ui.DeviceSettings(
+                        account = account,
+                        onPickFile = { _, _ -> PickedFile("identity.sbkey", byteArrayOf(1, 2, 3)) },
+                    )
+                }
+            }
+        }
+        onNodeWithText("Devices").performClick()
+        onNodeWithText("Unable to fetch devices").assertIsDisplayed()
+        onNodeWithText("Retry").performClick()
+        onNodeWithText("4444 5555 6666").assertIsDisplayed()
+        onNodeWithText("Revoke").performClick()
+        onNodeWithText("Choose .sbkey file").performClick()
+        onNodeWithText("identity.sbkey").assertIsDisplayed()
+        onNodeWithText("Revoke session").performClick()
+        onNodeWithText("Check the account key file and its passphrase.").assertIsDisplayed()
+        assertEquals(0, account.revocations)
+        onNodeWithText("The other device was lost or compromised").performClick()
+        onNodeWithText("Other devices will only trust signatures from this session that they already saved.").assertIsDisplayed()
+        onNodeWithText("Revoke session").performClick()
+        onNodeWithText("Session 4444 5555 6666 revoked.").assertIsDisplayed()
+        onAllNodesWithText("Revoke").assertCountEquals(0)
+        assertEquals(1, account.revocations)
+        assertEquals(true, account.lastRevokedCompromised)
+    }
+
     private fun SemanticsNodeInteraction.assertMasked(length: Int) {
         val config = fetchSemanticsNode().config
         assertTrue(SemanticsProperties.Password in config)

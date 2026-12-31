@@ -229,7 +229,11 @@ data class PortablePreview(
     val body: String,
 )
 
+data class DeviceInfo(val fingerprint: String, val added: Long, val current: Boolean)
+
 interface SocialAccount {
+    suspend fun devices(): List<DeviceInfo>
+    suspend fun revokeDevice(fingerprint: String, key: ByteArray, password: String, compromised: Boolean)
     fun saveSession(password: String): ByteArray
     fun sessionId(): String
     fun connectionGeneration(): Long

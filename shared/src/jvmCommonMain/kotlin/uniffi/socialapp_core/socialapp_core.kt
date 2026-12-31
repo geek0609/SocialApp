@@ -808,6 +808,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_delete_message(
     ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_devices(
+    ): Int
     external fun uniffi_socialapp_core_checksum_method_account_disconnect(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_download_chat_file(
@@ -851,6 +853,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_socialapp_core_checksum_method_account_refresh_chats(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_request_contact(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_revoke_device(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_save_session(
     ): Int
@@ -944,6 +948,8 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_delete_message(`ptr`: Long,`id`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,
     ): Long
+    external fun uniffi_socialapp_core_fn_method_account_devices(`ptr`: Long,
+    ): Long
     external fun uniffi_socialapp_core_fn_method_account_disconnect(`ptr`: Long,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_download_chat_file(`ptr`: Long,`chatId`: RustBuffer.ByValue,`fileId`: RustBuffer.ByValue,
@@ -987,6 +993,8 @@ internal object UniffiLib {
     external fun uniffi_socialapp_core_fn_method_account_refresh_chats(`ptr`: Long,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_request_contact(`ptr`: Long,`address`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_revoke_device(`ptr`: Long,`fingerprint`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`compromised`: Byte,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_save_session(`ptr`: Long,`password`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1238,6 +1246,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_socialapp_core_checksum_method_account_delete_message() and 0xFFFF) != 32951) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_devices() and 0xFFFF) != 14832) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_socialapp_core_checksum_method_account_disconnect() and 0xFFFF) != 5396) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1302,6 +1313,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_request_contact() and 0xFFFF) != 21278) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_revoke_device() and 0xFFFF) != 30780) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_save_session() and 0xFFFF) != 53912) {
@@ -1999,6 +2013,8 @@ public interface AccountInterface {
     
     suspend fun `deleteMessage`(`id`: kotlin.String, `messageId`: kotlin.String)
     
+    suspend fun `devices`(): List<DeviceInfo>
+    
     suspend fun `disconnect`()
     
     suspend fun `downloadChatFile`(`chatId`: kotlin.String, `fileId`: kotlin.String): kotlin.ByteArray
@@ -2042,6 +2058,8 @@ public interface AccountInterface {
     suspend fun `refreshChats`(): List<Conversation>
     
     suspend fun `requestContact`(`address`: kotlin.String)
+    
+    suspend fun `revokeDevice`(`fingerprint`: kotlin.String, `key`: kotlin.ByteArray, `password`: kotlin.String, `compromised`: kotlin.Boolean)
     
     fun `saveSession`(`password`: kotlin.String): kotlin.ByteArray
     
@@ -2495,6 +2513,27 @@ open class Account: Disposable, AutoCloseable, AccountInterface
         // lift function
         { },
         
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `devices`() : List<DeviceInfo> {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_devices(
+                uniffiHandle,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeDeviceInfo.lift(it) },
         // Error FFI converter
         CoreException.ErrorHandler,
     )
@@ -2982,6 +3021,32 @@ open class Account: Disposable, AutoCloseable, AccountInterface
                 uniffiHandle,
                 
         FfiConverterString.lower(`address`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_void(future) },
+        // lift function
+        { },
+        
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `revokeDevice`(`fingerprint`: kotlin.String, `key`: kotlin.ByteArray, `password`: kotlin.String, `compromised`: kotlin.Boolean) {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_revoke_device(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`fingerprint`),
+        FfiConverterByteArray.lower(`key`),
+        FfiConverterString.lower(`password`),
+        FfiConverterBoolean.lower(`compromised`),
             )
         },
         { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_void(future, callback, continuation) },
@@ -4399,6 +4464,49 @@ public object FfiConverterTypeCreatedBot: FfiConverterRustBuffer<CreatedBot> {
 
 
 
+data class DeviceInfo (
+    var `fingerprint`: kotlin.String
+    , 
+    var `added`: kotlin.Long
+    , 
+    var `current`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDeviceInfo: FfiConverterRustBuffer<DeviceInfo> {
+    override fun read(buf: ByteBuffer): DeviceInfo {
+        return DeviceInfo(
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DeviceInfo) = (
+            FfiConverterString.allocationSize(value.`fingerprint`) +
+            FfiConverterLong.allocationSize(value.`added`) +
+            FfiConverterBoolean.allocationSize(value.`current`)
+    )
+
+    override fun write(value: DeviceInfo, buf: ByteBuffer) {
+            FfiConverterString.write(value.`fingerprint`, buf)
+            FfiConverterLong.write(value.`added`, buf)
+            FfiConverterBoolean.write(value.`current`, buf)
+    }
+}
+
+
+
 data class FileItem (
     var `id`: kotlin.String
     , 
@@ -5364,6 +5472,34 @@ public object FfiConverterSequenceTypeConversation: FfiConverterRustBuffer<List<
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeConversation.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDeviceInfo: FfiConverterRustBuffer<List<DeviceInfo>> {
+    override fun read(buf: ByteBuffer): List<DeviceInfo> {
+        val len = buf.getInt()
+        return List<DeviceInfo>(len) {
+            FfiConverterTypeDeviceInfo.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DeviceInfo>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDeviceInfo.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DeviceInfo>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDeviceInfo.write(it, buf)
         }
     }
 }

@@ -34,6 +34,55 @@ class LiveBridgeE2eTest {
     }
 
     @Test
+    fun revokeSecondDevice() = runBlocking {
+        val mocks = testServers()
+        val backend = UniffiSocialBackend
+        val root = Files.createTempDirectory("socialapp-devices-").toFile()
+        try {
+            val phoneDir = root.resolve("phone").apply { mkdirs() }.absolutePath
+            val desktopDir = root.resolve("desktop").apply { mkdirs() }.absolutePath
+            val address = "dev${System.currentTimeMillis()}@coffee.com"
+            val reg = backend.prepareRegistration(address, phoneDir, mocks)
+            val phone = backend.completeRegistration(reg.key, reg.recovery, phoneDir, mocks)
+            val desktop = backend.signIn(reg.key, "", desktopDir, mocks)
+            val other = desktop.devices().single { it.current }.fingerprint
+            val password = "test-device-passphrase"
+            val initial = desktop.saveSession(password)
+            desktop.disconnect()
+            val reopened = backend.resumeSession(initial, password, desktopDir, mocks)
+            assertEquals(other, reopened.devices().single { it.current }.fingerprint)
+            val saved = reopened.saveSession(password)
+            reopened.disconnect()
+            val peerDir = root.resolve("peer").apply { mkdirs() }.absolutePath
+            val peerAddress = "peer${System.currentTimeMillis()}@coffee.com"
+            val peerReg = backend.prepareRegistration(peerAddress, peerDir, mocks)
+            val peer = backend.completeRegistration(peerReg.key, peerReg.recovery, peerDir, mocks)
+            peer.setDiscoverable(true)
+            val devices = phone.devices()
+            assertEquals(other, devices.single { !it.current }.fingerprint)
+            val current = devices.single { it.current }.fingerprint
+            assertFails { phone.revokeDevice(current, reg.key, "", false) }
+            assertFails { phone.revokeDevice(other, byteArrayOf(0), "", false) }
+            assertFails { phone.revokeDevice(other, peerReg.key, "", false) }
+            assertEquals(devices, phone.devices())
+            phone.revokeDevice(other, reg.key, "", false)
+            assertEquals(current, phone.devices().single().fingerprint)
+            assertFails { backend.resumeSession(saved, password, desktopDir, mocks) }
+            phone.setDiscoverable(true)
+            val chat = phone.startChat(peerAddress)
+            phone.sendText(chat.id, "Still connected")
+            val invite = peer.mailbox("All").first { peer.openMail(it.id).kind == "chat_invite" }
+            peer.answerInvite(invite.id, true)
+            val received = peer.refreshChats().single { it.peer == address }
+            assertTrue(peer.messages(received.id).any { it.text == "Still connected" })
+            peer.signOut()
+            phone.signOut()
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun fullLiveFlowAgainstTestServer() = runBlocking {
         val dnsMocks = testServers()
         val backend = UniffiSocialBackend

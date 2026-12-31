@@ -833,6 +833,8 @@ private fun SettingsPane(
                 }
             }
 
+            DeviceSettings(account)
+
             Card(
                 colors = CardDefaults.cardColors(containerColor = SocialColors.CardBg),
                 modifier = Modifier.fillMaxWidth(),

@@ -1280,8 +1280,67 @@ pub fn inspect_portable_file(bytes: Vec<u8>, password: String) -> CoreResult<Por
     preview_portable(&file, status, valid)
 }
 
+#[derive(uniffi::Record)]
+pub struct DeviceInfo {
+    pub fingerprint: String,
+    pub added: i64,
+    pub current: bool,
+}
+
+fn device_fingerprint(key: &rsocialbox::crypto::TypedKey) -> String {
+    hex(&rsocialbox::crypto::hash(key.to_string().as_bytes()))
+}
+
 #[uniffi::export]
 impl Account {
+    pub async fn devices(&self) -> CoreResult<Vec<DeviceInfo>> {
+        let client = self.inner.client.clone();
+        on_rt(async move {
+            // Read the verified log so a displayed device and the revocation target
+            // use the same signing key even across transport renewals.
+            client.invalidate_own_state();
+            let state = client.fetch_own_state().await?;
+            let current = client.identity_key().ok_or_else(|| err("Sign in again."))?.public_key();
+            let mut rows: Vec<_> = state.active_sessions().map(|s| DeviceInfo {
+                fingerprint: device_fingerprint(&s.signing_key),
+                added: s.added,
+                current: &s.signing_key == current,
+            }).collect();
+            rows.sort_by_key(|s| (!s.current, std::cmp::Reverse(s.added)));
+            Ok(rows)
+        }).await
+    }
+
+    pub async fn revoke_device(
+        &self,
+        fingerprint: String,
+        key: Vec<u8>,
+        password: String,
+        compromised: bool,
+    ) -> CoreResult<()> {
+        let client = self.inner.client.clone();
+        on_rt(async move {
+            let identity = IdentityFile::from_bytes(&key, (!password.is_empty()).then_some(password.as_str()))
+                .map_err(|_| err("Check the account key file and its passphrase."))?;
+            client.invalidate_own_state();
+            let state = client.fetch_own_state().await?;
+            if client.address() != Some(&identity.address)
+                || state.account_key() != Some(identity.account_key.public_key())
+            {
+                return Err(err("Choose the current account’s identity key."));
+            }
+            let target = state.active_sessions()
+                .find(|s| device_fingerprint(&s.signing_key) == fingerprint)
+                .ok_or_else(|| err("This session is no longer active."))?;
+            let current = client.identity_key().ok_or_else(|| err("Sign in again."))?;
+            if &target.signing_key == current.public_key() {
+                return Err(err("Use Sign out on this device."));
+            }
+            client.revoke_session(&identity, &target.signing_key, compromised).await?;
+            Ok(())
+        }).await
+    }
+
     pub fn save_session(&self, password: String) -> CoreResult<Vec<u8>> {
         self.inner.save_session(password)
     }

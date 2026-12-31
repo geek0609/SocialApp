@@ -235,6 +235,13 @@ object UniffiSocialBackend : SocialBackend {
 }
 
 private class UniffiSocialAccount(private val raw: Account) : SocialAccount {
+    override suspend fun devices() = mapErrors {
+        raw.devices().map { DeviceInfo(it.fingerprint, it.added, it.current) }
+    }
+
+    override suspend fun revokeDevice(fingerprint: String, key: ByteArray, password: String, compromised: Boolean) =
+        mapErrors { raw.revokeDevice(fingerprint, key, password, compromised) }
+
     override fun saveSession(password: String): ByteArray = mapErrors { raw.saveSession(password) }
     override fun sessionId(): String = mapErrors { raw.sessionId() }
     override fun connectionGeneration(): Long = mapErrors { raw.connectionGeneration() }
