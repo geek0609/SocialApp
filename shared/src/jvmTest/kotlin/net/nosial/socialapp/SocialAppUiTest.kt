@@ -2084,4 +2084,78 @@ class SocialAppUiTest {
             assertTrue(account.removedWithData.isEmpty())
         }
     }
+
+    @Test
+    fun mailComposeSupportsCcBccDraftsPartialFailureRetryAndOrganizeDialog() = withSession { session ->
+        val savedDrafts = mutableListOf<net.nosial.socialapp.model.Letter>()
+        val sentCalls = mutableListOf<net.nosial.socialapp.model.Letter>()
+        val customFolders = mutableListOf<net.nosial.socialapp.model.MailFolderItem>()
+        val fake = object : SocialAccount by FakeAccount() {
+            override suspend fun letterDrafts() = savedDrafts.toList()
+            override suspend fun saveLetter(letter: net.nosial.socialapp.model.Letter): String {
+                val id = letter.id.ifBlank { "draft-${savedDrafts.size + 1}" }
+                savedDrafts.removeAll { it.id == id }
+                savedDrafts += letter.copy(id = id)
+                return id
+            }
+            override suspend fun deleteLetter(id: String) {
+                savedDrafts.removeAll { it.id == id }
+            }
+            override suspend fun sendLetter(
+                letter: net.nosial.socialapp.model.Letter,
+                replyAllTo: String,
+                forwardOf: String,
+            ): List<net.nosial.socialapp.model.DeliveryOutcome> {
+                sentCalls += letter
+                return if (sentCalls.size == 1) {
+                    listOf(
+                        net.nosial.socialapp.model.DeliveryOutcome("alice@coffee.com", "Delivered", ""),
+                        net.nosial.socialapp.model.DeliveryOutcome("missing@coffee.com", "Failed", "User not found"),
+                    )
+                } else {
+                    listOf(
+                        net.nosial.socialapp.model.DeliveryOutcome("missing@coffee.com", "Delivered", ""),
+                    )
+                }
+            }
+            override suspend fun mailFolders() = customFolders.toList()
+            override suspend fun createMailFolder(name: String, parentId: String): net.nosial.socialapp.model.MailFolderItem {
+                val item = net.nosial.socialapp.model.MailFolderItem("mf-${customFolders.size + 1}", name, parentId, false)
+                customFolders += item
+                return item
+            }
+        }
+
+        runComposeUiTest {
+            showApp(session, fake, tab = 1)
+            onNodeWithText("New message", useUnmergedTree = true).performClick()
+            waitForIdle()
+            onNodeWithText("Add Cc / Bcc").performClick()
+            onNodeWithText("To").performTextInput("alice@coffee.com")
+            onNodeWithText("Cc").performTextInput("missing@coffee.com")
+            onNodeWithText("Bcc").performTextInput("secret@coffee.com")
+            onNodeWithText("Subject").performTextInput("Quarterly update")
+            onNodeWithText("Message").performTextInput("See notes")
+            onNodeWithText("Save draft").performClick()
+            waitUntil(timeoutMillis = 5_000) { savedDrafts.size == 1 }
+            assertEquals("secret@coffee.com", savedDrafts.single().bcc)
+
+            onNodeWithText("Send").performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Retry failed (1)").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Retry failed (1)").performClick()
+            waitUntil(timeoutMillis = 5_000) { sentCalls.size == 2 }
+            assertEquals("missing@coffee.com", sentCalls[1].to)
+            assertEquals("", sentCalls[1].cc)
+            assertEquals("", sentCalls[1].bcc)
+
+            onNodeWithContentDescription("Organize mail").performClick()
+            waitForIdle()
+            onNodeWithText("New folder").performTextInput("Receipts")
+            onNodeWithText("Add").performClick()
+            waitUntil(timeoutMillis = 5_000) { customFolders.any { it.name == "Receipts" } }
+            onNodeWithText("Done").performClick()
+        }
+    }
 }

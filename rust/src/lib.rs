@@ -41,6 +41,7 @@ use uuid::Uuid;
 mod contacts;
 mod profile;
 mod conversations;
+mod letter;
 uniffi::setup_scaffolding!();
 
 /// Files pass through memory whole, and rSocialbox holds at most this much of one.
@@ -260,6 +261,8 @@ pub struct MailSummary {
     pub flagged: bool,
     pub kind: String,
     pub attachments: i64,
+    pub labels: Vec<String>,
+    pub thread_id: String,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -325,6 +328,12 @@ pub struct MailDetail {
     pub time: i64,
     pub verified: bool,
     pub attachments: Vec<FileItem>,
+    pub to: Vec<String>,
+    pub cc: Vec<String>,
+    pub bcc: Vec<String>,
+    pub thread_id: String,
+    pub read_receipt_requested: bool,
+    pub labels: Vec<String>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -3981,22 +3990,40 @@ impl AccountInner {
         } else {
             Default::default()
         };
+        let label_filter = folder.strip_prefix("label:");
         let mut list = if !online {
             mail.list_kept_entries().await?
-        } else if folder == "All" || folder == "Flagged" {
+        } else if folder == "All" || folder == "Flagged" || label_filter.is_some() {
             mail.list_entries().await
         } else {
-            let f = mail_folder::standard_folders()
+            let folder_uuid = if let Ok(uuid) = Uuid::parse_str(&folder) {
+                uuid
+            } else if let Some(f) = mail_folder::standard_folders()
                 .into_iter()
                 .find(|f| f.name == folder)
-                .ok_or_else(|| err("Unknown folder"))?;
-            mail.list_entries_in(&f.folder_uuid).await?
+            {
+                f.folder_uuid
+            } else {
+                mail.list_folders()
+                    .await?
+                    .into_iter()
+                    .find(|f| f.name == folder)
+                    .map(|f| f.folder_uuid)
+                    .ok_or_else(|| err("Unknown folder"))?
+            };
+            mail.list_entries_in(&folder_uuid).await?
         };
         if folder == "Flagged" {
             list.retain(|e| {
                 states
                     .get(&e.state_name())
                     .is_some_and(|st| st.has_flag(mail_folder::FLAG_FLAGGED))
+            });
+        } else if let Some(label_id) = label_filter {
+            list.retain(|e| {
+                states
+                    .get(&e.state_name())
+                    .is_some_and(|st| st.labels.iter().any(|l| l == label_id))
             });
         }
         list.sort_by_key(|e| std::cmp::Reverse(e.summary.as_ref().map(|s| s.time).unwrap_or(0)));
@@ -4007,6 +4034,12 @@ impl AccountInner {
                 let st = states.get(&m.state_name());
                 let seen = st.is_some_and(|x| x.has_flag(mail_folder::FLAG_SEEN));
                 let flagged = st.is_some_and(|x| x.has_flag(mail_folder::FLAG_FLAGGED));
+                let labels = st.map(|x| x.labels.clone()).unwrap_or_default();
+                let thread_id = s
+                    .thread_uuid
+                    .or(s.message_uuid)
+                    .map(|u| u.to_string())
+                    .unwrap_or_default();
                 Some(MailSummary {
                     id: m.state_name(),
                     subject: s
@@ -4020,6 +4053,8 @@ impl AccountInner {
                     flagged,
                     kind: format!("{:?}", s.kind),
                     attachments: s.attachments,
+                    labels,
+                    thread_id,
                 })
             })
             .collect())
@@ -4048,6 +4083,7 @@ impl AccountInner {
             "mail"
         };
         let _ = mail.set_flag(&entry, mail_folder::FLAG_SEEN, true).await;
+        let state = mail.get_state(&entry).await.ok();
         let shareables: Vec<Shareable> = opened
             .attachments
             .iter()
@@ -4087,6 +4123,12 @@ impl AccountInner {
             .as_ref()
             .and_then(|m| markup_plain_text(m.text.as_deref(), TextFormat::Rich))
             .unwrap_or_default();
+        let read_receipt_requested = opened.mail.as_ref().is_some_and(|m| m.read_receipt);
+        let thread_id = opened
+            .message
+            .thread_uuid
+            .unwrap_or(opened.message.message_uuid)
+            .to_string();
         Ok(MailDetail {
             id,
             kind: kind.into(),
@@ -4100,6 +4142,12 @@ impl AccountInner {
             time: opened.message.time,
             verified,
             attachments,
+            to: opened.message.to.iter().map(ToString::to_string).collect(),
+            cc: opened.message.cc.iter().map(ToString::to_string).collect(),
+            bcc: opened.message.bcc.iter().map(ToString::to_string).collect(),
+            thread_id,
+            read_receipt_requested,
+            labels: state.map(|s| s.labels).unwrap_or_default(),
         })
     }
 
@@ -4129,13 +4177,25 @@ impl AccountInner {
     }
 
     pub async fn move_mail(&self, id: String, folder: String) -> CoreResult<()> {
-        let f = mail_folder::standard_folders()
+        let inbox = self.client.inbox();
+        let folder_uuid = if let Ok(uuid) = Uuid::parse_str(&folder) {
+            uuid
+        } else if let Some(f) = mail_folder::standard_folders()
             .into_iter()
             .find(|f| f.name == folder)
-            .ok_or_else(|| err("Unknown folder"))?;
-        self.client
-            .inbox()
-            .move_to(&self.find_mail(&id).await?, Some(f.folder_uuid))
+        {
+            f.folder_uuid
+        } else {
+            inbox
+                .list_folders()
+                .await?
+                .into_iter()
+                .find(|f| f.name == folder)
+                .map(|f| f.folder_uuid)
+                .ok_or_else(|| err("Unknown folder"))?
+        };
+        inbox
+            .move_to(&self.find_mail(&id).await?, Some(folder_uuid))
             .await?;
         Ok(())
     }

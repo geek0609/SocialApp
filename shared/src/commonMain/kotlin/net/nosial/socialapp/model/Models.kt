@@ -142,6 +142,8 @@ data class MailSummary(
     val flagged: Boolean,
     val kind: String,
     val attachments: Long,
+    val labels: List<String> = emptyList(),
+    val threadId: String = "",
 )
 
 data class FileItem(
@@ -200,6 +202,12 @@ data class MailDetail(
     val time: Long,
     val verified: Boolean,
     val attachments: List<FileItem> = emptyList(),
+    val to: List<String> = emptyList(),
+    val cc: List<String> = emptyList(),
+    val bcc: List<String> = emptyList(),
+    val threadId: String = "",
+    val readReceiptRequested: Boolean = false,
+    val labels: List<String> = emptyList(),
 )
 
 data class BoardPost(
@@ -440,7 +448,68 @@ data class ProfileValue(val field: String, val value: String, val visibility: St
 data class ConversationDraft(val text: String, val reply: String)
 data class HistoryPage(val messages: List<ChatMessage>, val before: Long)
 
+data class Letter(
+    val id: String = "",
+    val to: String = "",
+    val cc: String = "",
+    val bcc: String = "",
+    val subject: String = "",
+    val body: String = "",
+    val requestReceipt: Boolean = false,
+    val files: List<String> = emptyList(),
+)
+data class DeliveryOutcome(val recipient: String, val status: String, val reason: String)
+data class MailReceiptItem(val recipient: String, val readAt: Long)
+data class MailFolderItem(val id: String, val name: String, val parentId: String = "", val standard: Boolean = false)
+data class MailLabelItem(val id: String, val name: String, val color: String = "")
+data class MailRuleItem(
+    val id: String = "",
+    val name: String,
+    val position: Int = 0,
+    val enabled: Boolean = true,
+    val matchAll: Boolean = true,
+    val field: String = "subject",
+    val value: String,
+    val folderId: String = "",
+    val labels: List<String> = emptyList(),
+    val flags: List<String> = emptyList(),
+    val stop: Boolean = false,
+)
+data class MailContactRuleItem(val address: String, val blockedCategories: List<String> = emptyList(), val folderId: String = "")
+data class MailRouteItem(val category: String, val folderId: String)
+
 interface SocialAccount {
+    suspend fun letterDrafts(): List<Letter> = emptyList()
+    suspend fun saveLetter(letter: Letter): String = error("Drafts unavailable")
+    suspend fun deleteLetter(id: String): Unit = error("Drafts unavailable")
+    suspend fun sendLetter(letter: Letter, replyAllTo: String = "", forwardOf: String = ""): List<DeliveryOutcome> {
+        require(replyAllTo.isEmpty() && forwardOf.isEmpty() && letter.cc.isBlank() && letter.bcc.isBlank() && letter.files.isEmpty() && !letter.requestReceipt)
+        sendMail(letter.to, letter.subject, letter.body)
+        return emptyList()
+    }
+    suspend fun mailDeliveryStatus(id: String): List<DeliveryOutcome> = emptyList()
+    suspend fun mailReadReceipts(id: String): List<MailReceiptItem> = emptyList()
+    suspend fun sendMailReadReceipt(id: String): Boolean = false
+    suspend fun mailThread(id: String): List<MailSummary> = emptyList()
+    suspend fun setMailThreadMuted(id: String, muted: Boolean): Unit = error("Thread mute unavailable")
+    suspend fun isMailThreadMuted(id: String): Boolean = false
+    suspend fun deleteMailPermanently(ids: List<String>): Unit = error("Permanent delete unavailable")
+    suspend fun mailFolders(): List<MailFolderItem> = emptyList()
+    suspend fun createMailFolder(name: String, parentId: String = ""): MailFolderItem = error("Mail folders unavailable")
+    suspend fun renameMailFolder(id: String, name: String, parentId: String = ""): MailFolderItem = error("Mail folders unavailable")
+    suspend fun deleteMailFolder(id: String): Unit = error("Mail folders unavailable")
+    suspend fun mailLabels(): List<MailLabelItem> = emptyList()
+    suspend fun saveMailLabel(id: String, name: String, color: String): MailLabelItem = error("Mail labels unavailable")
+    suspend fun deleteMailLabel(id: String): Unit = error("Mail labels unavailable")
+    suspend fun setMailLabel(mailId: String, labelId: String, applied: Boolean): Unit = error("Mail labels unavailable")
+    suspend fun mailRules(): List<MailRuleItem> = emptyList()
+    suspend fun saveMailRule(rule: MailRuleItem): MailRuleItem = error("Mail rules unavailable")
+    suspend fun deleteMailRule(id: String): Unit = error("Mail rules unavailable")
+    suspend fun mailContactRules(): List<MailContactRuleItem> = emptyList()
+    suspend fun setMailContactRule(address: String, blockedCategories: List<String>, folderId: String): Unit = error("Contact rules unavailable")
+    suspend fun mailRouting(): List<MailRouteItem> = emptyList()
+    suspend fun setMailRoute(category: String, folderId: String): Unit = error("Mail routing unavailable")
+    suspend fun shareMailFiles(recipients: String, fileIds: List<String>, note: String = ""): List<DeliveryOutcome> = error("Sharing unavailable")
     suspend fun pinnedChats(): List<String> = emptyList()
     suspend fun pinConversation(id: String, pinned: Boolean): Unit = error("Pinning unavailable")
     suspend fun chatDraft(id: String): ConversationDraft? = null

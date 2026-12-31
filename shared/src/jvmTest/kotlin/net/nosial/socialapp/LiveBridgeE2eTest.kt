@@ -639,6 +639,125 @@ class LiveBridgeE2eTest {
     }
 
     @Test
+    fun mailBccDraftsForwardAttachmentsReceiptsFoldersLabelsAndRulesWork() = runBlocking {
+        val dnsMocks = testServers()
+        val backend = UniffiSocialBackend
+        val root = Files.createTempDirectory("socialapp-m09-mail-").toFile()
+        try {
+            val stamp = System.currentTimeMillis()
+            val pass = "mail-e2e-passphrase"
+            val aliceAddr = "m9a$stamp@coffee.com"
+            val bobAddr = "m9b$stamp@coffee.com"
+            val carolAddr = "m9c$stamp@coffee.com"
+            val aliceDir = File(root, "alice").apply { mkdirs() }.absolutePath
+            val aliceDev2Dir = File(root, "alice2").apply { mkdirs() }.absolutePath
+            val bobDir = File(root, "bob").apply { mkdirs() }.absolutePath
+            val carolDir = File(root, "carol").apply { mkdirs() }.absolutePath
+
+            val aliceReg = backend.prepareRegistration(aliceAddr, aliceDir, dnsMocks)
+            val bobReg = backend.prepareRegistration(bobAddr, bobDir, dnsMocks)
+            val carolReg = backend.prepareRegistration(carolAddr, carolDir, dnsMocks)
+            val alice = backend.completeRegistration(aliceReg.key, aliceReg.recovery, aliceDir, dnsMocks, ::acceptDefaultChallenges)
+            val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, dnsMocks, ::acceptDefaultChallenges)
+            val carol = backend.completeRegistration(carolReg.key, carolReg.recovery, carolDir, dnsMocks, ::acceptDefaultChallenges)
+            alice.setDiscoverable(true)
+            bob.setDiscoverable(true)
+            carol.setDiscoverable(true)
+
+            // 1. Draft saved on device 1 reopens on device 2
+            val keyFile = backend.sealKey(aliceReg.key, pass)
+            val alice2 = backend.signIn(keyFile, pass, aliceDev2Dir, dnsMocks)
+            val savedDraftId = alice.saveLetter(
+                net.nosial.socialapp.model.Letter(
+                    to = bobAddr,
+                    bcc = carolAddr,
+                    subject = "Synced Draft",
+                    body = "Draft body across devices",
+                    requestReceipt = true,
+                ),
+            )
+            assertTrue(alice2.letterDrafts().any { it.id == savedDraftId && it.subject == "Synced Draft" && it.bcc == carolAddr })
+            alice.deleteLetter(savedDraftId)
+            alice2.signOut()
+
+            // 2. Upload file and send To Bob + Bcc Carol + read receipt; verify Bcc stays private from Bob
+            alice.uploadFile("note.txt", "attached payload".encodeToByteArray())
+            val uploaded = alice.files(false).first { it.name == "note.txt" }
+            val outcomes = alice.sendLetter(
+                net.nosial.socialapp.model.Letter(
+                    to = bobAddr,
+                    bcc = carolAddr,
+                    subject = "Confidential Brief",
+                    body = "Primary body",
+                    requestReceipt = true,
+                    files = listOf("${uploaded.host}/${uploaded.id}"),
+                ),
+            )
+            assertTrue(outcomes.any { it.recipient == bobAddr && it.status == "Delivered" })
+            assertTrue(outcomes.any { it.recipient == carolAddr && it.status == "Delivered" })
+
+            val bobMailSummary = bob.mailbox("Inbox").first { it.subject == "Confidential Brief" }
+            val bobOpened = bob.openMail(bobMailSummary.id)
+            assertTrue(bobOpened.bcc.isEmpty(), "Bcc must never be visible to To recipient")
+            assertEquals(1, bobOpened.attachments.size)
+            assertTrue(bobOpened.readReceiptRequested)
+            assertTrue(bob.sendMailReadReceipt(bobMailSummary.id))
+
+            val carolMailSummary = carol.mailbox("Inbox").first { it.subject == "Confidential Brief" }
+            val carolOpened = carol.openMail(carolMailSummary.id)
+            assertEquals("Confidential Brief", carolOpened.subject)
+
+            // 3. Forward from Bob to Carol preserves attachments
+            val fwdOutcomes = bob.sendLetter(
+                net.nosial.socialapp.model.Letter(
+                    to = carolAddr,
+                    subject = "Fwd: Confidential Brief",
+                    body = "Forwarding attachment",
+                ),
+                forwardOf = bobMailSummary.id,
+            )
+            assertTrue(fwdOutcomes.any { it.recipient == carolAddr && it.status == "Delivered" })
+            val carolFwd = carol.mailbox("Inbox").first { it.subject == "Fwd: Confidential Brief" }
+            assertEquals(1, carol.openMail(carolFwd.id).attachments.size)
+
+            // 4. Custom folder, label, rule, contact rule, routing & thread mute
+            val folder = alice.createMailFolder("Work", "")
+            val label = alice.saveMailLabel("", "Urgent", "red")
+            val rule = alice.saveMailRule(
+                net.nosial.socialapp.model.MailRuleItem(
+                    name = "Work rule",
+                    position = 1,
+                    field = "subject",
+                    value = "Brief",
+                    folderId = folder.id,
+                    labels = listOf(label.id),
+                ),
+            )
+            assertTrue(alice.mailFolders().any { it.id == folder.id && it.name == "Work" })
+            assertTrue(alice.mailLabels().any { it.id == label.id && it.name == "Urgent" })
+            assertTrue(alice.mailRules().any { it.id == rule.id })
+            alice.setMailContactRule(bobAddr, listOf("invitation"), folder.id)
+            assertTrue(alice.mailContactRules().any { it.address == bobAddr })
+            alice.setMailRoute("share", folder.id)
+            assertTrue(alice.mailRouting().any { it.category == "share" && it.folderId == folder.id })
+
+            bob.setMailThreadMuted(bobMailSummary.id, true)
+            assertTrue(bob.isMailThreadMuted(bobMailSummary.id))
+            bob.setMailThreadMuted(bobMailSummary.id, false)
+
+            alice.deleteMailRule(rule.id)
+            alice.deleteMailLabel(label.id)
+            alice.deleteMailFolder(folder.id)
+
+            alice.signOut()
+            bob.signOut()
+            carol.signOut()
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun fullLiveFlowAgainstTestServer() = runBlocking {
         val dnsMocks = testServers()
         val backend = UniffiSocialBackend

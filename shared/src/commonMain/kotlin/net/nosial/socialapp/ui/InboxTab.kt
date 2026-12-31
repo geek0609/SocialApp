@@ -19,30 +19,41 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Forward
 import androidx.compose.material.icons.automirrored.outlined.Reply
+import androidx.compose.material.icons.automirrored.outlined.ReplyAll
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.outlined.AllInbox
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Drafts
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.Label
 import androidx.compose.material.icons.outlined.MarkEmailRead
 import androidx.compose.material.icons.outlined.MarkEmailUnread
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Report
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -58,7 +69,6 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -83,9 +93,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import net.nosial.socialapp.model.DeliveryOutcome
 import net.nosial.socialapp.model.FileItem
+import net.nosial.socialapp.model.Letter
 import net.nosial.socialapp.model.MailDetail
+import net.nosial.socialapp.model.MailFolderItem
+import net.nosial.socialapp.model.MailLabelItem
+import net.nosial.socialapp.model.MailReceiptItem
 import net.nosial.socialapp.model.MailSummary
 import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.platform.PlatformBackHandler
@@ -97,6 +114,7 @@ private val MailFolders: List<Pair<String, ImageVector>> = listOf(
     "Inbox" to Icons.Outlined.Inbox,
     "All" to Icons.Outlined.AllInbox,
     "Flagged" to Icons.Outlined.Flag,
+    "Drafts" to Icons.Outlined.Drafts,
     "Invitations" to Icons.Outlined.MarkEmailUnread,
     "Notifications" to Icons.Outlined.Notifications,
     "Shared" to Icons.Outlined.People,
@@ -106,10 +124,18 @@ private val MailFolders: List<Pair<String, ImageVector>> = listOf(
     "Trash" to Icons.Outlined.Delete,
 )
 
-private data class ComposeState(
-    val initialTo: String = "",
-    val initialSubject: String = "",
-    val replyToId: String = "",
+private data class UndoMoveState(
+    val ids: List<String>,
+    val fromFolder: String,
+    val toFolder: String,
+)
+
+private data class PendingUndoSend(
+    val letter: Letter,
+    val replyToId: String,
+    val replyAllToId: String,
+    val forwardOfId: String,
+    val job: Job,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -135,19 +161,39 @@ fun InboxTab(
 
     var search by remember { mutableStateOf("") }
     var folder by remember { mutableStateOf("Inbox") }
+    var folderLabel by remember { mutableStateOf("Inbox") }
     var chip by remember { mutableStateOf("All") }
     var showNotificationsMode by remember { mutableStateOf(false) }
     var entries by remember { mutableStateOf<List<MailSummary>>(emptyList()) }
+    var drafts by remember { mutableStateOf<List<Letter>>(emptyList()) }
+    var customFolders by remember { mutableStateOf<List<MailFolderItem>>(emptyList()) }
+    var mailLabels by remember { mutableStateOf<List<MailLabelItem>>(emptyList()) }
+    var visibleLimit by remember { mutableStateOf(40) }
+
     var selectedDetail by remember { mutableStateOf<MailDetail?>(null) }
+    var threadEntries by remember { mutableStateOf<List<MailSummary>>(emptyList()) }
+    var threadMuted by remember { mutableStateOf(false) }
+    var detailDeliveries by remember { mutableStateOf<List<DeliveryOutcome>>(emptyList()) }
+    var detailReceipts by remember { mutableStateOf<List<MailReceiptItem>>(emptyList()) }
+
     var loading by remember { mutableStateOf(false) }
     var loadingDetail by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var undoMove by remember { mutableStateOf<UndoMoveState?>(null) }
+    var undoSendEnabled by remember { mutableStateOf(false) }
+    var pendingSend by remember { mutableStateOf<PendingUndoSend?>(null) }
+
     var showFolders by remember { mutableStateOf(false) }
-    var composeState by remember { mutableStateOf<ComposeState?>(null) }
+    var showOrganize by remember { mutableStateOf(false) }
+    var composeRequest by remember { mutableStateOf<MailComposeRequest?>(null) }
     var sending by remember { mutableStateOf(false) }
     var sendError by remember { mutableStateOf<String?>(null) }
+    var deliveryOutcomes by remember { mutableStateOf<List<DeliveryOutcome>>(emptyList()) }
     var exportDetail by remember { mutableStateOf<MailDetail?>(null) }
+    var confirmPermanentDelete by remember { mutableStateOf<List<String>?>(null) }
 
     PlatformBackHandler(enabled = !wide && selectedDetail != null) {
         selectedDetail = null
@@ -159,37 +205,161 @@ fun InboxTab(
         }
     }
 
+    fun refreshMetadata() {
+        scope.launch {
+            runCatching { account.mailFolders() }.onSuccess { list ->
+                customFolders = list.filter { !it.standard }
+            }
+            runCatching { account.mailLabels() }.onSuccess { mailLabels = it }
+        }
+    }
+
     fun loadMailbox(targetFolder: String = folder) {
         scope.launch {
             loading = true
             error = null
-            runCatching { account.mailbox(targetFolder) }
-                .onSuccess {
-                    entries = it
-                    loading = false
+            if (targetFolder == "Drafts") {
+                runCatching { account.letterDrafts() }
+                    .onSuccess {
+                        drafts = it
+                        entries = emptyList()
+                        loading = false
+                    }
+                    .onFailure {
+                        loading = false
+                        error = "Could not load drafts."
+                    }
+            } else {
+                runCatching { account.mailbox(targetFolder) }
+                    .onSuccess {
+                        entries = it
+                        loading = false
+                    }
+                    .onFailure {
+                        loading = false
+                        error = "Could not sync mailbox."
+                    }
+            }
+        }
+    }
+
+    fun openMailDetail(id: String) {
+        scope.launch {
+            loadingDetail = true
+            runCatching { account.openMail(id) }
+                .onSuccess { detail ->
+                    selectedDetail = detail
+                    loadingDetail = false
+                    loadMailbox()
+                    runCatching { account.mailThread(detail.id) }.onSuccess { threadEntries = it }
+                        .onFailure { threadEntries = emptyList() }
+                    runCatching { account.isMailThreadMuted(detail.id) }.onSuccess { threadMuted = it }
+                        .onFailure { threadMuted = false }
+                    runCatching { account.mailDeliveryStatus(detail.id) }.onSuccess { detailDeliveries = it }
+                        .onFailure { detailDeliveries = emptyList() }
+                    runCatching { account.mailReadReceipts(detail.id) }.onSuccess { detailReceipts = it }
+                        .onFailure { detailReceipts = emptyList() }
                 }
-                .onFailure {
-                    loading = false
-                    error = "Could not sync mailbox."
+                .onFailure { e ->
+                    loadingDetail = false
+                    onToast("Could not open message: ${e.message}")
                 }
         }
     }
 
-    fun moveMail(id: String, target: String) {
+    fun moveMails(ids: List<String>, target: String, recordUndo: Boolean = true) {
+        if (ids.isEmpty()) return
+        val fromFolder = folder
         scope.launch {
-            runCatching { account.moveMail(id, target) }
-                .onSuccess {
-                    if (selectedDetail?.id == id) selectedDetail = null
+            runCatching {
+                for (id in ids) {
+                    account.moveMail(id, target)
+                }
+            }.onSuccess {
+                if (selectedDetail?.id in ids) selectedDetail = null
+                selectedIds = emptySet()
+                selectionMode = false
+                if (recordUndo && fromFolder != target && fromFolder != "All" && fromFolder != "Flagged" && fromFolder != "Drafts" && !fromFolder.startsWith("label:")) {
+                    undoMove = UndoMoveState(ids, fromFolder, target)
+                } else {
+                    undoMove = null
+                }
+                loadMailbox()
+                val targetName = customFolders.find { it.id == target }?.name ?: target
+                onToast(
+                    when (targetName) {
+                        "Archive" -> "Archived"
+                        "Trash" -> "Moved to Trash"
+                        else -> "Moved to $targetName"
+                    },
+                )
+            }.onFailure { e -> onToast("Move failed: ${e.message}") }
+        }
+    }
+
+    fun executeSend(
+        letter: Letter,
+        replyToId: String,
+        replyAllToId: String,
+        forwardOfId: String,
+        forceLetterApi: Boolean = false,
+    ) {
+        sending = true
+        sendError = null
+        deliveryOutcomes = emptyList()
+        scope.launch {
+            val useLetterApi = forceLetterApi ||
+                replyAllToId.isNotEmpty() ||
+                forwardOfId.isNotEmpty() ||
+                letter.cc.isNotBlank() ||
+                letter.bcc.isNotBlank() ||
+                letter.files.isNotEmpty() ||
+                letter.requestReceipt ||
+                letter.to.contains(',') ||
+                letter.to.contains(';') ||
+                letter.to.contains('\n')
+            val result = attempt {
+                if (!useLetterApi) {
+                    account.sendMail(letter.to, letter.subject, letter.body, replyToId)
+                    emptyList()
+                } else {
+                    account.sendLetter(letter, replyAllTo = replyAllToId, forwardOf = forwardOfId)
+                }
+            }
+            result.onSuccess { outcomes ->
+                val failed = outcomes.filter { it.status == "Failed" }
+                if (failed.isNotEmpty()) {
+                    deliveryOutcomes = outcomes
+                    sendError = "Delivery failed for ${failed.size} recipient(s). Retry failed recipients below."
+                    if (composeRequest == null) {
+                        composeRequest = MailComposeRequest(
+                            initialLetter = letter,
+                            replyToId = replyToId,
+                            replyAllToId = replyAllToId,
+                            forwardOfId = forwardOfId,
+                        )
+                    }
+                } else {
+                    if (letter.id.isNotEmpty()) {
+                        runCatching { account.deleteLetter(letter.id) }
+                    }
+                    composeRequest = null
+                    deliveryOutcomes = emptyList()
+                    onToast("Message sent")
                     loadMailbox()
-                    onToast(
-                        when (target) {
-                            "Archive" -> "Archived"
-                            "Trash" -> "Moved to Trash"
-                            else -> "Moved to $target"
-                        },
+                }
+            }.onFailure { e ->
+                sendError = "Could not send message: ${e.message ?: "unknown error"}"
+                if (composeRequest == null) {
+                    composeRequest = MailComposeRequest(
+                        initialLetter = letter,
+                        replyToId = replyToId,
+                        replyAllToId = replyAllToId,
+                        forwardOfId = forwardOfId,
                     )
                 }
-                .onFailure { e -> onToast("Move failed: ${e.message}") }
+            }
+            sending = false
         }
     }
 
@@ -205,6 +375,7 @@ fun InboxTab(
     }
 
     LaunchedEffect(account, liveRevision) {
+        refreshMetadata()
         loadMailbox()
     }
 
@@ -212,7 +383,7 @@ fun InboxTab(
         if (!pendingComposeTo.isNullOrBlank()) {
             val target = pendingComposeTo
             onConsumedPendingCompose()
-            composeState = ComposeState(initialTo = target)
+            composeRequest = MailComposeRequest(initialLetter = Letter(to = target))
         }
     }
 
@@ -236,7 +407,11 @@ fun InboxTab(
             containerColor = SocialColors.SurfaceBg,
             floatingActionButton = {
                 ExtendedFloatingActionButton(
-                    onClick = { composeState = ComposeState() },
+                    onClick = {
+                        deliveryOutcomes = emptyList()
+                        sendError = null
+                        composeRequest = MailComposeRequest()
+                    },
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     icon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
@@ -270,6 +445,7 @@ fun InboxTab(
                         showNotificationsMode = sel.startsWith("Notifications")
                         if (!showNotificationsMode && folder == "Notifications") {
                             folder = "Inbox"
+                            folderLabel = "Inbox"
                             loadMailbox("Inbox")
                         }
                     },
@@ -288,22 +464,112 @@ fun InboxTab(
                             label = { Text(label) },
                         )
                     }
+                    FilterChip(
+                        selected = undoSendEnabled,
+                        onClick = { undoSendEnabled = !undoSendEnabled },
+                        label = { Text(if (undoSendEnabled) "Undo send: 5s" else "Undo send") },
+                    )
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = folder,
+                        text = folderLabel,
                         color = SocialColors.TextMuted,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                     )
                     Spacer(Modifier.weight(1f))
+                    if (folder != "Drafts") {
+                        IconButton(
+                            onClick = {
+                                selectionMode = !selectionMode
+                                if (!selectionMode) selectedIds = emptySet()
+                            },
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(
+                                if (selectionMode) Icons.Outlined.Close else Icons.Outlined.CheckBox,
+                                contentDescription = if (selectionMode) "Cancel select" else "Select messages",
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    IconButton(onClick = { showOrganize = true }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Outlined.Tune, contentDescription = "Organize mail", modifier = Modifier.size(18.dp))
+                    }
                     IconButton(onClick = { loadMailbox() }, modifier = Modifier.size(32.dp)) {
                         Icon(Icons.Outlined.Refresh, contentDescription = "Refresh", modifier = Modifier.size(18.dp))
                     }
                 }
+
+                if (selectionMode && selectedIds.isNotEmpty()) {
+                    Surface(color = SocialColors.CardBg, modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text("${selectedIds.size} selected", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Spacer(Modifier.weight(1f))
+                            TextButton(onClick = { moveMails(selectedIds.toList(), "Archive") }) { Text("Archive") }
+                            TextButton(onClick = { moveMails(selectedIds.toList(), "Trash") }) { Text("Trash") }
+                            if (folder == "Trash") {
+                                TextButton(onClick = { confirmPermanentDelete = selectedIds.toList() }) {
+                                    Text("Delete forever", color = SocialColors.Danger)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                pendingSend?.let { ps ->
+                    Surface(color = SocialColors.CardBg, modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Sending message…", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            TextButton(onClick = {
+                                ps.job.cancel()
+                                pendingSend = null
+                                composeRequest = MailComposeRequest(
+                                    initialLetter = ps.letter,
+                                    replyToId = ps.replyToId,
+                                    replyAllToId = ps.replyAllToId,
+                                    forwardOfId = ps.forwardOfId,
+                                )
+                                onToast("Send cancelled")
+                            }) { Text("Undo") }
+                            TextButton(onClick = {
+                                ps.job.cancel()
+                                pendingSend = null
+                                executeSend(ps.letter, ps.replyToId, ps.replyAllToId, ps.forwardOfId)
+                            }) { Text("Send now") }
+                        }
+                    }
+                }
+
+                undoMove?.let { um ->
+                    Surface(color = SocialColors.CardBg, modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val destName = customFolders.find { it.id == um.toFolder }?.name ?: um.toFolder
+                            Text("Moved ${um.ids.size} to $destName", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            TextButton(onClick = {
+                                undoMove = null
+                                moveMails(um.ids, um.fromFolder, recordUndo = false)
+                            }) { Text("Undo") }
+                            IconButton(onClick = { undoMove = null }, modifier = Modifier.size(24.dp)) {
+                                Icon(Icons.Outlined.Close, "Dismiss", modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+
                 if (loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 if (error != null) {
                     Text(
@@ -313,19 +579,81 @@ fun InboxTab(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                     )
                 }
-                if (filtered.isEmpty()) {
+
+                if (folder == "Drafts") {
+                    if (drafts.isEmpty()) {
+                        EmptyView(icon = Icons.Outlined.Drafts, title = "No saved drafts")
+                    } else {
+                        LazyColumn(modifier = Modifier.fillMaxSize()) {
+                            items(drafts, key = { it.id }) { draft ->
+                                ListItem(
+                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                    leadingContent = { Icon(Icons.Outlined.Drafts, null) },
+                                    headlineContent = {
+                                        Text(
+                                            draft.subject.ifBlank { "(No subject)" },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                    supportingContent = {
+                                        Text(
+                                            listOf(draft.to, draft.cc, draft.bcc).filter { it.isNotBlank() }.joinToString(" · ")
+                                                .ifBlank { draft.body.take(60) },
+                                            color = SocialColors.TextMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                    trailingContent = {
+                                        IconButton(onClick = {
+                                            scope.launch {
+                                                runCatching { account.deleteLetter(draft.id) }
+                                                    .onSuccess { loadMailbox("Drafts"); onToast("Draft deleted") }
+                                                    .onFailure { onToast("Delete failed: ${it.message}") }
+                                            }
+                                        }) {
+                                            Icon(Icons.Outlined.Delete, "Delete draft", modifier = Modifier.size(18.dp))
+                                        }
+                                    },
+                                    modifier = Modifier.clickable {
+                                        deliveryOutcomes = emptyList()
+                                        sendError = null
+                                        composeRequest = MailComposeRequest(initialLetter = draft)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                } else if (filtered.isEmpty()) {
                     EmptyView(
                         icon = Icons.Outlined.Inbox,
-                        title = "Nothing in $folder",
+                        title = "Nothing in $folderLabel",
                     )
                 } else {
+                    val pageItems = filtered.take(visibleLimit)
                     LazyColumn(modifier = Modifier.fillMaxSize()) {
-                        items(filtered, key = { "${folder}_${it.id}" }) { item ->
+                        items(pageItems, key = { "${folder}_${it.id}" }) { item ->
                             val isSelected = selectedDetail?.id == item.id
-                            val bg = if (isSelected) lerp(SocialColors.SurfaceBg, accent, 0.2f) else Color.Transparent
+                            val isChecked = item.id in selectedIds
+                            val bg = when {
+                                isChecked || isSelected -> lerp(SocialColors.SurfaceBg, accent, 0.2f)
+                                else -> Color.Transparent
+                            }
                             ListItem(
                                 colors = ListItemDefaults.colors(containerColor = bg),
-                                leadingContent = { Avatar(item.from) },
+                                leadingContent = {
+                                    if (selectionMode) {
+                                        Checkbox(
+                                            checked = isChecked,
+                                            onCheckedChange = {
+                                                selectedIds = if (isChecked) selectedIds - item.id else selectedIds + item.id
+                                            },
+                                        )
+                                    } else {
+                                        Avatar(item.from)
+                                    }
+                                },
                                 headlineContent = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
@@ -360,6 +688,18 @@ fun InboxTab(
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                         }
+                                        if (item.labels.isNotEmpty()) {
+                                            val names = item.labels.mapNotNull { id -> mailLabels.find { it.id == id }?.name }
+                                            if (names.isNotEmpty()) {
+                                                Text(
+                                                    text = names.joinToString(" · "),
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    fontSize = 11.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
                                     }
                                 },
                                 trailingContent = {
@@ -382,21 +722,22 @@ fun InboxTab(
                                     }
                                 },
                                 modifier = Modifier.clickable {
-                                    scope.launch {
-                                        loadingDetail = true
-                                        runCatching { account.openMail(item.id) }
-                                            .onSuccess {
-                                                selectedDetail = it
-                                                loadingDetail = false
-                                                loadMailbox()
-                                            }
-                                            .onFailure { e ->
-                                                loadingDetail = false
-                                                onToast("Could not open message: ${e.message}")
-                                            }
+                                    if (selectionMode) {
+                                        selectedIds = if (isChecked) selectedIds - item.id else selectedIds + item.id
+                                    } else {
+                                        openMailDetail(item.id)
                                     }
                                 },
                             )
+                        }
+                        if (filtered.size > visibleLimit) {
+                            item {
+                                Box(modifier = Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                                    OutlinedButton(onClick = { visibleLimit += 40 }) {
+                                        Text("Load more (${filtered.size - visibleLimit} left)")
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -435,11 +776,29 @@ fun InboxTab(
                             },
                             title = {},
                             actions = {
-                                IconButton(onClick = { moveMail(detail.id, "Archive") }) {
+                                IconButton(onClick = { moveMails(listOf(detail.id), "Archive") }) {
                                     Icon(Icons.Outlined.Archive, contentDescription = "Archive")
                                 }
-                                IconButton(onClick = { moveMail(detail.id, "Trash") }) {
+                                IconButton(onClick = { moveMails(listOf(detail.id), "Trash") }) {
                                     Icon(Icons.Outlined.Delete, contentDescription = "Trash")
+                                }
+                                IconButton(
+                                    onClick = {
+                                        val nextMuted = !threadMuted
+                                        scope.launch {
+                                            runCatching { account.setMailThreadMuted(detail.id, nextMuted) }
+                                                .onSuccess {
+                                                    threadMuted = nextMuted
+                                                    onToast(if (nextMuted) "Thread muted" else "Thread unmuted")
+                                                }
+                                                .onFailure { onToast("Could not update mute: ${it.message}") }
+                                        }
+                                    },
+                                ) {
+                                    Icon(
+                                        if (threadMuted) Icons.Outlined.NotificationsOff else Icons.Outlined.Notifications,
+                                        contentDescription = if (threadMuted) "Unmute thread" else "Mute thread",
+                                    )
                                 }
                                 Box {
                                     IconButton(onClick = { overflowOpen = true }) {
@@ -460,14 +819,31 @@ fun InboxTab(
                                             text = { Text("Move to Inbox") },
                                             onClick = {
                                                 overflowOpen = false
-                                                moveMail(detail.id, "Inbox")
+                                                moveMails(listOf(detail.id), "Inbox")
                                             },
                                         )
+                                        for (cf in customFolders) {
+                                            DropdownMenuItem(
+                                                text = { Text("Move to ${cf.name}") },
+                                                onClick = {
+                                                    overflowOpen = false
+                                                    moveMails(listOf(detail.id), cf.id)
+                                                },
+                                            )
+                                        }
                                         DropdownMenuItem(
                                             text = { Text("Report spam") },
                                             onClick = {
                                                 overflowOpen = false
-                                                moveMail(detail.id, "Spam")
+                                                moveMails(listOf(detail.id), "Spam")
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Delete permanently", color = SocialColors.Danger) },
+                                            leadingIcon = { Icon(Icons.Outlined.DeleteForever, null, tint = SocialColors.Danger) },
+                                            onClick = {
+                                                overflowOpen = false
+                                                confirmPermanentDelete = listOf(detail.id)
                                             },
                                         )
                                     }
@@ -485,7 +861,7 @@ fun InboxTab(
                                 .padding(18.dp),
                         ) {
                             Text(detail.subject, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
-                            Spacer(Modifier.height(14.dp))
+                            Spacer(Modifier.height(10.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Avatar(detail.from, size = 38.dp)
                                 Spacer(Modifier.width(12.dp))
@@ -514,7 +890,61 @@ fun InboxTab(
                                     )
                                 }
                             }
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 18.dp), color = SocialColors.Divider)
+                            if (detail.to.isNotEmpty()) {
+                                Spacer(Modifier.height(6.dp))
+                                Text("To: ${detail.to.joinToString()}", color = SocialColors.TextMuted, fontSize = 12.sp)
+                            }
+                            if (detail.cc.isNotEmpty()) {
+                                Text("Cc: ${detail.cc.joinToString()}", color = SocialColors.TextMuted, fontSize = 12.sp)
+                            }
+                            if (detail.bcc.isNotEmpty()) {
+                                Text("Bcc: ${detail.bcc.joinToString()}", color = SocialColors.TextMuted, fontSize = 12.sp)
+                            }
+
+                            if (mailLabels.isNotEmpty()) {
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    for (lbl in mailLabels) {
+                                        val applied = lbl.id in detail.labels
+                                        FilterChip(
+                                            selected = applied,
+                                            onClick = {
+                                                scope.launch {
+                                                    runCatching { account.setMailLabel(detail.id, lbl.id, !applied) }
+                                                        .onSuccess {
+                                                            selectedDetail = detail.copy(
+                                                                labels = if (applied) detail.labels - lbl.id else detail.labels + lbl.id,
+                                                            )
+                                                            loadMailbox()
+                                                        }
+                                                        .onFailure { onToast("Label update failed: ${it.message}") }
+                                                }
+                                            },
+                                            label = { Text(lbl.name) },
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (detail.readReceiptRequested) {
+                                Spacer(Modifier.height(10.dp))
+                                OutlinedButton(onClick = {
+                                    scope.launch {
+                                        runCatching { account.sendMailReadReceipt(detail.id) }
+                                            .onSuccess { sent ->
+                                                onToast(if (sent) "Read receipt sent" else "Read receipt already sent")
+                                            }
+                                            .onFailure { onToast("Could not send receipt: ${it.message}") }
+                                    }
+                                }) {
+                                    Text("Send read receipt")
+                                }
+                            }
+
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp), color = SocialColors.Divider)
 
                             MarkupView(
                                 nodes = detail.bodyNodes,
@@ -551,6 +981,59 @@ fun InboxTab(
                                                 }
                                             },
                                         )
+                                    }
+                                }
+                            }
+
+                            if (detailDeliveries.isNotEmpty() || detailReceipts.isNotEmpty()) {
+                                Spacer(Modifier.height(16.dp))
+                                Card(colors = CardDefaults.cardColors(containerColor = SocialColors.CardBg)) {
+                                    Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text("Delivery & read status", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                        for (d in detailDeliveries) {
+                                            Text(
+                                                "${d.recipient}: ${d.status}" + if (d.reason.isNotBlank()) " (${d.reason})" else "",
+                                                color = if (d.status == "Failed") SocialColors.Danger else SocialColors.TextMuted,
+                                                fontSize = 12.sp,
+                                            )
+                                        }
+                                        for (r in detailReceipts) {
+                                            val readText = if (r.readAt > 0L) "Read ${PlatformEnv.formatTimestamp(r.readAt)}" else "Unread"
+                                            Text("${r.recipient}: $readText", color = SocialColors.Verified, fontSize = 12.sp)
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (threadEntries.size > 1) {
+                                Spacer(Modifier.height(16.dp))
+                                Text(
+                                    "Thread (${threadEntries.size} messages)",
+                                    color = SocialColors.TextMuted,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                for (tm in threadEntries) {
+                                    val active = tm.id == detail.id
+                                    Card(
+                                        colors = CardDefaults.cardColors(
+                                            containerColor = if (active) lerp(SocialColors.CardBg, accent, 0.25f) else SocialColors.CardBg,
+                                        ),
+                                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp).clickable {
+                                            if (!active) openMailDetail(tm.id)
+                                        },
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp)) {
+                                            Text(tm.from, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                                            Text(
+                                                tm.snippet.ifBlank { tm.subject },
+                                                color = SocialColors.TextMuted,
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -596,30 +1079,64 @@ fun InboxTab(
 
                         Surface(color = SocialColors.BarBg, modifier = Modifier.fillMaxWidth()) {
                             Row(
-                                modifier = Modifier.padding(12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 OutlinedButton(
                                     onClick = {
                                         val subj = if (detail.subject.startsWith("Re:")) detail.subject else "Re: ${detail.subject}"
-                                        composeState = ComposeState(
-                                            initialTo = detail.from,
-                                            initialSubject = subj,
+                                        deliveryOutcomes = emptyList()
+                                        sendError = null
+                                        composeRequest = MailComposeRequest(
+                                            initialLetter = Letter(to = detail.from, subject = subj),
                                             replyToId = detail.id,
                                         )
                                     },
-                                    modifier = Modifier.weight(1f),
                                 ) {
-                                    Icon(Icons.AutoMirrored.Outlined.Reply, null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
+                                    Icon(Icons.AutoMirrored.Outlined.Reply, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
                                     Text("Reply")
                                 }
                                 OutlinedButton(
-                                    onClick = { exportDetail = detail },
-                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        val subj = if (detail.subject.startsWith("Re:")) detail.subject else "Re: ${detail.subject}"
+                                        deliveryOutcomes = emptyList()
+                                        sendError = null
+                                        composeRequest = MailComposeRequest(
+                                            initialLetter = Letter(to = detail.from, subject = subj),
+                                            replyAllToId = detail.id,
+                                        )
+                                    },
                                 ) {
-                                    Icon(Icons.Outlined.Download, null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
+                                    Icon(Icons.AutoMirrored.Outlined.ReplyAll, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Reply all")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val subj = if (detail.subject.startsWith("Fwd:")) detail.subject else "Fwd: ${detail.subject}"
+                                        deliveryOutcomes = emptyList()
+                                        sendError = null
+                                        composeRequest = MailComposeRequest(
+                                            initialLetter = Letter(
+                                                subject = subj,
+                                                body = "\n\n--- Forwarded from ${detail.from} ---\n${detail.body}",
+                                            ),
+                                            forwardOfId = detail.id,
+                                            forwardAttachmentCount = detail.attachments.size,
+                                        )
+                                    },
+                                ) {
+                                    Icon(Icons.AutoMirrored.Outlined.Forward, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Forward")
+                                }
+                                OutlinedButton(onClick = { exportDetail = detail }) {
+                                    Icon(Icons.Outlined.Download, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
                                     Text("Export")
                                 }
                             }
@@ -668,6 +1185,7 @@ fun InboxTab(
                                 showNotificationsMode = false
                                 if (folder == "Notifications") {
                                     folder = "Inbox"
+                                    folderLabel = "Inbox"
                                     loadMailbox("Inbox")
                                 }
                             }
@@ -696,12 +1214,21 @@ fun InboxTab(
                     .verticalScroll(rememberScrollState())
                     .padding(bottom = 20.dp),
             ) {
-                Text(
-                    "Folders",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Folders",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = {
+                        showFolders = false
+                        showOrganize = true
+                    }) { Text("Organize") }
+                }
                 for ((name, icon) in MailFolders) {
                     val active = name == folder
                     ListItem(
@@ -713,7 +1240,9 @@ fun InboxTab(
                         modifier = Modifier.clickable {
                             showFolders = false
                             folder = name
+                            folderLabel = name
                             chip = "All"
+                            visibleLimit = 40
                             selectedDetail = null
                             if (name == "Notifications") {
                                 showNotificationsMode = true
@@ -724,32 +1253,143 @@ fun InboxTab(
                         },
                     )
                 }
+                if (customFolders.isNotEmpty()) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = SocialColors.Divider)
+                    Text(
+                        "Custom folders",
+                        fontSize = 13.sp,
+                        color = SocialColors.TextMuted,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
+                    )
+                    for (cf in customFolders) {
+                        val active = cf.id == folder
+                        ListItem(
+                            colors = ListItemDefaults.colors(
+                                containerColor = if (active) lerp(SocialColors.CardBg, accent, 0.22f) else Color.Transparent,
+                            ),
+                            leadingContent = { Icon(Icons.Outlined.Folder, null) },
+                            headlineContent = { Text(cf.name) },
+                            modifier = Modifier.clickable {
+                                showFolders = false
+                                showNotificationsMode = false
+                                folder = cf.id
+                                folderLabel = cf.name
+                                chip = "All"
+                                visibleLimit = 40
+                                selectedDetail = null
+                                loadMailbox(cf.id)
+                            },
+                        )
+                    }
+                }
+                if (mailLabels.isNotEmpty()) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = SocialColors.Divider)
+                    Text(
+                        "Labels",
+                        fontSize = 13.sp,
+                        color = SocialColors.TextMuted,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
+                    )
+                    for (lbl in mailLabels) {
+                        val key = "label:${lbl.id}"
+                        val active = key == folder
+                        ListItem(
+                            colors = ListItemDefaults.colors(
+                                containerColor = if (active) lerp(SocialColors.CardBg, accent, 0.22f) else Color.Transparent,
+                            ),
+                            leadingContent = { Icon(Icons.Outlined.Label, null) },
+                            headlineContent = { Text(lbl.name) },
+                            modifier = Modifier.clickable {
+                                showFolders = false
+                                showNotificationsMode = false
+                                folder = key
+                                folderLabel = "Label: ${lbl.name}"
+                                chip = "All"
+                                visibleLimit = 40
+                                selectedDetail = null
+                                loadMailbox(key)
+                            },
+                        )
+                    }
+                }
             }
         }
     }
 
-    composeState?.let { state ->
-        ComposeMailDialog(
-            state = state,
+    if (showOrganize) {
+        MailOrganizeDialog(
+            account = account,
+            onChanged = { refreshMetadata() },
+            onDismiss = { showOrganize = false },
+            onToast = onToast,
+        )
+    }
+
+    composeRequest?.let { req ->
+        ComposeLetterDialog(
+            account = account,
+            request = req,
             sending = sending,
             error = sendError,
+            deliveryOutcomes = deliveryOutcomes,
             onDismiss = {
-                composeState = null
+                composeRequest = null
                 sendError = null
+                deliveryOutcomes = emptyList()
             },
-            onSend = { to, subject, body ->
-                sending = true
-                sendError = null
-                scope.launch {
-                    attempt { account.sendMail(to, subject, body, state.replyToId) }
-                        .onSuccess {
-                            composeState = null
-                            onToast("Message sent")
-                            loadMailbox()
-                        }
-                        .onFailure { e -> sendError = "Could not send message: ${e.message ?: "unknown error"}" }
-                    sending = false
+            onSavedDraft = {
+                onToast("Draft saved")
+                if (folder == "Drafts") loadMailbox("Drafts")
+            },
+            onQueueSend = { letter, replyToId, replyAllToId, forwardOfId ->
+                if (undoSendEnabled) {
+                    composeRequest = null
+                    val job = scope.launch {
+                        delay(5_000L)
+                        pendingSend = null
+                        executeSend(letter, replyToId, replyAllToId, forwardOfId)
+                    }
+                    pendingSend = PendingUndoSend(letter, replyToId, replyAllToId, forwardOfId, job)
+                } else {
+                    executeSend(letter, replyToId, replyAllToId, forwardOfId)
                 }
+            },
+            onRetryFailed = { letter, failedRecipients ->
+                val retryLetter = letter.copy(
+                    to = failedRecipients.joinToString(", "),
+                    cc = "",
+                    bcc = "",
+                )
+                executeSend(retryLetter, "", "", req.forwardOfId, forceLetterApi = true)
+            },
+            onToast = onToast,
+        )
+    }
+
+    confirmPermanentDelete?.let { ids ->
+        AlertDialog(
+            onDismissRequest = { confirmPermanentDelete = null },
+            title = { Text("Delete permanently?") },
+            text = { Text("Remove ${ids.size} message(s) permanently? This cannot be undone.") },
+            confirmButton = {
+                Button(onClick = {
+                    val targetIds = ids
+                    confirmPermanentDelete = null
+                    scope.launch {
+                        runCatching { account.deleteMailPermanently(targetIds) }
+                            .onSuccess {
+                                if (selectedDetail?.id in targetIds) selectedDetail = null
+                                selectedIds = emptySet()
+                                selectionMode = false
+                                loadMailbox()
+                                onToast("Deleted permanently")
+                            }
+                            .onFailure { onToast("Permanent delete failed: ${it.message}") }
+                    }
+                }) { Text("Delete forever") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmPermanentDelete = null }) { Text("Cancel") }
             },
         )
     }
@@ -776,74 +1416,4 @@ fun InboxTab(
             },
         )
     }
-}
-
-@Composable
-private fun ComposeMailDialog(
-    state: ComposeState,
-    sending: Boolean,
-    error: String?,
-    onDismiss: () -> Unit,
-    onSend: (to: String, subject: String, body: String) -> Unit,
-) {
-    var to by remember(state) { mutableStateOf(state.initialTo) }
-    var subject by remember(state) { mutableStateOf(state.initialSubject) }
-    var body by remember(state) { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = { if (!sending) onDismiss() },
-        title = { Text(if (state.replyToId.isEmpty()) "New message" else "Reply") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (state.replyToId.isEmpty()) {
-                    OutlinedTextField(
-                        value = to,
-                        enabled = !sending,
-                        onValueChange = { to = it },
-                        label = { Text("To") },
-                        placeholder = { Text("name@server") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = subject,
-                        enabled = !sending,
-                        onValueChange = { subject = it },
-                        label = { Text("Subject") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                OutlinedTextField(
-                    value = body,
-                    enabled = !sending,
-                    onValueChange = { body = it },
-                    label = { Text("Message") },
-                    minLines = 5,
-                    maxLines = 8,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (error != null) {
-                    Text(error, color = SocialColors.Danger, fontSize = 13.sp)
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = !sending && body.trim().isNotEmpty() && (state.replyToId.isNotEmpty() || to.trim().isNotEmpty()),
-                onClick = { onSend(to.trim(), subject.trim(), body.trim()) },
-            ) {
-                if (sending) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                } else {
-                    Icon(Icons.AutoMirrored.Outlined.Send, null, modifier = Modifier.size(16.dp))
-                }
-                Spacer(Modifier.width(6.dp))
-                Text("Send")
-            }
-        },
-        dismissButton = {
-            TextButton(enabled = !sending, onClick = onDismiss) { Text("Cancel") }
-        },
-    )
 }

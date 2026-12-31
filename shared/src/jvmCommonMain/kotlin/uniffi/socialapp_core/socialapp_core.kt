@@ -1084,6 +1084,60 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_send_read_receipt(
     ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_create_mail_folder(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_delete_letter(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_delete_mail_folder(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_delete_mail_label(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_delete_mail_permanently(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_delete_mail_rule(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_is_mail_thread_muted(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_letter_drafts(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_mail_contact_rules(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_mail_delivery_status(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_mail_folders(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_mail_labels(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_mail_read_receipts(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_mail_routing(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_mail_rules(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_mail_thread(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_rename_mail_folder(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_save_letter(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_save_mail_label(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_save_mail_rule(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_send_letter(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_send_mail_read_receipt(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_set_mail_contact_rule(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_set_mail_label(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_set_mail_route(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_set_mail_thread_muted(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_share_mail_files(
+    ): Int
     external fun uniffi_socialapp_core_checksum_method_account_delete_profile_value(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_profile_image(
@@ -1425,6 +1479,60 @@ internal object UniffiLib {
     external fun uniffi_socialapp_core_fn_method_account_save_chat_draft(`ptr`: Long,`id`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`reply`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_send_read_receipt(`ptr`: Long,`id`: RustBuffer.ByValue,`message`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_create_mail_folder(`ptr`: Long,`name`: RustBuffer.ByValue,`parentId`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_delete_letter(`ptr`: Long,`id`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_delete_mail_folder(`ptr`: Long,`id`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_delete_mail_label(`ptr`: Long,`id`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_delete_mail_permanently(`ptr`: Long,`ids`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_delete_mail_rule(`ptr`: Long,`id`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_is_mail_thread_muted(`ptr`: Long,`id`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_letter_drafts(`ptr`: Long,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_mail_contact_rules(`ptr`: Long,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_mail_delivery_status(`ptr`: Long,`id`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_mail_folders(`ptr`: Long,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_mail_labels(`ptr`: Long,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_mail_read_receipts(`ptr`: Long,`id`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_mail_routing(`ptr`: Long,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_mail_rules(`ptr`: Long,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_mail_thread(`ptr`: Long,`id`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_rename_mail_folder(`ptr`: Long,`id`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`parentId`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_save_letter(`ptr`: Long,`letter`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_save_mail_label(`ptr`: Long,`id`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`color`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_save_mail_rule(`ptr`: Long,`rule`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_send_letter(`ptr`: Long,`letter`: RustBuffer.ByValue,`replyAllTo`: RustBuffer.ByValue,`forwardOf`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_send_mail_read_receipt(`ptr`: Long,`id`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_set_mail_contact_rule(`ptr`: Long,`address`: RustBuffer.ByValue,`blockedCategories`: RustBuffer.ByValue,`folderId`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_set_mail_label(`ptr`: Long,`mailId`: RustBuffer.ByValue,`labelId`: RustBuffer.ByValue,`applied`: Byte,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_set_mail_route(`ptr`: Long,`category`: RustBuffer.ByValue,`folderId`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_set_mail_thread_muted(`ptr`: Long,`id`: RustBuffer.ByValue,`muted`: Byte,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_share_mail_files(`ptr`: Long,`recipientsText`: RustBuffer.ByValue,`fileIds`: RustBuffer.ByValue,`note`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_delete_profile_value(`ptr`: Long,`name`: RustBuffer.ByValue,
     ): Long
@@ -2090,6 +2198,87 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_send_read_receipt() and 0xFFFF) != 28474) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_create_mail_folder() and 0xFFFF) != 58995) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_delete_letter() and 0xFFFF) != 15067) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_delete_mail_folder() and 0xFFFF) != 16967) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_delete_mail_label() and 0xFFFF) != 11923) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_delete_mail_permanently() and 0xFFFF) != 13260) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_delete_mail_rule() and 0xFFFF) != 43603) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_is_mail_thread_muted() and 0xFFFF) != 8786) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_letter_drafts() and 0xFFFF) != 33364) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_mail_contact_rules() and 0xFFFF) != 44666) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_mail_delivery_status() and 0xFFFF) != 22692) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_mail_folders() and 0xFFFF) != 41091) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_mail_labels() and 0xFFFF) != 50176) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_mail_read_receipts() and 0xFFFF) != 53537) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_mail_routing() and 0xFFFF) != 60800) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_mail_rules() and 0xFFFF) != 2991) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_mail_thread() and 0xFFFF) != 55280) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_rename_mail_folder() and 0xFFFF) != 61597) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_save_letter() and 0xFFFF) != 42011) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_save_mail_label() and 0xFFFF) != 11568) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_save_mail_rule() and 0xFFFF) != 62945) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_send_letter() and 0xFFFF) != 54131) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_send_mail_read_receipt() and 0xFFFF) != 53961) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_set_mail_contact_rule() and 0xFFFF) != 13067) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_set_mail_label() and 0xFFFF) != 36380) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_set_mail_route() and 0xFFFF) != 45461) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_set_mail_thread_muted() and 0xFFFF) != 18711) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_share_mail_files() and 0xFFFF) != 27820) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_delete_profile_value() and 0xFFFF) != 57972) {
@@ -3029,6 +3218,60 @@ public interface AccountInterface {
     suspend fun `saveChatDraft`(`id`: kotlin.String, `text`: kotlin.String, `reply`: kotlin.String)
     
     suspend fun `sendReadReceipt`(`id`: kotlin.String, `message`: kotlin.String)
+    
+    suspend fun `createMailFolder`(`name`: kotlin.String, `parentId`: kotlin.String): MailFolderItem
+    
+    suspend fun `deleteLetter`(`id`: kotlin.String)
+    
+    suspend fun `deleteMailFolder`(`id`: kotlin.String)
+    
+    suspend fun `deleteMailLabel`(`id`: kotlin.String)
+    
+    suspend fun `deleteMailPermanently`(`ids`: List<kotlin.String>)
+    
+    suspend fun `deleteMailRule`(`id`: kotlin.String)
+    
+    suspend fun `isMailThreadMuted`(`id`: kotlin.String): kotlin.Boolean
+    
+    suspend fun `letterDrafts`(): List<Letter>
+    
+    suspend fun `mailContactRules`(): List<MailContactRuleItem>
+    
+    suspend fun `mailDeliveryStatus`(`id`: kotlin.String): List<DeliveryOutcome>
+    
+    suspend fun `mailFolders`(): List<MailFolderItem>
+    
+    suspend fun `mailLabels`(): List<MailLabelItem>
+    
+    suspend fun `mailReadReceipts`(`id`: kotlin.String): List<MailReceiptItem>
+    
+    suspend fun `mailRouting`(): List<MailRouteItem>
+    
+    suspend fun `mailRules`(): List<MailRuleItem>
+    
+    suspend fun `mailThread`(`id`: kotlin.String): List<MailSummary>
+    
+    suspend fun `renameMailFolder`(`id`: kotlin.String, `name`: kotlin.String, `parentId`: kotlin.String): MailFolderItem
+    
+    suspend fun `saveLetter`(`letter`: Letter): kotlin.String
+    
+    suspend fun `saveMailLabel`(`id`: kotlin.String, `name`: kotlin.String, `color`: kotlin.String): MailLabelItem
+    
+    suspend fun `saveMailRule`(`rule`: MailRuleItem): MailRuleItem
+    
+    suspend fun `sendLetter`(`letter`: Letter, `replyAllTo`: kotlin.String, `forwardOf`: kotlin.String): List<DeliveryOutcome>
+    
+    suspend fun `sendMailReadReceipt`(`id`: kotlin.String): kotlin.Boolean
+    
+    suspend fun `setMailContactRule`(`address`: kotlin.String, `blockedCategories`: List<kotlin.String>, `folderId`: kotlin.String)
+    
+    suspend fun `setMailLabel`(`mailId`: kotlin.String, `labelId`: kotlin.String, `applied`: kotlin.Boolean)
+    
+    suspend fun `setMailRoute`(`category`: kotlin.String, `folderId`: kotlin.String)
+    
+    suspend fun `setMailThreadMuted`(`id`: kotlin.String, `muted`: kotlin.Boolean)
+    
+    suspend fun `shareMailFiles`(`recipientsText`: kotlin.String, `fileIds`: List<kotlin.String>, `note`: kotlin.String): List<DeliveryOutcome>
     
     suspend fun `deleteProfileValue`(`name`: kotlin.String)
     
@@ -6385,6 +6628,618 @@ open class Account: Disposable, AutoCloseable, AccountInterface
     
     @Throws(CoreException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `createMailFolder`(`name`: kotlin.String, `parentId`: kotlin.String) : MailFolderItem {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_create_mail_folder(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`name`),
+        FfiConverterString.lower(`parentId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeMailFolderItem.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `deleteLetter`(`id`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_delete_letter(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_void(future) },
+        // lift function
+        { },
+        
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `deleteMailFolder`(`id`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_delete_mail_folder(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_void(future) },
+        // lift function
+        { },
+        
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `deleteMailLabel`(`id`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_delete_mail_label(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_void(future) },
+        // lift function
+        { },
+        
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `deleteMailPermanently`(`ids`: List<kotlin.String>) {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_delete_mail_permanently(
+                uniffiHandle,
+                
+        FfiConverterSequenceString.lower(`ids`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_void(future) },
+        // lift function
+        { },
+        
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `deleteMailRule`(`id`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_delete_mail_rule(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_void(future) },
+        // lift function
+        { },
+        
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `isMailThreadMuted`(`id`: kotlin.String) : kotlin.Boolean {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_is_mail_thread_muted(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_i8(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_i8(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_i8(future) },
+        // lift function
+        { FfiConverterBoolean.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `letterDrafts`() : List<Letter> {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_letter_drafts(
+                uniffiHandle,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeLetter.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `mailContactRules`() : List<MailContactRuleItem> {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_mail_contact_rules(
+                uniffiHandle,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeMailContactRuleItem.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `mailDeliveryStatus`(`id`: kotlin.String) : List<DeliveryOutcome> {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_mail_delivery_status(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeDeliveryOutcome.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `mailFolders`() : List<MailFolderItem> {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_mail_folders(
+                uniffiHandle,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeMailFolderItem.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `mailLabels`() : List<MailLabelItem> {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_mail_labels(
+                uniffiHandle,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeMailLabelItem.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `mailReadReceipts`(`id`: kotlin.String) : List<MailReceiptItem> {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_mail_read_receipts(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeMailReceiptItem.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `mailRouting`() : List<MailRouteItem> {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_mail_routing(
+                uniffiHandle,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeMailRouteItem.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `mailRules`() : List<MailRuleItem> {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_mail_rules(
+                uniffiHandle,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeMailRuleItem.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `mailThread`(`id`: kotlin.String) : List<MailSummary> {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_mail_thread(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeMailSummary.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `renameMailFolder`(`id`: kotlin.String, `name`: kotlin.String, `parentId`: kotlin.String) : MailFolderItem {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_rename_mail_folder(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+        FfiConverterString.lower(`name`),
+        FfiConverterString.lower(`parentId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeMailFolderItem.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `saveLetter`(`letter`: Letter) : kotlin.String {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_save_letter(
+                uniffiHandle,
+                
+        FfiConverterTypeLetter.lower(`letter`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterString.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `saveMailLabel`(`id`: kotlin.String, `name`: kotlin.String, `color`: kotlin.String) : MailLabelItem {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_save_mail_label(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+        FfiConverterString.lower(`name`),
+        FfiConverterString.lower(`color`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeMailLabelItem.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `saveMailRule`(`rule`: MailRuleItem) : MailRuleItem {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_save_mail_rule(
+                uniffiHandle,
+                
+        FfiConverterTypeMailRuleItem.lower(`rule`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeMailRuleItem.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `sendLetter`(`letter`: Letter, `replyAllTo`: kotlin.String, `forwardOf`: kotlin.String) : List<DeliveryOutcome> {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_send_letter(
+                uniffiHandle,
+                
+        FfiConverterTypeLetter.lower(`letter`),
+        FfiConverterString.lower(`replyAllTo`),
+        FfiConverterString.lower(`forwardOf`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeDeliveryOutcome.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `sendMailReadReceipt`(`id`: kotlin.String) : kotlin.Boolean {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_send_mail_read_receipt(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_i8(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_i8(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_i8(future) },
+        // lift function
+        { FfiConverterBoolean.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `setMailContactRule`(`address`: kotlin.String, `blockedCategories`: List<kotlin.String>, `folderId`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_set_mail_contact_rule(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`address`),
+        FfiConverterSequenceString.lower(`blockedCategories`),
+        FfiConverterString.lower(`folderId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_void(future) },
+        // lift function
+        { },
+        
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `setMailLabel`(`mailId`: kotlin.String, `labelId`: kotlin.String, `applied`: kotlin.Boolean) {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_set_mail_label(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`mailId`),
+        FfiConverterString.lower(`labelId`),
+        FfiConverterBoolean.lower(`applied`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_void(future) },
+        // lift function
+        { },
+        
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `setMailRoute`(`category`: kotlin.String, `folderId`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_set_mail_route(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`category`),
+        FfiConverterString.lower(`folderId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_void(future) },
+        // lift function
+        { },
+        
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `setMailThreadMuted`(`id`: kotlin.String, `muted`: kotlin.Boolean) {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_set_mail_thread_muted(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+        FfiConverterBoolean.lower(`muted`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_void(future) },
+        // lift function
+        { },
+        
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `shareMailFiles`(`recipientsText`: kotlin.String, `fileIds`: List<kotlin.String>, `note`: kotlin.String) : List<DeliveryOutcome> {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_share_mail_files(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`recipientsText`),
+        FfiConverterSequenceString.lower(`fileIds`),
+        FfiConverterString.lower(`note`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeDeliveryOutcome.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `deleteProfileValue`(`name`: kotlin.String) {
         return uniffiRustCallAsync(
         callWithHandle { uniffiHandle ->
@@ -8177,6 +9032,49 @@ public object FfiConverterTypeCreatedBot: FfiConverterRustBuffer<CreatedBot> {
 
 
 
+data class DeliveryOutcome (
+    var `recipient`: kotlin.String
+    , 
+    var `status`: kotlin.String
+    , 
+    var `reason`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDeliveryOutcome: FfiConverterRustBuffer<DeliveryOutcome> {
+    override fun read(buf: ByteBuffer): DeliveryOutcome {
+        return DeliveryOutcome(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DeliveryOutcome) = (
+            FfiConverterString.allocationSize(value.`recipient`) +
+            FfiConverterString.allocationSize(value.`status`) +
+            FfiConverterString.allocationSize(value.`reason`)
+    )
+
+    override fun write(value: DeliveryOutcome, buf: ByteBuffer) {
+            FfiConverterString.write(value.`recipient`, buf)
+            FfiConverterString.write(value.`status`, buf)
+            FfiConverterString.write(value.`reason`, buf)
+    }
+}
+
+
+
 data class DeviceInfo (
     var `fingerprint`: kotlin.String
     , 
@@ -8518,6 +9416,74 @@ public object FfiConverterTypeHostKeyChangeInfo: FfiConverterRustBuffer<HostKeyC
 
 
 
+data class Letter (
+    var `id`: kotlin.String
+    , 
+    var `to`: kotlin.String
+    , 
+    var `cc`: kotlin.String
+    , 
+    var `bcc`: kotlin.String
+    , 
+    var `subject`: kotlin.String
+    , 
+    var `body`: kotlin.String
+    , 
+    var `requestReceipt`: kotlin.Boolean
+    , 
+    var `files`: List<kotlin.String>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLetter: FfiConverterRustBuffer<Letter> {
+    override fun read(buf: ByteBuffer): Letter {
+        return Letter(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Letter) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`to`) +
+            FfiConverterString.allocationSize(value.`cc`) +
+            FfiConverterString.allocationSize(value.`bcc`) +
+            FfiConverterString.allocationSize(value.`subject`) +
+            FfiConverterString.allocationSize(value.`body`) +
+            FfiConverterBoolean.allocationSize(value.`requestReceipt`) +
+            FfiConverterSequenceString.allocationSize(value.`files`)
+    )
+
+    override fun write(value: Letter, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`to`, buf)
+            FfiConverterString.write(value.`cc`, buf)
+            FfiConverterString.write(value.`bcc`, buf)
+            FfiConverterString.write(value.`subject`, buf)
+            FfiConverterString.write(value.`body`, buf)
+            FfiConverterBoolean.write(value.`requestReceipt`, buf)
+            FfiConverterSequenceString.write(value.`files`, buf)
+    }
+}
+
+
+
 data class LocalCacheInfo (
     var `bytes`: kotlin.ULong
     , 
@@ -8561,6 +9527,49 @@ public object FfiConverterTypeLocalCacheInfo: FfiConverterRustBuffer<LocalCacheI
 
 
 
+data class MailContactRuleItem (
+    var `address`: kotlin.String
+    , 
+    var `blockedCategories`: List<kotlin.String>
+    , 
+    var `folderId`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMailContactRuleItem: FfiConverterRustBuffer<MailContactRuleItem> {
+    override fun read(buf: ByteBuffer): MailContactRuleItem {
+        return MailContactRuleItem(
+            FfiConverterString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MailContactRuleItem) = (
+            FfiConverterString.allocationSize(value.`address`) +
+            FfiConverterSequenceString.allocationSize(value.`blockedCategories`) +
+            FfiConverterString.allocationSize(value.`folderId`)
+    )
+
+    override fun write(value: MailContactRuleItem, buf: ByteBuffer) {
+            FfiConverterString.write(value.`address`, buf)
+            FfiConverterSequenceString.write(value.`blockedCategories`, buf)
+            FfiConverterString.write(value.`folderId`, buf)
+    }
+}
+
+
+
 data class MailDetail (
     var `id`: kotlin.String
     , 
@@ -8579,6 +9588,18 @@ data class MailDetail (
     var `verified`: kotlin.Boolean
     , 
     var `attachments`: List<FileItem>
+    , 
+    var `to`: List<kotlin.String>
+    , 
+    var `cc`: List<kotlin.String>
+    , 
+    var `bcc`: List<kotlin.String>
+    , 
+    var `threadId`: kotlin.String
+    , 
+    var `readReceiptRequested`: kotlin.Boolean
+    , 
+    var `labels`: List<kotlin.String>
     
 ){
     
@@ -8604,6 +9625,12 @@ public object FfiConverterTypeMailDetail: FfiConverterRustBuffer<MailDetail> {
             FfiConverterLong.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterSequenceTypeFileItem.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceString.read(buf),
         )
     }
 
@@ -8616,7 +9643,13 @@ public object FfiConverterTypeMailDetail: FfiConverterRustBuffer<MailDetail> {
             FfiConverterSequenceTypeMarkupEntry.allocationSize(value.`bodyNodes`) +
             FfiConverterLong.allocationSize(value.`time`) +
             FfiConverterBoolean.allocationSize(value.`verified`) +
-            FfiConverterSequenceTypeFileItem.allocationSize(value.`attachments`)
+            FfiConverterSequenceTypeFileItem.allocationSize(value.`attachments`) +
+            FfiConverterSequenceString.allocationSize(value.`to`) +
+            FfiConverterSequenceString.allocationSize(value.`cc`) +
+            FfiConverterSequenceString.allocationSize(value.`bcc`) +
+            FfiConverterString.allocationSize(value.`threadId`) +
+            FfiConverterBoolean.allocationSize(value.`readReceiptRequested`) +
+            FfiConverterSequenceString.allocationSize(value.`labels`)
     )
 
     override fun write(value: MailDetail, buf: ByteBuffer) {
@@ -8629,6 +9662,262 @@ public object FfiConverterTypeMailDetail: FfiConverterRustBuffer<MailDetail> {
             FfiConverterLong.write(value.`time`, buf)
             FfiConverterBoolean.write(value.`verified`, buf)
             FfiConverterSequenceTypeFileItem.write(value.`attachments`, buf)
+            FfiConverterSequenceString.write(value.`to`, buf)
+            FfiConverterSequenceString.write(value.`cc`, buf)
+            FfiConverterSequenceString.write(value.`bcc`, buf)
+            FfiConverterString.write(value.`threadId`, buf)
+            FfiConverterBoolean.write(value.`readReceiptRequested`, buf)
+            FfiConverterSequenceString.write(value.`labels`, buf)
+    }
+}
+
+
+
+data class MailFolderItem (
+    var `id`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    , 
+    var `parentId`: kotlin.String
+    , 
+    var `standard`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMailFolderItem: FfiConverterRustBuffer<MailFolderItem> {
+    override fun read(buf: ByteBuffer): MailFolderItem {
+        return MailFolderItem(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MailFolderItem) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`parentId`) +
+            FfiConverterBoolean.allocationSize(value.`standard`)
+    )
+
+    override fun write(value: MailFolderItem, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`parentId`, buf)
+            FfiConverterBoolean.write(value.`standard`, buf)
+    }
+}
+
+
+
+data class MailLabelItem (
+    var `id`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    , 
+    var `color`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMailLabelItem: FfiConverterRustBuffer<MailLabelItem> {
+    override fun read(buf: ByteBuffer): MailLabelItem {
+        return MailLabelItem(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MailLabelItem) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`color`)
+    )
+
+    override fun write(value: MailLabelItem, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`color`, buf)
+    }
+}
+
+
+
+data class MailReceiptItem (
+    var `recipient`: kotlin.String
+    , 
+    var `readAt`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMailReceiptItem: FfiConverterRustBuffer<MailReceiptItem> {
+    override fun read(buf: ByteBuffer): MailReceiptItem {
+        return MailReceiptItem(
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MailReceiptItem) = (
+            FfiConverterString.allocationSize(value.`recipient`) +
+            FfiConverterLong.allocationSize(value.`readAt`)
+    )
+
+    override fun write(value: MailReceiptItem, buf: ByteBuffer) {
+            FfiConverterString.write(value.`recipient`, buf)
+            FfiConverterLong.write(value.`readAt`, buf)
+    }
+}
+
+
+
+data class MailRouteItem (
+    var `category`: kotlin.String
+    , 
+    var `folderId`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMailRouteItem: FfiConverterRustBuffer<MailRouteItem> {
+    override fun read(buf: ByteBuffer): MailRouteItem {
+        return MailRouteItem(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MailRouteItem) = (
+            FfiConverterString.allocationSize(value.`category`) +
+            FfiConverterString.allocationSize(value.`folderId`)
+    )
+
+    override fun write(value: MailRouteItem, buf: ByteBuffer) {
+            FfiConverterString.write(value.`category`, buf)
+            FfiConverterString.write(value.`folderId`, buf)
+    }
+}
+
+
+
+data class MailRuleItem (
+    var `id`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    , 
+    var `position`: kotlin.Int
+    , 
+    var `enabled`: kotlin.Boolean
+    , 
+    var `matchAll`: kotlin.Boolean
+    , 
+    var `field`: kotlin.String
+    , 
+    var `value`: kotlin.String
+    , 
+    var `folderId`: kotlin.String
+    , 
+    var `labels`: List<kotlin.String>
+    , 
+    var `flags`: List<kotlin.String>
+    , 
+    var `stop`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMailRuleItem: FfiConverterRustBuffer<MailRuleItem> {
+    override fun read(buf: ByteBuffer): MailRuleItem {
+        return MailRuleItem(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MailRuleItem) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterInt.allocationSize(value.`position`) +
+            FfiConverterBoolean.allocationSize(value.`enabled`) +
+            FfiConverterBoolean.allocationSize(value.`matchAll`) +
+            FfiConverterString.allocationSize(value.`field`) +
+            FfiConverterString.allocationSize(value.`value`) +
+            FfiConverterString.allocationSize(value.`folderId`) +
+            FfiConverterSequenceString.allocationSize(value.`labels`) +
+            FfiConverterSequenceString.allocationSize(value.`flags`) +
+            FfiConverterBoolean.allocationSize(value.`stop`)
+    )
+
+    override fun write(value: MailRuleItem, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterInt.write(value.`position`, buf)
+            FfiConverterBoolean.write(value.`enabled`, buf)
+            FfiConverterBoolean.write(value.`matchAll`, buf)
+            FfiConverterString.write(value.`field`, buf)
+            FfiConverterString.write(value.`value`, buf)
+            FfiConverterString.write(value.`folderId`, buf)
+            FfiConverterSequenceString.write(value.`labels`, buf)
+            FfiConverterSequenceString.write(value.`flags`, buf)
+            FfiConverterBoolean.write(value.`stop`, buf)
     }
 }
 
@@ -8652,6 +9941,10 @@ data class MailSummary (
     var `kind`: kotlin.String
     , 
     var `attachments`: kotlin.Long
+    , 
+    var `labels`: List<kotlin.String>
+    , 
+    var `threadId`: kotlin.String
     
 ){
     
@@ -8677,6 +9970,8 @@ public object FfiConverterTypeMailSummary: FfiConverterRustBuffer<MailSummary> {
             FfiConverterBoolean.read(buf),
             FfiConverterString.read(buf),
             FfiConverterLong.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterString.read(buf),
         )
     }
 
@@ -8689,7 +9984,9 @@ public object FfiConverterTypeMailSummary: FfiConverterRustBuffer<MailSummary> {
             FfiConverterBoolean.allocationSize(value.`unread`) +
             FfiConverterBoolean.allocationSize(value.`flagged`) +
             FfiConverterString.allocationSize(value.`kind`) +
-            FfiConverterLong.allocationSize(value.`attachments`)
+            FfiConverterLong.allocationSize(value.`attachments`) +
+            FfiConverterSequenceString.allocationSize(value.`labels`) +
+            FfiConverterString.allocationSize(value.`threadId`)
     )
 
     override fun write(value: MailSummary, buf: ByteBuffer) {
@@ -8702,6 +9999,8 @@ public object FfiConverterTypeMailSummary: FfiConverterRustBuffer<MailSummary> {
             FfiConverterBoolean.write(value.`flagged`, buf)
             FfiConverterString.write(value.`kind`, buf)
             FfiConverterLong.write(value.`attachments`, buf)
+            FfiConverterSequenceString.write(value.`labels`, buf)
+            FfiConverterString.write(value.`threadId`, buf)
     }
 }
 
@@ -10582,6 +11881,34 @@ public object FfiConverterSequenceTypeConversation: FfiConverterRustBuffer<List<
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeDeliveryOutcome: FfiConverterRustBuffer<List<DeliveryOutcome>> {
+    override fun read(buf: ByteBuffer): List<DeliveryOutcome> {
+        val len = buf.getInt()
+        return List<DeliveryOutcome>(len) {
+            FfiConverterTypeDeliveryOutcome.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DeliveryOutcome>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDeliveryOutcome.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DeliveryOutcome>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDeliveryOutcome.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeDeviceInfo: FfiConverterRustBuffer<List<DeviceInfo>> {
     override fun read(buf: ByteBuffer): List<DeviceInfo> {
         val len = buf.getInt()
@@ -10712,6 +12039,202 @@ public object FfiConverterSequenceTypeHostKeyChangeInfo: FfiConverterRustBuffer<
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeHostKeyChangeInfo.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeLetter: FfiConverterRustBuffer<List<Letter>> {
+    override fun read(buf: ByteBuffer): List<Letter> {
+        val len = buf.getInt()
+        return List<Letter>(len) {
+            FfiConverterTypeLetter.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<Letter>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeLetter.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<Letter>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeLetter.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeMailContactRuleItem: FfiConverterRustBuffer<List<MailContactRuleItem>> {
+    override fun read(buf: ByteBuffer): List<MailContactRuleItem> {
+        val len = buf.getInt()
+        return List<MailContactRuleItem>(len) {
+            FfiConverterTypeMailContactRuleItem.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<MailContactRuleItem>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeMailContactRuleItem.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<MailContactRuleItem>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeMailContactRuleItem.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeMailFolderItem: FfiConverterRustBuffer<List<MailFolderItem>> {
+    override fun read(buf: ByteBuffer): List<MailFolderItem> {
+        val len = buf.getInt()
+        return List<MailFolderItem>(len) {
+            FfiConverterTypeMailFolderItem.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<MailFolderItem>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeMailFolderItem.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<MailFolderItem>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeMailFolderItem.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeMailLabelItem: FfiConverterRustBuffer<List<MailLabelItem>> {
+    override fun read(buf: ByteBuffer): List<MailLabelItem> {
+        val len = buf.getInt()
+        return List<MailLabelItem>(len) {
+            FfiConverterTypeMailLabelItem.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<MailLabelItem>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeMailLabelItem.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<MailLabelItem>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeMailLabelItem.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeMailReceiptItem: FfiConverterRustBuffer<List<MailReceiptItem>> {
+    override fun read(buf: ByteBuffer): List<MailReceiptItem> {
+        val len = buf.getInt()
+        return List<MailReceiptItem>(len) {
+            FfiConverterTypeMailReceiptItem.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<MailReceiptItem>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeMailReceiptItem.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<MailReceiptItem>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeMailReceiptItem.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeMailRouteItem: FfiConverterRustBuffer<List<MailRouteItem>> {
+    override fun read(buf: ByteBuffer): List<MailRouteItem> {
+        val len = buf.getInt()
+        return List<MailRouteItem>(len) {
+            FfiConverterTypeMailRouteItem.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<MailRouteItem>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeMailRouteItem.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<MailRouteItem>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeMailRouteItem.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeMailRuleItem: FfiConverterRustBuffer<List<MailRuleItem>> {
+    override fun read(buf: ByteBuffer): List<MailRuleItem> {
+        val len = buf.getInt()
+        return List<MailRuleItem>(len) {
+            FfiConverterTypeMailRuleItem.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<MailRuleItem>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeMailRuleItem.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<MailRuleItem>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeMailRuleItem.write(it, buf)
         }
     }
 }
