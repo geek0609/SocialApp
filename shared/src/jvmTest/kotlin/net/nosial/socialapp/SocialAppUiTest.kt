@@ -83,8 +83,16 @@ private class FakeBackend(
     private val question: ServerQuestion? = null,
     private val onResumeAccount: ((String) -> SocialAccount)? = null,
     private val onSignInAccount: (() -> SocialAccount)? = null,
+    private val probeResult: ServerProbeInfo? = null,
 ) : SocialBackend {
     val answers = mutableListOf<String?>()
+
+    override suspend fun probeServer(
+        address: String,
+        directory: String,
+        dnsMocks: String,
+        prefs: ConnectionPrefs,
+    ): ServerProbeInfo = probeResult ?: super.probeServer(address, directory, dnsMocks, prefs)
 
     override suspend fun signIn(
         key: ByteArray,
@@ -92,12 +100,14 @@ private class FakeBackend(
         directory: String,
         dnsMocks: String,
         answer: AnswerQuestion,
+        prefs: ConnectionPrefs,
     ): SocialAccount = onSignInAccount?.invoke() ?: FakeAccount()
 
     override suspend fun prepareRegistration(
         address: String,
         directory: String,
         dnsMocks: String,
+        prefs: ConnectionPrefs,
     ): RegistrationResult = RegistrationResult(ByteArray(4), "REC-1234")
 
     override suspend fun completeRegistration(
@@ -106,10 +116,11 @@ private class FakeBackend(
         directory: String,
         dnsMocks: String,
         answer: AnswerQuestion,
+        prefs: ConnectionPrefs,
     ): SocialAccount {
         question?.let { asked ->
             answers += answer(asked)
-            if (answers.last() == null) error("not answered")
+            if (!asked.optional && answers.last() == null) error("not answered")
         }
         return FakeAccount()
     }
@@ -121,6 +132,7 @@ private class FakeBackend(
         password: String,
         directory: String,
         dnsMocks: String,
+        prefs: ConnectionPrefs,
     ): SocialAccount = onResumeAccount?.invoke(directory) ?: resumedAccount
 
     override suspend fun probeHttps(address: String, directory: String, dnsMocks: String): Boolean = true
@@ -220,6 +232,49 @@ private class FakeAccount(
     var failDevicesOnce = false
     var failRevokeOnce = false
     var lastRevokedCompromised: Boolean? = null
+    var acceptedHostKeyDomain: String? = null
+    var lastProxyRemote: Boolean? = null
+    var otpEnabledCount = 0
+    var scheduledEraseAt: Long? = null
+    var pendingHostKeyChanges: MutableList<HostKeyChangeInfo> = mutableListOf()
+
+    override suspend fun serverDetails(): ServerDetails = ServerDetails(
+        domain = accountAddress.substringAfter('@', "nosial.net"),
+        protocol = "1.0",
+        activeTransport = "Tcp",
+        connected = true,
+        transports = listOf("tcp", "ws", "http"),
+        capabilities = listOf("chats", "inbox", "boards"),
+        allowedMethodsCount = 42,
+        eraseAt = scheduledEraseAt,
+        sessionLifetimeSecs = 2_592_000L,
+        hostKeyChanges = pendingHostKeyChanges.toList(),
+    )
+
+    override suspend fun acceptHostKeyChange(domain: String) {
+        acceptedHostKeyDomain = domain
+        pendingHostKeyChanges.removeAll { it.domain == domain }
+    }
+
+    override fun setProxyRemote(enabled: Boolean) {
+        lastProxyRemote = enabled
+    }
+
+    override suspend fun enableOtp(password: String): String {
+        otpEnabledCount++
+        return "JBSWY3DPEHPK3PXP"
+    }
+
+    override suspend fun scheduleErase(password: String, code: String): Long {
+        scheduledEraseAt = 1_800_000_000_000L
+        return scheduledEraseAt!!
+    }
+
+    override suspend fun cancelErase(): Boolean {
+        scheduledEraseAt = null
+        return true
+    }
+
     override suspend fun devices(): List<DeviceInfo> {
         if (failDevicesOnce) {
             failDevicesOnce = false
@@ -1263,6 +1318,100 @@ class SocialAppUiTest {
             }
         } finally {
             root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun serverProbeOptionalChallengeAndSecuritySettingsWork() = withSession { session ->
+        runComposeUiTest {
+            var done = false
+            val backend = FakeBackend(
+                question = ServerQuestion(QuestionKind.ProfileField, optional = true, label = "Display name"),
+                probeResult = ServerProbeInfo(
+                    domain = "coffee.com",
+                    protocol = "1.0",
+                    hostTitle = "Coffee",
+                    hostDescription = "",
+                    transports = listOf("tcp", "http"),
+                    capabilities = listOf("chats", "boards"),
+                    registrationOpen = false,
+                    registrationInvitation = true,
+                    accountExists = false,
+                    firstContact = true,
+                ),
+            )
+            setContent {
+                SocialAppTheme(useCustomFont = false) {
+                    AccessScreen(
+                        backend = backend,
+                        session = session,
+                        initialError = null,
+                        onAuthenticated = { _, _ -> done = true },
+                    )
+                }
+            }
+            onNodeWithText("Create account").performClick()
+            onNodeWithText("Address").performTextInput("newuser@coffee.com")
+            onNodeWithText("Check server").performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Invitation code required").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Capabilities: chats, boards").assertIsDisplayed()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Confirm passphrase").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Device passphrase (12+ characters)").performTextInput("correct-horse")
+            onNodeWithText("Confirm passphrase").performTextInput("correct-horse")
+            onNodeWithText("Continue").performScrollTo().performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Complete registration").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag("recovery_saved").performScrollTo().performClick()
+            onNodeWithText("Complete registration").performScrollTo().performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Skip").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Skip").performClick()
+            waitUntil(timeoutMillis = 5_000) { done }
+            assertEquals(listOf<String?>(null), backend.answers)
+        }
+
+        // Security, host key trust, OTP secret and connection preferences UI
+        val account = FakeAccount().apply {
+            pendingHostKeyChanges.add(HostKeyChangeInfo("coffee.com", 1, 2, false))
+        }
+        var latestPrefs by mutableStateOf(AccountPrefs())
+        runComposeUiTest {
+            setContent {
+                SocialAppTheme(useCustomFont = false) {
+                    androidx.compose.foundation.layout.Column(
+                        Modifier.size(420.dp, 800.dp),
+                    ) {
+                        net.nosial.socialapp.ui.AccountSecuritySettings(
+                            account = account,
+                            prefs = latestPrefs,
+                            onPrefsChange = { latestPrefs = it },
+                            onToast = {},
+                        )
+                    }
+                }
+            }
+            onNodeWithText("Server & capabilities").performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Host key changed for coffee.com").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Accept updated keys").performClick()
+            waitUntil(timeoutMillis = 5_000) { account.acceptedHostKeyDomain == "coffee.com" }
+            onNodeWithText("Server & capabilities").performClick()
+
+            onNodeWithText("Connection preferences").performClick()
+            onNodeWithText("Proxy remote servers").performClick()
+            assertEquals(true, account.lastProxyRemote)
+            assertEquals(true, latestPrefs.proxyRemote)
+            onNodeWithText("Connection preferences").performClick()
+
+            onNodeWithText("Account security & lifecycle").performClick()
+            onNodeWithText("Enable OTP").performClick()
+            onNodeWithText("Enable").performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("JBSWY3DPEHPK3PXP").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Done").performClick()
+            assertEquals(1, account.otpEnabledCount)
         }
     }
 }

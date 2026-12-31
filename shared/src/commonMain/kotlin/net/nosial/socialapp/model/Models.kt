@@ -231,7 +231,91 @@ data class PortablePreview(
 
 data class DeviceInfo(val fingerprint: String, val added: Long, val current: Boolean)
 
+data class ConnectionPrefs(
+    val transport: String = "auto",
+    val timeoutSecs: Int = 30,
+    val proxyRemote: Boolean = false,
+    val dnsServer: String = "",
+)
+
+data class ServerProbeInfo(
+    val domain: String,
+    val protocol: String,
+    val hostTitle: String,
+    val hostDescription: String,
+    val transports: List<String>,
+    val capabilities: List<String>,
+    val registrationOpen: Boolean,
+    val registrationInvitation: Boolean,
+    val accountExists: Boolean,
+    val firstContact: Boolean,
+)
+
+data class HostKeyChangeInfo(
+    val domain: String,
+    val pinnedCount: Int,
+    val publishedCount: Int,
+    val expired: Boolean,
+)
+
+data class ServerDetails(
+    val domain: String,
+    val protocol: String,
+    val activeTransport: String,
+    val connected: Boolean,
+    val transports: List<String>,
+    val capabilities: List<String>,
+    val allowedMethodsCount: Int,
+    val eraseAt: Long?,
+    val sessionLifetimeSecs: Long,
+    val hostKeyChanges: List<HostKeyChangeInfo>,
+)
+
+data class ServerDoc(
+    val kind: String,
+    val title: String,
+    val contentType: String,
+    val content: String,
+    val updated: Long,
+)
+
+data class StorageUsage(
+    val scope: String,
+    val bytes: Long,
+    val bytesLimit: Long,
+    val items: Long,
+    val itemsLimit: Long,
+)
+
 interface SocialAccount {
+    suspend fun serverDetails(): ServerDetails = ServerDetails(
+        domain = profile().domain,
+        protocol = "1.0",
+        activeTransport = "Tcp",
+        connected = true,
+        transports = listOf("tcp", "ws", "http"),
+        capabilities = emptyList(),
+        allowedMethodsCount = 0,
+        eraseAt = null,
+        sessionLifetimeSecs = 0L,
+        hostKeyChanges = emptyList(),
+    )
+    suspend fun serverDocument(kind: String): ServerDoc = error("Server document unavailable")
+    suspend fun acceptServerDocument(kind: String): Boolean = true
+    suspend fun setPassword(password: String): Boolean = true
+    suspend fun updatePassword(current: String, newPassword: String): Boolean = true
+    suspend fun deletePassword(current: String): Boolean = true
+    suspend fun enableOtp(password: String): String = error("OTP unavailable")
+    suspend fun disableOtp(code: String, password: String): Boolean = true
+    suspend fun sessionLifetime(): Long = 0L
+    suspend fun setSessionLifetime(seconds: Long) {}
+    suspend fun eraseStatus(): Long? = null
+    suspend fun scheduleErase(password: String, code: String): Long = 0L
+    suspend fun cancelErase(): Boolean = true
+    suspend fun storageUsage(): List<StorageUsage> = emptyList()
+    suspend fun acceptHostKeyChange(domain: String) {}
+    fun setProxyRemote(enabled: Boolean) {}
+
     suspend fun devices(): List<DeviceInfo>
     suspend fun revokeDevice(fingerprint: String, key: ByteArray, password: String, compromised: Boolean)
     fun saveSession(password: String): ByteArray
@@ -304,21 +388,46 @@ interface SocialAccount {
     suspend fun signOut()
 }
 
-enum class QuestionKind { Password, NewPassword, Code }
+enum class QuestionKind { Password, NewPassword, Code, Invitation, Document, ProfileField, Text }
 
 /** What a server asks before it lets a session in; [refused] when the last answer was wrong. */
-data class ServerQuestion(val kind: QuestionKind, val refused: Boolean = false)
+data class ServerQuestion(
+    val kind: QuestionKind,
+    val refused: Boolean = false,
+    val optional: Boolean = false,
+    val label: String = "",
+    val detail: String = "",
+)
 
-/** The user's answer, or null when they cancel. */
+/** The user's answer, or null when they cancel or skip an optional challenge. */
 typealias AnswerQuestion = suspend (ServerQuestion) -> String?
 
 interface SocialBackend {
+    suspend fun probeServer(
+        address: String,
+        directory: String,
+        dnsMocks: String = "",
+        prefs: ConnectionPrefs = ConnectionPrefs(),
+    ): ServerProbeInfo = ServerProbeInfo(
+        domain = address.substringAfter('@', address),
+        protocol = "1.0",
+        hostTitle = "",
+        hostDescription = "",
+        transports = listOf("tcp", "ws", "http"),
+        capabilities = emptyList(),
+        registrationOpen = true,
+        registrationInvitation = false,
+        accountExists = false,
+        firstContact = false,
+    )
+
     suspend fun signIn(
         key: ByteArray,
         password: String,
         directory: String,
         dnsMocks: String = "",
         answer: AnswerQuestion = { null },
+        prefs: ConnectionPrefs = ConnectionPrefs(),
     ): SocialAccount
 
     /** Makes the account's key, unprotected; [sealKey] protects it for saving. */
@@ -326,6 +435,7 @@ interface SocialBackend {
         address: String,
         directory: String,
         dnsMocks: String = "",
+        prefs: ConnectionPrefs = ConnectionPrefs(),
     ): RegistrationResult
 
     suspend fun completeRegistration(
@@ -334,6 +444,7 @@ interface SocialBackend {
         directory: String,
         dnsMocks: String = "",
         answer: AnswerQuestion = { null },
+        prefs: ConnectionPrefs = ConnectionPrefs(),
     ): SocialAccount
 
     /** The key sealed under a passphrase, or as it is when that is empty. */
@@ -347,6 +458,7 @@ interface SocialBackend {
         password: String,
         directory: String,
         dnsMocks: String = "",
+        prefs: ConnectionPrefs = ConnectionPrefs(),
     ): SocialAccount
 
     suspend fun probeHttps(

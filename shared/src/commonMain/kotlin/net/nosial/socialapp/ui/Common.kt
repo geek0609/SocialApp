@@ -572,6 +572,7 @@ fun TextPromptDialog(
     hint: String = "",
     initial: String = "",
     confirmLabel: String = "Save",
+    dismissLabel: String = "Cancel",
     obscure: Boolean = false,
     singleLine: Boolean = true,
     busy: Boolean = false,
@@ -623,7 +624,7 @@ fun TextPromptDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(dismissLabel)
             }
         },
     )

@@ -1,6 +1,8 @@
 package net.nosial.socialapp
 
 import kotlinx.coroutines.runBlocking
+import net.nosial.socialapp.model.QuestionKind
+import net.nosial.socialapp.model.ServerQuestion
 import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.model.UniffiSocialBackend
 import net.nosial.socialapp.platform.AccountStore
@@ -34,6 +36,12 @@ class LiveBridgeE2eTest {
         return mocks
     }
 
+    private suspend fun acceptDefaultChallenges(q: ServerQuestion): String? = when (q.kind) {
+        QuestionKind.Document -> ""
+        QuestionKind.ProfileField -> "Test User"
+        else -> null
+    }
+
     @Test
     fun revokeSecondDevice() = runBlocking {
         val mocks = testServers()
@@ -44,7 +52,7 @@ class LiveBridgeE2eTest {
             val desktopDir = root.resolve("desktop").apply { mkdirs() }.absolutePath
             val address = "dev${System.currentTimeMillis()}@coffee.com"
             val reg = backend.prepareRegistration(address, phoneDir, mocks)
-            val phone = backend.completeRegistration(reg.key, reg.recovery, phoneDir, mocks)
+            val phone = backend.completeRegistration(reg.key, reg.recovery, phoneDir, mocks, ::acceptDefaultChallenges)
             val desktop = backend.signIn(reg.key, "", desktopDir, mocks)
             val other = desktop.devices().single { it.current }.fingerprint
             val password = "test-device-passphrase"
@@ -57,7 +65,7 @@ class LiveBridgeE2eTest {
             val peerDir = root.resolve("peer").apply { mkdirs() }.absolutePath
             val peerAddress = "peer${System.currentTimeMillis()}@coffee.com"
             val peerReg = backend.prepareRegistration(peerAddress, peerDir, mocks)
-            val peer = backend.completeRegistration(peerReg.key, peerReg.recovery, peerDir, mocks)
+            val peer = backend.completeRegistration(peerReg.key, peerReg.recovery, peerDir, mocks, ::acceptDefaultChallenges)
             peer.setDiscoverable(true)
             val devices = phone.devices()
             assertEquals(other, devices.single { !it.current }.fingerprint)
@@ -97,7 +105,7 @@ class LiveBridgeE2eTest {
             // Register Alice in the legacy root directory first to exercise verified one-time migration
             val legacyPass = "legacy-migration-passphrase"
             val aliceReg = backend.prepareRegistration(aliceAddr, root.path, mocks)
-            val aliceLegacy = backend.completeRegistration(aliceReg.key, aliceReg.recovery, root.path, mocks)
+            val aliceLegacy = backend.completeRegistration(aliceReg.key, aliceReg.recovery, root.path, mocks, ::acceptDefaultChallenges)
             assertEquals(aliceAddr, backend.peekIdentityAddress(aliceReg.key, ""))
             val legacySession = store.sessionFor(AccountStore.LEGACY_SLOT)
             legacySession.save(aliceLegacy.saveSession(legacyPass), legacyPass, inKeychain = false)
@@ -106,7 +114,7 @@ class LiveBridgeE2eTest {
             val bobPass = "bob-isolated-passphrase"
             val bobDir = store.directoryFor(bobAddr)
             val bobReg = backend.prepareRegistration(bobAddr, bobDir, mocks)
-            val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, mocks)
+            val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, mocks, ::acceptDefaultChallenges)
             bob.setDiscoverable(true)
             val bobSlot = store.registerAccount(bobAddr)
             store.sessionFor(bobSlot.slotId).save(bob.saveSession(bobPass), bobPass, inKeychain = false)
@@ -127,7 +135,7 @@ class LiveBridgeE2eTest {
             val charlieAddr = "multi_c_$stamp@coffee.com"
             val charlieDir = store.directoryFor(charlieAddr)
             val charlieReg = backend.prepareRegistration(charlieAddr, charlieDir, mocks)
-            val charlie = backend.completeRegistration(charlieReg.key, charlieReg.recovery, charlieDir, mocks)
+            val charlie = backend.completeRegistration(charlieReg.key, charlieReg.recovery, charlieDir, mocks, ::acceptDefaultChallenges)
             val charlieSlot = store.registerAccount(charlieAddr)
             val charliePass = "charlie-isolated-passphrase"
             store.sessionFor(charlieSlot.slotId).save(charlie.saveSession(charliePass), charliePass, inKeychain = false)
@@ -179,6 +187,67 @@ class LiveBridgeE2eTest {
     }
 
     @Test
+    fun serverDiscoverySecurityLifecycleAndConnectionPrefs() = runBlocking {
+        val mocks = testServers()
+        val backend = UniffiSocialBackend
+        val root = Files.createTempDirectory("socialapp-security-live-").toFile()
+        try {
+            val stamp = System.currentTimeMillis()
+            val address = "sec$stamp@coffee.com"
+            val probe = backend.probeServer("coffee.com", root.path, mocks)
+            assertEquals("coffee.com", probe.domain)
+            assertTrue(probe.protocol.isNotBlank())
+            assertTrue(probe.registrationOpen || probe.registrationInvitation)
+            assertTrue(probe.transports.isNotEmpty())
+
+            val reg = backend.prepareRegistration(address, root.path, mocks)
+            val seenQuestions = mutableListOf<ServerQuestion>()
+            val acct = backend.completeRegistration(
+                key = reg.key,
+                recovery = reg.recovery,
+                directory = root.path,
+                dnsMocks = mocks,
+                answer = { q ->
+                    seenQuestions += q
+                    acceptDefaultChallenges(q)
+                },
+            )
+            assertTrue(seenQuestions.any { it.kind == QuestionKind.Document }, "Expected real server document challenge")
+
+            val details = acct.serverDetails()
+            assertEquals("coffee.com", details.domain)
+            assertTrue(details.connected)
+            assertTrue(details.activeTransport.isNotBlank())
+            assertTrue(details.hostKeyChanges.isEmpty())
+
+            // Usage & proxy preference
+            acct.storageUsage()
+            acct.setProxyRemote(true)
+            acct.setProxyRemote(false)
+
+            // Password lifecycle: set -> update -> delete
+            assertTrue(acct.setPassword("initial-server-pass-1"))
+            assertTrue(acct.updatePassword("initial-server-pass-1", "updated-server-pass-2"))
+            assertTrue(acct.deletePassword("updated-server-pass-2"))
+
+            // OTP setup returns non-empty provisioning secret
+            val otpSecret = acct.enableOtp("")
+            assertTrue(otpSecret.isNotBlank())
+
+            // Session lifetime query
+            val lifetime = acct.sessionLifetime()
+            assertTrue(lifetime >= 0L)
+
+            // Erase status starts unscheduled
+            assertEquals(null, acct.eraseStatus())
+
+            acct.signOut()
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun fullLiveFlowAgainstTestServer() = runBlocking {
         val dnsMocks = testServers()
         val backend = UniffiSocialBackend
@@ -199,8 +268,8 @@ class LiveBridgeE2eTest {
             // 2. Register Alice & Bob
             val aliceReg = backend.prepareRegistration(aliceAddr, aliceDir, dnsMocks)
             val bobReg = backend.prepareRegistration(bobAddr, bobDir, dnsMocks)
-            val alice = backend.completeRegistration(aliceReg.key, aliceReg.recovery, aliceDir, dnsMocks)
-            val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, dnsMocks)
+            val alice = backend.completeRegistration(aliceReg.key, aliceReg.recovery, aliceDir, dnsMocks, ::acceptDefaultChallenges)
+            val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, dnsMocks, ::acceptDefaultChallenges)
             alice.setDiscoverable(true)
             bob.setDiscoverable(true)
 
@@ -369,8 +438,8 @@ class LiveBridgeE2eTest {
             val bobDir = File(tempRoot, "bob").apply { mkdirs() }.absolutePath
             val aliceReg = backend.prepareRegistration(aliceAddr, aliceDir, dnsMocks)
             val bobReg = backend.prepareRegistration(bobAddr, bobDir, dnsMocks)
-            val alice = backend.completeRegistration(aliceReg.key, aliceReg.recovery, aliceDir, dnsMocks)
-            val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, dnsMocks)
+            val alice = backend.completeRegistration(aliceReg.key, aliceReg.recovery, aliceDir, dnsMocks, ::acceptDefaultChallenges)
+            val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, dnsMocks, ::acceptDefaultChallenges)
             bob.setDiscoverable(true)
 
             suspend fun SocialAccount.texts(chat: String): List<String> {

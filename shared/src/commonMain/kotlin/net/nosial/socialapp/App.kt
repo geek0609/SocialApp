@@ -140,11 +140,19 @@ fun SocialAppRoot(
                     session = state.session,
                     store = activeStore,
                     activeSlotId = state.activeSlotId,
+                    accountPrefs = prefs,
                     idleTimeoutMinutes = prefs.idleTimeoutMinutes,
                     idleCheckIntervalMs = idleCheckIntervalMs,
                     idleTimeoutOverrideMs = idleTimeoutOverrideMs,
                     notice = state.notice,
                     onNoticeShown = { state.notice = null },
+                    onPrefsChange = { updated ->
+                        prefs = updated
+                        val slot = state.activeSlotId
+                        if (activeStore != null && slot != null) {
+                            scope.launch(Dispatchers.Default) { activeStore.savePrefs(slot, updated) }
+                        }
+                    },
                     onAccentChange = { name, color ->
                         uiSettings.accent = color
                         val slot = state.activeSlotId

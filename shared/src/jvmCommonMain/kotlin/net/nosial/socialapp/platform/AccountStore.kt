@@ -10,6 +10,9 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.Properties
 import java.util.concurrent.ConcurrentHashMap
 
@@ -133,6 +136,10 @@ actual class AccountStore actual constructor(
         AccountPrefs(
             accentName = props.getProperty(PREF_ACCENT)?.takeIf { it.isNotBlank() } ?: "Magenta",
             idleTimeoutMinutes = props.getProperty(PREF_IDLE_MIN)?.toIntOrNull()?.coerceAtLeast(0) ?: 0,
+            transport = props.getProperty(PREF_TRANSPORT)?.takeIf { it.isNotBlank() } ?: "auto",
+            timeoutSecs = props.getProperty(PREF_TIMEOUT)?.toIntOrNull()?.coerceIn(5, 120) ?: 30,
+            proxyRemote = props.getProperty(PREF_PROXY_REMOTE) == "true",
+            dnsServer = props.getProperty(PREF_DNS_SERVER).orEmpty().trim(),
         )
     }
 
@@ -142,9 +149,85 @@ actual class AccountStore actual constructor(
             val props = Properties().apply {
                 setProperty(PREF_ACCENT, prefs.accentName)
                 setProperty(PREF_IDLE_MIN, prefs.idleTimeoutMinutes.coerceAtLeast(0).toString())
+                setProperty(PREF_TRANSPORT, prefs.transport.ifBlank { "auto" })
+                setProperty(PREF_TIMEOUT, prefs.timeoutSecs.coerceIn(5, 120).toString())
+                setProperty(PREF_PROXY_REMOTE, prefs.proxyRemote.toString())
+                setProperty(PREF_DNS_SERVER, prefs.dnsServer.trim())
             }
             writePropertiesAtomically(File(dir, PREFS_FILE), props, dir, "prefs-part")
         }
+    }
+
+    actual fun recordTraffic(
+        slotId: String,
+        profile: net.nosial.socialapp.model.AccountProfile,
+    ): TrafficLedger = exclusively {
+        val dir = (if (slotId == LEGACY_SLOT) root else slotDir(slotId)).apply { mkdirs() }
+        val file = File(dir, TRAFFIC_FILE)
+        val props = readProperties(file)
+        val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val prevDay = props.getProperty("day").orEmpty()
+        var todaySent = if (prevDay == todayKey) props.getProperty("today.sent")?.toLongOrNull() ?: 0L else 0L
+        var todayRecv = if (prevDay == todayKey) props.getProperty("today.recv")?.toLongOrNull() ?: 0L else 0L
+        var totalSent = props.getProperty("all.sent")?.toLongOrNull() ?: 0L
+        var totalRecv = props.getProperty("all.recv")?.toLongOrNull() ?: 0L
+
+        val prev = lastRecordedTraffic[slotId]
+        val deltaSent = if (prev != null && profile.totalSent >= prev.first) profile.totalSent - prev.first else profile.totalSent
+        val deltaRecv = if (prev != null && profile.totalReceived >= prev.second) profile.totalReceived - prev.second else profile.totalReceived
+        lastRecordedTraffic[slotId] = profile.totalSent to profile.totalReceived
+
+        todaySent += deltaSent.coerceAtLeast(0L)
+        todayRecv += deltaRecv.coerceAtLeast(0L)
+        totalSent += deltaSent.coerceAtLeast(0L)
+        totalRecv += deltaRecv.coerceAtLeast(0L)
+
+        val prevParts = lastRecordedParts.getOrPut(slotId) { mutableMapOf() }
+        for (part in profile.parts) {
+            val prevPart = prevParts[part.domain]
+            val dS = if (prevPart != null && part.sent >= prevPart.first) part.sent - prevPart.first else part.sent
+            val dR = if (prevPart != null && part.received >= prevPart.second) part.received - prevPart.second else part.received
+            prevParts[part.domain] = part.sent to part.received
+            val curS = props.getProperty("srv.${part.domain}.sent")?.toLongOrNull() ?: 0L
+            val curR = props.getProperty("srv.${part.domain}.recv")?.toLongOrNull() ?: 0L
+            props.setProperty("srv.${part.domain}.sent", (curS + dS.coerceAtLeast(0L)).toString())
+            props.setProperty("srv.${part.domain}.recv", (curR + dR.coerceAtLeast(0L)).toString())
+        }
+
+        props.setProperty("day", todayKey)
+        props.setProperty("today.sent", todaySent.toString())
+        props.setProperty("today.recv", todayRecv.toString())
+        props.setProperty("all.sent", totalSent.toString())
+        props.setProperty("all.recv", totalRecv.toString())
+        writePropertiesAtomically(file, props, dir, "traffic-part")
+        parseLedger(props, todayKey)
+    }
+
+    actual fun trafficLedger(slotId: String): TrafficLedger = exclusively {
+        val dir = if (slotId == LEGACY_SLOT) root else slotDir(slotId)
+        val props = readProperties(File(dir, TRAFFIC_FILE))
+        val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        parseLedger(props, todayKey)
+    }
+
+    private fun parseLedger(props: Properties, todayKey: String): TrafficLedger {
+        val sameDay = props.getProperty("day") == todayKey
+        val byServer = linkedMapOf<String, Pair<Long, Long>>()
+        for (key in props.stringPropertyNames().sorted()) {
+            if (key.startsWith("srv.") && key.endsWith(".sent")) {
+                val domain = key.removePrefix("srv.").removeSuffix(".sent")
+                val s = props.getProperty(key)?.toLongOrNull() ?: 0L
+                val r = props.getProperty("srv.$domain.recv")?.toLongOrNull() ?: 0L
+                byServer[domain] = s to r
+            }
+        }
+        return TrafficLedger(
+            todaySent = if (sameDay) props.getProperty("today.sent")?.toLongOrNull() ?: 0L else 0L,
+            todayReceived = if (sameDay) props.getProperty("today.recv")?.toLongOrNull() ?: 0L else 0L,
+            allTimeSent = props.getProperty("all.sent")?.toLongOrNull() ?: 0L,
+            allTimeReceived = props.getProperty("all.recv")?.toLongOrNull() ?: 0L,
+            byServer = byServer,
+        )
     }
 
     actual suspend fun migrateLegacy(
@@ -362,8 +445,15 @@ actual class AccountStore actual constructor(
         private const val SLOT_PREFIX = "slot."
         private const val ADDR_SUFFIX = ".address"
         private const val PREFS_FILE = "prefs.properties"
+        private const val TRAFFIC_FILE = "traffic.properties"
         private const val PREF_ACCENT = "accent"
         private const val PREF_IDLE_MIN = "idle_timeout_minutes"
+        private const val PREF_TRANSPORT = "transport"
+        private const val PREF_TIMEOUT = "timeout_secs"
+        private const val PREF_PROXY_REMOTE = "proxy_remote"
+        private const val PREF_DNS_SERVER = "dns_server"
         private val monitors = ConcurrentHashMap<String, Any>()
+        private val lastRecordedTraffic = ConcurrentHashMap<String, Pair<Long, Long>>()
+        private val lastRecordedParts = ConcurrentHashMap<String, MutableMap<String, Pair<Long, Long>>>()
     }
 }

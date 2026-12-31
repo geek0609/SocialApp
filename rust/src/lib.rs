@@ -3,7 +3,7 @@ use rsocialbox::{
     client::{
         history::LocalHistory,
         inbox::{mail_folder, MailDraft, MailboxEntry, VerificationStatus},
-        Bots, ChallengeHandler, PortableStatus, RecoveryCode, SpaceMethods,
+        Bots, ChallengeHandler, Document, PortableStatus, RecoveryCode, SpaceMethods,
     },
     files::{
         portable::{ChatFile, EmbeddedFile, PortableFile, PostFile, SignedChatMessage},
@@ -869,7 +869,31 @@ fn preview_portable(file: &PortableFile, status: &str, verified: bool) -> CoreRe
     })
 }
 
-fn build_resolver(directory: &str, dns_mocks: &str) -> CoreResult<Arc<ServerResolver>> {
+fn parse_transports(transport: &str) -> Vec<TransportType> {
+    match transport.trim().to_ascii_lowercase().as_str() {
+        "tcp" => vec![TransportType::Tcp],
+        "ws" | "websocket" => vec![TransportType::WebSocket],
+        "http" | "https" => vec![TransportType::Http],
+        "h3" | "http3" | "quic" => vec![TransportType::Http3],
+        _ => SocialboxClient::preference_starting_with(TransportType::Tcp),
+    }
+}
+
+fn timeout_duration(timeout_secs: u32) -> Duration {
+    let secs = if timeout_secs == 0 { 30 } else { timeout_secs.clamp(5, 120) };
+    Duration::from_secs(secs as u64)
+}
+
+fn parse_document(kind: &str) -> CoreResult<Document> {
+    match kind.trim().to_ascii_lowercase().as_str() {
+        "terms" | "terms_of_service" | "tos" => Ok(Document::TermsOfService),
+        "privacy" | "privacy_policy" => Ok(Document::PrivacyPolicy),
+        "guidelines" | "community_guidelines" => Ok(Document::CommunityGuidelines),
+        _ => Err(err("Unknown server document type.")),
+    }
+}
+
+fn build_resolver(directory: &str, dns_server: &str, dns_mocks: &str) -> CoreResult<Arc<ServerResolver>> {
     let pins: Arc<dyn HostKeyStore> = if directory.is_empty() {
         Arc::new(MemoryHostKeyStore::default())
     } else {
@@ -877,10 +901,17 @@ fn build_resolver(directory: &str, dns_mocks: &str) -> CoreResult<Arc<ServerReso
         std::fs::create_dir_all(&dir)?;
         Arc::new(FileHostKeyStore::open(dir.join("pins.json"))?)
     };
-    let dns: Option<Arc<dyn DnsResolver>> = SystemDnsResolver::new(None)
-        .or_else(|_| SystemDnsResolver::new(Some("1.1.1.1")))
-        .ok()
-        .map(|r| Arc::new(r) as Arc<dyn DnsResolver>);
+    let custom_dns = dns_server.trim();
+    let dns: Option<Arc<dyn DnsResolver>> = if !custom_dns.is_empty() {
+        let resolver = SystemDnsResolver::new(Some(custom_dns))
+            .map_err(|e| err(format!("Invalid custom DNS server '{custom_dns}': {e}")))?;
+        Some(Arc::new(resolver) as Arc<dyn DnsResolver>)
+    } else {
+        SystemDnsResolver::new(None)
+            .or_else(|_| SystemDnsResolver::new(Some("1.1.1.1")))
+            .ok()
+            .map(|r| Arc::new(r) as Arc<dyn DnsResolver>)
+    };
     let resolver = ServerResolver::new(dns, pins);
     let mocks_path = if !dns_mocks.trim().is_empty() {
         Some(dns_mocks.trim().to_owned())
@@ -958,6 +989,68 @@ async fn close_history(client: &SocialboxClient) {
     }
 }
 
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ConnectionPrefs {
+    pub transport: String,
+    pub timeout_secs: u32,
+    pub proxy_remote: bool,
+    pub dns_server: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ServerProbeInfo {
+    pub domain: String,
+    pub protocol: String,
+    pub host_title: String,
+    pub host_description: String,
+    pub transports: Vec<String>,
+    pub capabilities: Vec<String>,
+    pub registration_open: bool,
+    pub registration_invitation: bool,
+    pub account_exists: bool,
+    pub first_contact: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct HostKeyChangeInfo {
+    pub domain: String,
+    pub pinned_count: u32,
+    pub published_count: u32,
+    pub expired: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ServerDetails {
+    pub domain: String,
+    pub protocol: String,
+    pub active_transport: String,
+    pub connected: bool,
+    pub transports: Vec<String>,
+    pub capabilities: Vec<String>,
+    pub allowed_methods_count: u32,
+    pub erase_at: Option<i64>,
+    pub session_lifetime_secs: i64,
+    pub host_key_changes: Vec<HostKeyChangeInfo>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ServerDoc {
+    pub kind: String,
+    pub title: String,
+    pub content_type: String,
+    pub content: String,
+    pub updated: i64,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct StorageUsage {
+    pub scope: String,
+    pub bytes: i64,
+    pub bytes_limit: i64,
+    pub items: i64,
+    pub items_limit: i64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum QuestionKind {
     /// The account's password.
@@ -966,6 +1059,14 @@ pub enum QuestionKind {
     NewPassword,
     /// A one-time code from the user's authenticator app.
     Code,
+    /// A server registration invitation code.
+    Invitation,
+    /// Accepting a server document (terms, privacy policy, community guidelines).
+    Document,
+    /// A profile field requested during registration.
+    ProfileField,
+    /// Any other text verification challenge.
+    Text,
 }
 
 /// What a server asks the user before it lets a session in.
@@ -974,12 +1075,18 @@ pub struct ServerQuestion {
     pub kind: QuestionKind,
     /// Whether the last answer was refused.
     pub refused: bool,
+    /// Whether the server allows skipping this challenge.
+    pub optional: bool,
+    /// Short label for the requested input or document.
+    pub label: String,
+    /// Extra detail or URL provided by the server.
+    pub detail: String,
 }
 
 #[uniffi::export(with_foreign)]
 #[async_trait::async_trait]
 pub trait Questions: Send + Sync {
-    /// The user's answer, or `None` when they cancel.
+    /// The user's answer, or `None` when they cancel or skip an optional challenge.
     async fn answer(&self, question: ServerQuestion) -> Option<String>;
 }
 
@@ -999,21 +1106,61 @@ impl SessionChallenges {
     }
 }
 
+fn describe_challenge(challenge: &Challenge) -> Option<(QuestionKind, String, String)> {
+    let url = challenge
+        .input
+        .as_ref()
+        .and_then(|i| i.url.clone())
+        .unwrap_or_default();
+    match challenge.flag {
+        SessionFlag::VerPassword => Some((QuestionKind::Password, "Account password".into(), String::new())),
+        SessionFlag::SetPassword => Some((QuestionKind::NewPassword, "Choose an account password".into(), String::new())),
+        SessionFlag::VerOtp => Some((QuestionKind::Code, "One-time code".into(), String::new())),
+        SessionFlag::VerInvitation => Some((QuestionKind::Invitation, "Invitation code".into(), String::new())),
+        SessionFlag::VerPrivacyPolicy => Some((QuestionKind::Document, "Privacy policy".into(), "privacy".into())),
+        SessionFlag::VerTermsOfService => Some((QuestionKind::Document, "Terms of service".into(), "terms".into())),
+        SessionFlag::VerCommunityGuidelines => Some((QuestionKind::Document, "Community guidelines".into(), "guidelines".into())),
+        SessionFlag::SetDisplayName => Some((QuestionKind::ProfileField, "Display name".into(), String::new())),
+        SessionFlag::SetFirstName => Some((QuestionKind::ProfileField, "First name".into(), String::new())),
+        SessionFlag::SetMiddleName => Some((QuestionKind::ProfileField, "Middle name".into(), String::new())),
+        SessionFlag::SetLastName => Some((QuestionKind::ProfileField, "Last name".into(), String::new())),
+        SessionFlag::SetEmail => Some((QuestionKind::ProfileField, "Email address".into(), String::new())),
+        SessionFlag::SetPhone => Some((QuestionKind::ProfileField, "Phone number".into(), String::new())),
+        SessionFlag::SetBirthday => Some((QuestionKind::ProfileField, "Birthday".into(), String::new())),
+        SessionFlag::SetUrl => Some((QuestionKind::ProfileField, "Website URL".into(), String::new())),
+        SessionFlag::VerEmail => Some((QuestionKind::Text, "Email verification code".into(), url)),
+        SessionFlag::VerSms => Some((QuestionKind::Text, "SMS verification code".into(), url)),
+        SessionFlag::VerPhoneCall => Some((QuestionKind::Text, "Phone verification code".into(), url)),
+        SessionFlag::VerTextCaptcha => Some((QuestionKind::Text, "Verification challenge".into(), url)),
+        SessionFlag::VerExternalUrl => Some((QuestionKind::Text, "External verification".into(), url)),
+        _ => None,
+    }
+}
+
 impl ChallengeHandler for SessionChallenges {
     fn answer<'a>(&'a self, challenge: &'a Challenge) -> BoxFuture<'a, Option<String>> {
         Box::pin(async move {
-            let kind = match challenge.flag {
-                SessionFlag::VerPassword => Some(QuestionKind::Password),
-                SessionFlag::SetPassword => Some(QuestionKind::NewPassword),
-                SessionFlag::VerOtp => Some(QuestionKind::Code),
-                _ => None,
-            };
-            if let Some(kind) = kind {
-                if challenge.optional {
-                    return None;
-                }
+            // Keep automatic display_name fallback only if optional and no interactive answer is provided;
+            // Proof of work, LogSession and LogImport are handled automatically by rSocialbox.
+            if let Some((kind, label, detail)) = describe_challenge(challenge) {
                 let refused = *locked(&self.refused) == Some(challenge.flag);
-                return self.questions.answer(ServerQuestion { kind, refused }).await;
+                let reply = self
+                    .questions
+                    .answer(ServerQuestion {
+                        kind,
+                        refused,
+                        optional: challenge.optional,
+                        label,
+                        detail,
+                    })
+                    .await;
+                if reply.is_none()
+                    && challenge.flag == SessionFlag::SetDisplayName
+                    && !challenge.optional
+                {
+                    return Some(self.display_name.clone());
+                }
+                return reply;
             }
             let input = challenge.input.as_ref()?;
             match input.kind {
@@ -1027,7 +1174,16 @@ impl ChallengeHandler for SessionChallenges {
                     if field == Some("display_name") {
                         Some(self.display_name.clone())
                     } else {
-                        None
+                        let refused = *locked(&self.refused) == Some(challenge.flag);
+                        self.questions
+                            .answer(ServerQuestion {
+                                kind: QuestionKind::Text,
+                                refused,
+                                optional: challenge.optional,
+                                label: field.unwrap_or("Server verification").to_owned(),
+                                detail: input.url.clone().unwrap_or_default(),
+                            })
+                            .await
                     }
                 }
                 _ => None,
@@ -1159,11 +1315,66 @@ pub fn seal_identity(key: Vec<u8>, password: String) -> CoreResult<Vec<u8>> {
 }
 
 #[uniffi::export]
+pub async fn probe_server(
+    address: String,
+    directory: String,
+    dns_mocks: String,
+    prefs: ConnectionPrefs,
+) -> CoreResult<ServerProbeInfo> {
+    on_rt(async move {
+        let trimmed = address.trim();
+        let addr = if trimmed.contains('@') {
+            PeerAddress::parse(trimmed)?
+        } else {
+            PeerAddress::host(trimmed)?
+        };
+        let resolver = build_resolver(&directory, &prefs.dns_server, &dns_mocks)?;
+        let probe = SocialboxClient::builder()
+            .resolver(resolver)
+            .client("SocialApp", env!("CARGO_PKG_VERSION"))
+            .transports(parse_transports(&prefs.transport))
+            .timeout(timeout_duration(prefs.timeout_secs))
+            .proxy_remote(prefs.proxy_remote)
+            .probe(&addr)
+            .await?;
+        let host_title = probe
+            .host
+            .as_ref()
+            .and_then(|h| h.display_name().map(str::to_owned))
+            .unwrap_or_default();
+        let host_description = probe
+            .host
+            .as_ref()
+            .and_then(|h| {
+                h.information
+                    .iter()
+                    .find(|f| format!("{:?}", f.name).eq_ignore_ascii_case("description"))
+                    .map(|f| f.value.clone())
+            })
+            .unwrap_or_default();
+        Ok(ServerProbeInfo {
+            domain: probe.server.domain,
+            protocol: probe.server.protocol,
+            host_title,
+            host_description,
+            transports: probe.server.transports,
+            capabilities: probe.server.capabilities,
+            registration_open: probe.registration_open,
+            registration_invitation: probe.registration_invitation,
+            account_exists: !addr.is_host() && probe.peer.is_some(),
+            first_contact: probe.first_contact,
+        })
+    })
+    .await
+}
+
+#[uniffi::export]
 pub async fn sign_in(
     key: Vec<u8>,
     password: String,
     directory: String,
     dns_mocks: String,
+    prefs: ConnectionPrefs,
     questions: Arc<dyn Questions>,
 ) -> CoreResult<Arc<Account>> {
     on_rt(async move {
@@ -1180,10 +1391,13 @@ pub async fn sign_in(
                 })?;
         let lock = lock_account(&directory, &identity.address).await?;
         let challenges = SessionChallenges::new(&identity.address, questions);
-        let resolver = build_resolver(&directory, &dns_mocks)?;
+        let resolver = build_resolver(&directory, &prefs.dns_server, &dns_mocks)?;
         let client = SocialboxClient::builder()
             .resolver(resolver)
             .client("SocialApp", env!("CARGO_PKG_VERSION"))
+            .transports(parse_transports(&prefs.transport))
+            .timeout(timeout_duration(prefs.timeout_secs))
+            .proxy_remote(prefs.proxy_remote)
             .identity(identity)
             .challenge_handler(challenges)
             .connect()
@@ -1201,16 +1415,20 @@ pub async fn prepare_registration(
     address: String,
     directory: String,
     dns_mocks: String,
+    prefs: ConnectionPrefs,
 ) -> CoreResult<Registration> {
     on_rt(async move {
         let address = PeerAddress::parse(&address)?;
-        let resolver = build_resolver(&directory, &dns_mocks)?;
+        let resolver = build_resolver(&directory, &prefs.dns_server, &dns_mocks)?;
         let probe = SocialboxClient::builder()
             .resolver(resolver)
             .client("SocialApp", env!("CARGO_PKG_VERSION"))
+            .transports(parse_transports(&prefs.transport))
+            .timeout(timeout_duration(prefs.timeout_secs))
+            .proxy_remote(prefs.proxy_remote)
             .probe(&address)
             .await?;
-        if probe.peer.is_some() || !probe.registration_open {
+        if probe.peer.is_some() || (!probe.registration_open && !probe.registration_invitation) {
             return Err(err("Registration is unavailable for this address."));
         }
         let identity = IdentityFile::generate(address);
@@ -1228,6 +1446,7 @@ pub async fn complete_registration(
     recovery: String,
     directory: String,
     dns_mocks: String,
+    prefs: ConnectionPrefs,
     questions: Arc<dyn Questions>,
 ) -> CoreResult<Arc<Account>> {
     on_rt(async move {
@@ -1235,10 +1454,13 @@ pub async fn complete_registration(
         let lock = lock_account(&directory, &identity.address).await?;
         let challenges = SessionChallenges::new(&identity.address, questions);
         let recovery_key = RecoveryCode::parse(&recovery)?.public_key();
-        let resolver = build_resolver(&directory, &dns_mocks)?;
+        let resolver = build_resolver(&directory, &prefs.dns_server, &dns_mocks)?;
         let client = SocialboxClient::builder()
             .resolver(resolver)
             .client("SocialApp", env!("CARGO_PKG_VERSION"))
+            .transports(parse_transports(&prefs.transport))
+            .timeout(timeout_duration(prefs.timeout_secs))
+            .proxy_remote(prefs.proxy_remote)
             .identity(identity)
             .recovery_key(recovery_key)
             .challenge_handler(challenges)
@@ -1258,6 +1480,7 @@ pub async fn resume_session(
     password: String,
     directory: String,
     dns_mocks: String,
+    prefs: ConnectionPrefs,
 ) -> CoreResult<Arc<Account>> {
     on_rt(async move {
         if password.is_empty() {
@@ -1270,8 +1493,9 @@ pub async fn resume_session(
             .clone()
             .ok_or_else(|| err("Account required"))?;
         let lock = lock_account(&directory, &address).await?;
-        let resolver = build_resolver(&directory, &dns_mocks)?;
+        let resolver = build_resolver(&directory, &prefs.dns_server, &dns_mocks)?;
         let client = SocialboxClient::restore(file, Some(resolver)).await?;
+        client.set_proxy_remote(prefs.proxy_remote);
         let result = attach(client.clone(), &directory, lock).await;
         if result.is_err() {
             // the session is still saved on this device, so it stays open on the server for the next try
@@ -1291,7 +1515,7 @@ pub async fn probe_https(
 ) -> CoreResult<bool> {
     on_rt(async move {
         let address = PeerAddress::parse(&address)?;
-        let resolver = build_resolver(&directory, &dns_mocks)?;
+        let resolver = build_resolver(&directory, "", &dns_mocks)?;
         let probe = SocialboxClient::builder()
             .resolver(resolver)
             .client("SocialApp", env!("CARGO_PKG_VERSION"))
@@ -1328,6 +1552,179 @@ fn device_fingerprint(key: &rsocialbox::crypto::TypedKey) -> String {
 
 #[uniffi::export]
 impl Account {
+    pub async fn server_details(&self) -> CoreResult<ServerDetails> {
+        let client = self.inner.client.clone();
+        on_rt(async move {
+            let info = client.get_server_info().await?;
+            let allowed_count = client
+                .get_allowed_methods()
+                .await
+                .map(|m| m.values().map(|v| v.len()).sum::<usize>())
+                .unwrap_or(0);
+            let erase_at = client.erase_status().await.ok().flatten();
+            let session_lifetime_secs = client.session_lifetime().await.unwrap_or(0);
+            let resolver = client.resolver();
+            let host_key_changes = resolver
+                .changed_domains()
+                .into_iter()
+                .filter_map(|domain| {
+                    resolver.host_key_change(&domain).map(|c| HostKeyChangeInfo {
+                        domain,
+                        pinned_count: count(c.pinned.len()),
+                        published_count: count(c.published.len()),
+                        expired: c.expired,
+                    })
+                })
+                .collect();
+            Ok(ServerDetails {
+                domain: info.domain,
+                protocol: info.protocol,
+                active_transport: format!("{:?}", client.transport_type()),
+                connected: client.is_connected(),
+                transports: info.transports,
+                capabilities: info.capabilities,
+                allowed_methods_count: count(allowed_count),
+                erase_at,
+                session_lifetime_secs,
+                host_key_changes,
+            })
+        })
+        .await
+    }
+
+    pub async fn server_document(&self, kind: String) -> CoreResult<ServerDoc> {
+        let client = self.inner.client.clone();
+        on_rt(async move {
+            let doc = client.get_document(parse_document(&kind)?).await?;
+            Ok(ServerDoc {
+                kind: doc.kind,
+                title: doc.title,
+                content_type: doc.content_type,
+                content: doc.content,
+                updated: doc.updated,
+            })
+        })
+        .await
+    }
+
+    pub async fn accept_server_document(&self, kind: String) -> CoreResult<bool> {
+        let client = self.inner.client.clone();
+        on_rt(async move { Ok(client.accept_document(parse_document(&kind)?).await?) }).await
+    }
+
+    pub async fn set_password(&self, password: String) -> CoreResult<bool> {
+        let client = self.inner.client.clone();
+        on_rt(async move { Ok(client.set_password(&password).await?) }).await
+    }
+
+    pub async fn update_password(&self, current: String, new_password: String) -> CoreResult<bool> {
+        let client = self.inner.client.clone();
+        on_rt(async move { Ok(client.update_password(&new_password, &current).await?) }).await
+    }
+
+    pub async fn delete_password(&self, current: String) -> CoreResult<bool> {
+        let client = self.inner.client.clone();
+        on_rt(async move {
+            Ok(client
+                .delete_password((!current.is_empty()).then_some(current.as_str()))
+                .await?)
+        })
+        .await
+    }
+
+    pub async fn enable_otp(&self, password: String) -> CoreResult<String> {
+        let client = self.inner.client.clone();
+        on_rt(async move {
+            Ok(client
+                .set_otp((!password.is_empty()).then_some(password.as_str()))
+                .await?)
+        })
+        .await
+    }
+
+    pub async fn disable_otp(&self, code: String, password: String) -> CoreResult<bool> {
+        let client = self.inner.client.clone();
+        on_rt(async move {
+            Ok(client
+                .delete_otp(
+                    (!code.is_empty()).then_some(code.as_str()),
+                    (!password.is_empty()).then_some(password.as_str()),
+                )
+                .await?)
+        })
+        .await
+    }
+
+    pub async fn session_lifetime(&self) -> CoreResult<i64> {
+        let client = self.inner.client.clone();
+        on_rt(async move { Ok(client.session_lifetime().await?) }).await
+    }
+
+    pub async fn set_session_lifetime(&self, seconds: i64) -> CoreResult<()> {
+        let client = self.inner.client.clone();
+        on_rt(async move { Ok(client.set_session_lifetime(seconds).await?) }).await
+    }
+
+    pub async fn erase_status(&self) -> CoreResult<Option<i64>> {
+        let client = self.inner.client.clone();
+        on_rt(async move { Ok(client.erase_status().await?) }).await
+    }
+
+    pub async fn schedule_erase(&self, password: String, code: String) -> CoreResult<i64> {
+        let client = self.inner.client.clone();
+        on_rt(async move {
+            Ok(client
+                .erase_account(
+                    (!password.is_empty()).then_some(password.as_str()),
+                    (!code.is_empty()).then_some(code.as_str()),
+                )
+                .await?)
+        })
+        .await
+    }
+
+    pub async fn cancel_erase(&self) -> CoreResult<bool> {
+        let client = self.inner.client.clone();
+        on_rt(async move { Ok(client.cancel_erase().await?) }).await
+    }
+
+    pub async fn storage_usage(&self) -> CoreResult<Vec<StorageUsage>> {
+        let client = self.inner.client.clone();
+        on_rt(async move {
+            let entries = client.get_usage().await?;
+            Ok(entries
+                .into_iter()
+                .map(|u| StorageUsage {
+                    scope: u.scope,
+                    bytes: u.bytes,
+                    bytes_limit: u.bytes_limit,
+                    items: u.items,
+                    items_limit: u.items_limit,
+                })
+                .collect())
+        })
+        .await
+    }
+
+    pub async fn accept_host_key_change(&self, domain: String) -> CoreResult<()> {
+        let client = self.inner.client.clone();
+        on_rt(async move {
+            let resolver = client.resolver();
+            let change = resolver
+                .host_key_change(&domain)
+                .ok_or_else(|| err("No pending host key change for this domain."))?;
+            resolver
+                .accept_host_keys(&domain, &change.published)
+                .await?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub fn set_proxy_remote(&self, enabled: bool) {
+        self.inner.client.set_proxy_remote(enabled);
+    }
+
     pub async fn devices(&self) -> CoreResult<Vec<DeviceInfo>> {
         let client = self.inner.client.clone();
         on_rt(async move {

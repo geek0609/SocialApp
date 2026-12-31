@@ -75,6 +75,25 @@ expect class DeviceSession(directory: String, keychain: DeviceKeychain = systemK
 data class AccountPrefs(
     val accentName: String = "Magenta",
     val idleTimeoutMinutes: Int = 0,
+    val transport: String = "auto",
+    val timeoutSecs: Int = 30,
+    val proxyRemote: Boolean = false,
+    val dnsServer: String = "",
+) {
+    fun toConnectionPrefs() = net.nosial.socialapp.model.ConnectionPrefs(
+        transport = transport,
+        timeoutSecs = timeoutSecs,
+        proxyRemote = proxyRemote,
+        dnsServer = dnsServer,
+    )
+}
+
+data class TrafficLedger(
+    val todaySent: Long = 0L,
+    val todayReceived: Long = 0L,
+    val allTimeSent: Long = 0L,
+    val allTimeReceived: Long = 0L,
+    val byServer: Map<String, Pair<Long, Long>> = emptyMap(),
 )
 
 data class SavedAccountSlot(
@@ -101,6 +120,8 @@ expect class AccountStore(
     fun registerAccount(address: String): SavedAccountSlot
     fun prefsFor(slotId: String): AccountPrefs
     fun savePrefs(slotId: String, prefs: AccountPrefs)
+    fun recordTraffic(slotId: String, profile: net.nosial.socialapp.model.AccountProfile): TrafficLedger
+    fun trafficLedger(slotId: String): TrafficLedger
 
     /**
      * Migrates a legacy root-level session once into its own account directory, copies local history/state,

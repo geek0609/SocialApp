@@ -98,11 +98,13 @@ import net.nosial.socialapp.model.CreatedBot
 import net.nosial.socialapp.model.FileItem
 import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.model.SocialBackend
+import net.nosial.socialapp.platform.AccountPrefs
 import net.nosial.socialapp.platform.DeviceSession
 import net.nosial.socialapp.platform.KeepResult
 import net.nosial.socialapp.platform.MIN_PASSPHRASE
 import net.nosial.socialapp.platform.PlatformBackHandler
 import net.nosial.socialapp.platform.PlatformEnv
+import net.nosial.socialapp.platform.TrafficLedger
 import net.nosial.socialapp.platform.keep
 import net.nosial.socialapp.theme.LocalAppUiSettings
 import net.nosial.socialapp.theme.SocialColors
@@ -117,6 +119,9 @@ fun MoreTab(
     backend: SocialBackend,
     wide: Boolean,
     profile: AccountProfile?,
+    trafficLedger: TrafficLedger? = null,
+    accountPrefs: AccountPrefs = AccountPrefs(),
+    onPrefsChange: ((AccountPrefs) -> Unit)? = null,
     idleTimeoutMinutes: Int = 0,
     onIdleTimeoutChange: ((Int) -> Unit)? = null,
     onLock: (() -> Unit)? = null,
@@ -255,6 +260,9 @@ fun MoreTab(
                 account = account,
                 session = session,
                 profile = profile,
+                trafficLedger = trafficLedger,
+                accountPrefs = accountPrefs,
+                onPrefsChange = onPrefsChange,
                 idleTimeoutMinutes = idleTimeoutMinutes,
                 onIdleTimeoutChange = onIdleTimeoutChange,
                 onLock = onLock,
@@ -740,6 +748,9 @@ private fun SettingsPane(
     account: SocialAccount,
     session: DeviceSession,
     profile: AccountProfile?,
+    trafficLedger: TrafficLedger?,
+    accountPrefs: AccountPrefs,
+    onPrefsChange: ((AccountPrefs) -> Unit)?,
     idleTimeoutMinutes: Int,
     onIdleTimeoutChange: ((Int) -> Unit)?,
     onLock: (() -> Unit)?,
@@ -753,6 +764,7 @@ private fun SettingsPane(
     var showSaveSessionPrompt by remember { mutableStateOf(false) }
     var confirmKeychain by remember { mutableStateOf(false) }
     var confirmForgetDevice by remember { mutableStateOf(false) }
+    var trafficPeriod by remember { mutableStateOf("Session") }
     var saved by remember(session) { mutableStateOf(session.isOpen()) }
     var asksPassphrase by remember(session) { mutableStateOf(session.needsPassphrase()) }
 
@@ -809,20 +821,55 @@ private fun SettingsPane(
                 colors = CardDefaults.cardColors(containerColor = SocialColors.CardBg),
                 modifier = Modifier.fillMaxWidth(),
             ) {
+                val shownSent = when (trafficPeriod) {
+                    "Today" -> trafficLedger?.todaySent ?: totalSent
+                    "All time" -> trafficLedger?.allTimeSent ?: totalSent
+                    else -> totalSent
+                }
+                val shownRecv = when (trafficPeriod) {
+                    "Today" -> trafficLedger?.todayReceived ?: totalRecv
+                    "All time" -> trafficLedger?.allTimeReceived ?: totalRecv
+                    else -> totalRecv
+                }
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("Connection & data usage", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "${profile?.address?.ifBlank { "Current account" } ?: "Current account"} · Current session",
+                        "${profile?.address?.ifBlank { "Current account" } ?: "Current account"} · $trafficPeriod",
                         color = SocialColors.TextMuted,
                         fontSize = 13.sp,
                     )
-                    Spacer(Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        StatBox("Sent", formatBytes(totalSent), Icons.Outlined.ArrowUpward, Modifier.weight(1f))
-                        StatBox("Received", formatBytes(totalRecv), Icons.Outlined.ArrowDownward, Modifier.weight(1f))
+                    if (trafficLedger != null) {
+                        Spacer(Modifier.height(10.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (period in listOf("Session", "Today", "All time")) {
+                                FilterChip(
+                                    selected = trafficPeriod == period,
+                                    onClick = { trafficPeriod = period },
+                                    label = { Text(period) },
+                                )
+                            }
+                        }
                     }
-                    if (profile != null && profile.parts.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        StatBox("Sent", formatBytes(shownSent), Icons.Outlined.ArrowUpward, Modifier.weight(1f))
+                        StatBox("Received", formatBytes(shownRecv), Icons.Outlined.ArrowDownward, Modifier.weight(1f))
+                    }
+                    if (trafficPeriod == "All time" && trafficLedger != null && trafficLedger.byServer.isNotEmpty()) {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp), color = SocialColors.Divider)
+                        Text("All-time per-server breakdown", color = SocialColors.TextMuted, fontSize = 13.sp)
+                        Spacer(Modifier.height(8.dp))
+                        for ((domain, totals) in trafficLedger.byServer) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(domain, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                Text("↑${formatBytes(totals.first)}  ↓${formatBytes(totals.second)}", color = SocialColors.TextMuted, fontSize = 13.sp)
+                            }
+                        }
+                    } else if (profile != null && profile.parts.isNotEmpty()) {
                         HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp), color = SocialColors.Divider)
                         Text("Per-server breakdown", color = SocialColors.TextMuted, fontSize = 13.sp)
                         Spacer(Modifier.height(8.dp))
@@ -849,6 +896,13 @@ private fun SettingsPane(
             }
 
             DeviceSettings(account)
+
+            AccountSecuritySettings(
+                account = account,
+                prefs = accountPrefs,
+                onPrefsChange = onPrefsChange,
+                onToast = onToast,
+            )
 
             Card(
                 colors = CardDefaults.cardColors(containerColor = SocialColors.CardBg),

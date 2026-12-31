@@ -14,7 +14,9 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.time.TimeSource
+import net.nosial.socialapp.platform.AccountPrefs
 import net.nosial.socialapp.platform.AccountStore
+import net.nosial.socialapp.platform.TrafficLedger
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -114,11 +116,13 @@ fun SocialShell(
     session: DeviceSession,
     store: AccountStore? = null,
     activeSlotId: String? = null,
+    accountPrefs: AccountPrefs = AccountPrefs(),
     idleTimeoutMinutes: Int = 0,
     idleCheckIntervalMs: Long = 15_000L,
     idleTimeoutOverrideMs: Long? = null,
     notice: String? = null,
     onNoticeShown: () -> Unit = {},
+    onPrefsChange: ((AccountPrefs) -> Unit)? = null,
     onAccentChange: ((String, Color) -> Unit)? = null,
     onIdleTimeoutChange: ((Int) -> Unit)? = null,
     onSwitchAccount: ((String) -> Unit)? = null,
@@ -133,6 +137,7 @@ fun SocialShell(
 
     var tab by remember { mutableIntStateOf(initialTab) }
     var profile by remember { mutableStateOf<AccountProfile?>(null) }
+    var trafficLedger by remember { mutableStateOf<TrafficLedger?>(null) }
     var signingOut by remember { mutableStateOf(false) }
     var showAccountSheet by remember { mutableStateOf(false) }
     var lastActivity by remember { mutableStateOf(TimeSource.Monotonic.markNow()) }
@@ -141,7 +146,15 @@ fun SocialShell(
     var pendingMailTo by remember { mutableStateOf<String?>(null) }
 
     fun refreshProfile() {
-        runCatching { account.profile() }.onSuccess { profile = it }
+        runCatching { account.profile() }.onSuccess { p ->
+            profile = p
+            val slot = activeSlotId
+            if (store != null && slot != null) {
+                scope.launch(Dispatchers.Default) {
+                    runCatching { store.recordTraffic(slot, p) }.onSuccess { trafficLedger = it }
+                }
+            }
+        }
     }
 
     LaunchedEffect(account) {
@@ -284,6 +297,9 @@ fun SocialShell(
                     backend = backend,
                     wide = wide,
                     profile = profile,
+                    trafficLedger = trafficLedger,
+                    accountPrefs = accountPrefs,
+                    onPrefsChange = onPrefsChange,
                     idleTimeoutMinutes = idleTimeoutMinutes,
                     onIdleTimeoutChange = onIdleTimeoutChange,
                     onLock = onLock?.let { lockFn -> { lockFn(null) } },

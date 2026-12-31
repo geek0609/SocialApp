@@ -90,11 +90,11 @@ private class MigrationStubAccount(
 private class MigrationStubBackend(
     private val onResume: (ByteArray, String, String) -> SocialAccount,
 ) : SocialBackend {
-    override suspend fun signIn(key: ByteArray, password: String, directory: String, dnsMocks: String, answer: AnswerQuestion) = error("unused")
-    override suspend fun prepareRegistration(address: String, directory: String, dnsMocks: String) = error("unused")
-    override suspend fun completeRegistration(key: ByteArray, recovery: String, directory: String, dnsMocks: String, answer: AnswerQuestion) = error("unused")
+    override suspend fun signIn(key: ByteArray, password: String, directory: String, dnsMocks: String, answer: AnswerQuestion, prefs: ConnectionPrefs) = error("unused")
+    override suspend fun prepareRegistration(address: String, directory: String, dnsMocks: String, prefs: ConnectionPrefs) = error("unused")
+    override suspend fun completeRegistration(key: ByteArray, recovery: String, directory: String, dnsMocks: String, answer: AnswerQuestion, prefs: ConnectionPrefs) = error("unused")
     override fun sealKey(key: ByteArray, password: String) = key
-    override suspend fun resumeSession(bytes: ByteArray, password: String, directory: String, dnsMocks: String) =
+    override suspend fun resumeSession(bytes: ByteArray, password: String, directory: String, dnsMocks: String, prefs: ConnectionPrefs) =
         onResume(bytes, password, directory)
     override suspend fun probeHttps(address: String, directory: String, dnsMocks: String) = true
     override fun inspectPortableFile(bytes: ByteArray, password: String) = error("unused")
@@ -197,8 +197,31 @@ class AccountStoreTest {
 
             store.sessionFor(alice.slotId).save("alice-sess".encodeToByteArray(), aliceKey, inKeychain = true)
             store.sessionFor(bob.slotId).save("bob-sess".encodeToByteArray(), bobKey, inKeychain = true)
-            store.savePrefs(alice.slotId, AccountPrefs(accentName = "Blue", idleTimeoutMinutes = 15))
+            store.savePrefs(
+                alice.slotId,
+                AccountPrefs(
+                    accentName = "Blue",
+                    idleTimeoutMinutes = 15,
+                    transport = "ws",
+                    timeoutSecs = 60,
+                    proxyRemote = true,
+                    dnsServer = "9.9.9.9",
+                ),
+            )
             store.savePrefs(bob.slotId, AccountPrefs(accentName = "Teal", idleTimeoutMinutes = 30))
+            val ledger1 = store.recordTraffic(
+                alice.slotId,
+                AccountProfile("alice@coffee.com", "coffee.com", 1000, 2000, listOf(TrafficPart("coffee.com", "Tcp", 1000, 2000))),
+            )
+            assertEquals(1000L, ledger1.todaySent)
+            assertEquals(2000L, ledger1.allTimeReceived)
+            val ledger2 = store.recordTraffic(
+                alice.slotId,
+                AccountProfile("alice@coffee.com", "coffee.com", 1500, 2600, listOf(TrafficPart("coffee.com", "Tcp", 1500, 2600))),
+            )
+            assertEquals(1500L, ledger2.todaySent)
+            assertEquals(2600L, ledger2.allTimeReceived)
+            assertEquals(1500L to 2600L, ledger2.byServer["coffee.com"])
             File(alice.directory, "local-history.dat").writeText("alice-only")
             File(bob.directory, "local-history.dat").writeText("bob-only")
 
@@ -206,8 +229,12 @@ class AccountStoreTest {
             val reopened = AccountStore(root.path, keychains)
             val accounts = reopened.listAccounts()
             assertEquals(setOf("alice@coffee.com", "bob@teapot.com"), accounts.map { it.address }.toSet())
-            assertEquals(AccountPrefs("Blue", 15), reopened.prefsFor(alice.slotId))
+            assertEquals(
+                AccountPrefs("Blue", 15, "ws", 60, true, "9.9.9.9"),
+                reopened.prefsFor(alice.slotId),
+            )
             assertEquals(AccountPrefs("Teal", 30), reopened.prefsFor(bob.slotId))
+            assertEquals(1500L, reopened.trafficLedger(alice.slotId).allTimeSent)
             assertEquals("alice-only", File(alice.directory, "local-history.dat").readText())
             assertEquals("bob-only", File(bob.directory, "local-history.dat").readText())
 

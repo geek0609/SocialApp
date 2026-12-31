@@ -778,11 +778,17 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_socialapp_core_checksum_func_probe_https(
     ): Int
+    external fun uniffi_socialapp_core_checksum_func_probe_server(
+    ): Int
     external fun uniffi_socialapp_core_checksum_func_resume_session(
     ): Int
     external fun uniffi_socialapp_core_checksum_func_seal_identity(
     ): Int
     external fun uniffi_socialapp_core_checksum_func_sign_in(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_accept_host_key_change(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_accept_server_document(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_answer_invite(
     ): Int
@@ -795,6 +801,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_socialapp_core_checksum_method_account_boards(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_bots(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_cancel_erase(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_connection_generation(
     ): Int
@@ -812,7 +820,11 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_delete_message(
     ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_delete_password(
+    ): Int
     external fun uniffi_socialapp_core_checksum_method_account_devices(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_disable_otp(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_disconnect(
     ): Int
@@ -821,6 +833,10 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_socialapp_core_checksum_method_account_download_file(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_edit_message(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_enable_otp(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_erase_status(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_export_chat(
     ): Int
@@ -862,13 +878,21 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_save_session(
     ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_schedule_erase(
+    ): Int
     external fun uniffi_socialapp_core_checksum_method_account_send_chat_file(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_send_mail(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_send_text(
     ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_server_details(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_server_document(
+    ): Int
     external fun uniffi_socialapp_core_checksum_method_account_session_id(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_session_lifetime(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_set_contact_blocked(
     ): Int
@@ -882,11 +906,21 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_set_mail_flag(
     ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_set_password(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_set_proxy_remote(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_set_session_lifetime(
+    ): Int
     external fun uniffi_socialapp_core_checksum_method_account_sign_out(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_start_chat(
     ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_storage_usage(
+    ): Int
     external fun uniffi_socialapp_core_checksum_method_account_update_contact(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_update_password(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_upload_file(
     ): Int
@@ -924,6 +958,10 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_socialapp_core_fn_free_account(`handle`: Long,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_socialapp_core_fn_method_account_accept_host_key_change(`ptr`: Long,`domain`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_accept_server_document(`ptr`: Long,`kind`: RustBuffer.ByValue,
+    ): Long
     external fun uniffi_socialapp_core_fn_method_account_answer_invite(`ptr`: Long,`id`: RustBuffer.ByValue,`accept`: Byte,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_board_directory(`ptr`: Long,`domain`: RustBuffer.ByValue,`query`: RustBuffer.ByValue,`page`: Long,
@@ -935,6 +973,8 @@ internal object UniffiLib {
     external fun uniffi_socialapp_core_fn_method_account_boards(`ptr`: Long,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_bots(`ptr`: Long,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_cancel_erase(`ptr`: Long,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_connection_generation(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Long
@@ -952,7 +992,11 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_delete_message(`ptr`: Long,`id`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,
     ): Long
+    external fun uniffi_socialapp_core_fn_method_account_delete_password(`ptr`: Long,`current`: RustBuffer.ByValue,
+    ): Long
     external fun uniffi_socialapp_core_fn_method_account_devices(`ptr`: Long,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_disable_otp(`ptr`: Long,`code`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_disconnect(`ptr`: Long,
     ): Long
@@ -961,6 +1005,10 @@ internal object UniffiLib {
     external fun uniffi_socialapp_core_fn_method_account_download_file(`ptr`: Long,`host`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_edit_message(`ptr`: Long,`id`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_enable_otp(`ptr`: Long,`password`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_erase_status(`ptr`: Long,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_export_chat(`ptr`: Long,`id`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,
     ): Long
@@ -1002,14 +1050,22 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_save_session(`ptr`: Long,`password`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_socialapp_core_fn_method_account_schedule_erase(`ptr`: Long,`password`: RustBuffer.ByValue,`code`: RustBuffer.ByValue,
+    ): Long
     external fun uniffi_socialapp_core_fn_method_account_send_chat_file(`ptr`: Long,`id`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`contentType`: RustBuffer.ByValue,`data`: RustBuffer.ByValue,`caption`: RustBuffer.ByValue,`replyTo`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_send_mail(`ptr`: Long,`to`: RustBuffer.ByValue,`subject`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`replyToId`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_send_text(`ptr`: Long,`id`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`replyTo`: RustBuffer.ByValue,
     ): Long
+    external fun uniffi_socialapp_core_fn_method_account_server_details(`ptr`: Long,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_server_document(`ptr`: Long,`kind`: RustBuffer.ByValue,
+    ): Long
     external fun uniffi_socialapp_core_fn_method_account_session_id(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_socialapp_core_fn_method_account_session_lifetime(`ptr`: Long,
+    ): Long
     external fun uniffi_socialapp_core_fn_method_account_set_contact_blocked(`ptr`: Long,`address`: RustBuffer.ByValue,`blocked`: Byte,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_set_contact_trust(`ptr`: Long,`address`: RustBuffer.ByValue,`trusted`: Byte,
@@ -1022,11 +1078,21 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_set_mail_flag(`ptr`: Long,`id`: RustBuffer.ByValue,`flag`: RustBuffer.ByValue,`value`: Byte,
     ): Long
+    external fun uniffi_socialapp_core_fn_method_account_set_password(`ptr`: Long,`password`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_set_proxy_remote(`ptr`: Long,`enabled`: Byte,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_socialapp_core_fn_method_account_set_session_lifetime(`ptr`: Long,`seconds`: Long,
+    ): Long
     external fun uniffi_socialapp_core_fn_method_account_sign_out(`ptr`: Long,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_start_chat(`ptr`: Long,`address`: RustBuffer.ByValue,
     ): Long
+    external fun uniffi_socialapp_core_fn_method_account_storage_usage(`ptr`: Long,
+    ): Long
     external fun uniffi_socialapp_core_fn_method_account_update_contact(`ptr`: Long,`address`: RustBuffer.ByValue,`displayName`: RustBuffer.ByValue,`notes`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_update_password(`ptr`: Long,`current`: RustBuffer.ByValue,`newPassword`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_upload_file(`ptr`: Long,`name`: RustBuffer.ByValue,`data`: RustBuffer.ByValue,
     ): Long
@@ -1046,7 +1112,7 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_socialapp_core_fn_func_choose_file(`title`: RustBuffer.ByValue,`saveAs`: RustBuffer.ByValue,`window`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun uniffi_socialapp_core_fn_func_complete_registration(`key`: RustBuffer.ByValue,`recovery`: RustBuffer.ByValue,`directory`: RustBuffer.ByValue,`dnsMocks`: RustBuffer.ByValue,`questions`: Long,
+    external fun uniffi_socialapp_core_fn_func_complete_registration(`key`: RustBuffer.ByValue,`recovery`: RustBuffer.ByValue,`directory`: RustBuffer.ByValue,`dnsMocks`: RustBuffer.ByValue,`prefs`: RustBuffer.ByValue,`questions`: Long,
     ): Long
     external fun uniffi_socialapp_core_fn_func_delete_device_key(`directory`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
@@ -1056,15 +1122,17 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_socialapp_core_fn_func_peek_identity_address(`key`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun uniffi_socialapp_core_fn_func_prepare_registration(`address`: RustBuffer.ByValue,`directory`: RustBuffer.ByValue,`dnsMocks`: RustBuffer.ByValue,
+    external fun uniffi_socialapp_core_fn_func_prepare_registration(`address`: RustBuffer.ByValue,`directory`: RustBuffer.ByValue,`dnsMocks`: RustBuffer.ByValue,`prefs`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_socialapp_core_fn_func_probe_https(`address`: RustBuffer.ByValue,`directory`: RustBuffer.ByValue,`dnsMocks`: RustBuffer.ByValue,
     ): Long
-    external fun uniffi_socialapp_core_fn_func_resume_session(`bytes`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`directory`: RustBuffer.ByValue,`dnsMocks`: RustBuffer.ByValue,
+    external fun uniffi_socialapp_core_fn_func_probe_server(`address`: RustBuffer.ByValue,`directory`: RustBuffer.ByValue,`dnsMocks`: RustBuffer.ByValue,`prefs`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_func_resume_session(`bytes`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`directory`: RustBuffer.ByValue,`dnsMocks`: RustBuffer.ByValue,`prefs`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_socialapp_core_fn_func_seal_identity(`key`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun uniffi_socialapp_core_fn_func_sign_in(`key`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`directory`: RustBuffer.ByValue,`dnsMocks`: RustBuffer.ByValue,`questions`: Long,
+    external fun uniffi_socialapp_core_fn_func_sign_in(`key`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`directory`: RustBuffer.ByValue,`dnsMocks`: RustBuffer.ByValue,`prefs`: RustBuffer.ByValue,`questions`: Long,
     ): Long
     external fun ffi_socialapp_core_rustbuffer_alloc(`size`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1188,7 +1256,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_socialapp_core_checksum_func_choose_file() and 0xFFFF) != 13372) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_socialapp_core_checksum_func_complete_registration() and 0xFFFF) != 50720) {
+    if ((lib.uniffi_socialapp_core_checksum_func_complete_registration() and 0xFFFF) != 42578) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_func_delete_device_key() and 0xFFFF) != 21898) {
@@ -1203,19 +1271,28 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_socialapp_core_checksum_func_peek_identity_address() and 0xFFFF) != 596) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_socialapp_core_checksum_func_prepare_registration() and 0xFFFF) != 16593) {
+    if ((lib.uniffi_socialapp_core_checksum_func_prepare_registration() and 0xFFFF) != 21361) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_func_probe_https() and 0xFFFF) != 21021) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_socialapp_core_checksum_func_resume_session() and 0xFFFF) != 1809) {
+    if ((lib.uniffi_socialapp_core_checksum_func_probe_server() and 0xFFFF) != 19992) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_func_resume_session() and 0xFFFF) != 11532) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_func_seal_identity() and 0xFFFF) != 863) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_socialapp_core_checksum_func_sign_in() and 0xFFFF) != 45023) {
+    if ((lib.uniffi_socialapp_core_checksum_func_sign_in() and 0xFFFF) != 49309) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_accept_host_key_change() and 0xFFFF) != 25555) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_accept_server_document() and 0xFFFF) != 47990) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_answer_invite() and 0xFFFF) != 24693) {
@@ -1234,6 +1311,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_bots() and 0xFFFF) != 19076) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_cancel_erase() and 0xFFFF) != 55294) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_connection_generation() and 0xFFFF) != 36743) {
@@ -1260,7 +1340,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_socialapp_core_checksum_method_account_delete_message() and 0xFFFF) != 32951) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_delete_password() and 0xFFFF) != 12243) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_socialapp_core_checksum_method_account_devices() and 0xFFFF) != 14832) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_disable_otp() and 0xFFFF) != 37563) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_disconnect() and 0xFFFF) != 5396) {
@@ -1273,6 +1359,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_edit_message() and 0xFFFF) != 58881) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_enable_otp() and 0xFFFF) != 361) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_erase_status() and 0xFFFF) != 25074) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_export_chat() and 0xFFFF) != 5127) {
@@ -1335,6 +1427,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_socialapp_core_checksum_method_account_save_session() and 0xFFFF) != 53912) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_schedule_erase() and 0xFFFF) != 62130) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_socialapp_core_checksum_method_account_send_chat_file() and 0xFFFF) != 55870) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1344,7 +1439,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_socialapp_core_checksum_method_account_send_text() and 0xFFFF) != 13306) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_server_details() and 0xFFFF) != 3885) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_server_document() and 0xFFFF) != 50374) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_socialapp_core_checksum_method_account_session_id() and 0xFFFF) != 21701) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_session_lifetime() and 0xFFFF) != 62123) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_set_contact_blocked() and 0xFFFF) != 2012) {
@@ -1365,13 +1469,28 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_socialapp_core_checksum_method_account_set_mail_flag() and 0xFFFF) != 31163) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_set_password() and 0xFFFF) != 6913) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_set_proxy_remote() and 0xFFFF) != 34513) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_set_session_lifetime() and 0xFFFF) != 57874) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_socialapp_core_checksum_method_account_sign_out() and 0xFFFF) != 29105) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_start_chat() and 0xFFFF) != 48467) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_storage_usage() and 0xFFFF) != 19002) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_socialapp_core_checksum_method_account_update_contact() and 0xFFFF) != 58968) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_update_password() and 0xFFFF) != 61214) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_upload_file() and 0xFFFF) != 8181) {
@@ -1386,7 +1505,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_socialapp_core_checksum_method_account_write_post() and 0xFFFF) != 7440) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_socialapp_core_checksum_method_questions_answer() and 0xFFFF) != 40164) {
+    if ((lib.uniffi_socialapp_core_checksum_method_questions_answer() and 0xFFFF) != 50761) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -1999,6 +2118,10 @@ public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
 
 public interface AccountInterface {
     
+    suspend fun `acceptHostKeyChange`(`domain`: kotlin.String)
+    
+    suspend fun `acceptServerDocument`(`kind`: kotlin.String): kotlin.Boolean
+    
     suspend fun `answerInvite`(`id`: kotlin.String, `accept`: kotlin.Boolean)
     
     suspend fun `boardDirectory`(`domain`: kotlin.String, `query`: kotlin.String, `page`: kotlin.Long): List<SpaceSummary>
@@ -2010,6 +2133,8 @@ public interface AccountInterface {
     suspend fun `boards`(): List<SpaceSummary>
     
     suspend fun `bots`(): List<BotSummary>
+    
+    suspend fun `cancelErase`(): kotlin.Boolean
     
     fun `connectionGeneration`(): kotlin.Long
     
@@ -2027,7 +2152,11 @@ public interface AccountInterface {
     
     suspend fun `deleteMessage`(`id`: kotlin.String, `messageId`: kotlin.String)
     
+    suspend fun `deletePassword`(`current`: kotlin.String): kotlin.Boolean
+    
     suspend fun `devices`(): List<DeviceInfo>
+    
+    suspend fun `disableOtp`(`code`: kotlin.String, `password`: kotlin.String): kotlin.Boolean
     
     suspend fun `disconnect`()
     
@@ -2036,6 +2165,10 @@ public interface AccountInterface {
     suspend fun `downloadFile`(`host`: kotlin.String, `id`: kotlin.String): kotlin.ByteArray
     
     suspend fun `editMessage`(`id`: kotlin.String, `messageId`: kotlin.String, `text`: kotlin.String)
+    
+    suspend fun `enableOtp`(`password`: kotlin.String): kotlin.String
+    
+    suspend fun `eraseStatus`(): kotlin.Long?
     
     suspend fun `exportChat`(`id`: kotlin.String, `password`: kotlin.String): ChatExport
     
@@ -2077,13 +2210,21 @@ public interface AccountInterface {
     
     fun `saveSession`(`password`: kotlin.String): kotlin.ByteArray
     
+    suspend fun `scheduleErase`(`password`: kotlin.String, `code`: kotlin.String): kotlin.Long
+    
     suspend fun `sendChatFile`(`id`: kotlin.String, `name`: kotlin.String, `contentType`: kotlin.String, `data`: kotlin.ByteArray, `caption`: kotlin.String, `replyTo`: kotlin.String)
     
     suspend fun `sendMail`(`to`: kotlin.String, `subject`: kotlin.String, `text`: kotlin.String, `replyToId`: kotlin.String)
     
     suspend fun `sendText`(`id`: kotlin.String, `text`: kotlin.String, `replyTo`: kotlin.String)
     
+    suspend fun `serverDetails`(): ServerDetails
+    
+    suspend fun `serverDocument`(`kind`: kotlin.String): ServerDoc
+    
     fun `sessionId`(): kotlin.String
+    
+    suspend fun `sessionLifetime`(): kotlin.Long
     
     suspend fun `setContactBlocked`(`address`: kotlin.String, `blocked`: kotlin.Boolean)
     
@@ -2097,11 +2238,21 @@ public interface AccountInterface {
     
     suspend fun `setMailFlag`(`id`: kotlin.String, `flag`: kotlin.String, `value`: kotlin.Boolean)
     
+    suspend fun `setPassword`(`password`: kotlin.String): kotlin.Boolean
+    
+    fun `setProxyRemote`(`enabled`: kotlin.Boolean)
+    
+    suspend fun `setSessionLifetime`(`seconds`: kotlin.Long)
+    
     suspend fun `signOut`()
     
     suspend fun `startChat`(`address`: kotlin.String): Conversation
     
+    suspend fun `storageUsage`(): List<StorageUsage>
+    
     suspend fun `updateContact`(`address`: kotlin.String, `displayName`: kotlin.String, `notes`: kotlin.String)
+    
+    suspend fun `updatePassword`(`current`: kotlin.String, `newPassword`: kotlin.String): kotlin.Boolean
     
     suspend fun `uploadFile`(`name`: kotlin.String, `data`: kotlin.ByteArray)
     
@@ -2218,6 +2369,51 @@ open class Account: Disposable, AutoCloseable, AccountInterface
                 java.lang.ref.Reference.reachabilityFence(this)
             }
         }
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `acceptHostKeyChange`(`domain`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_accept_host_key_change(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`domain`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_void(future) },
+        // lift function
+        { },
+        
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `acceptServerDocument`(`kind`: kotlin.String) : kotlin.Boolean {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_accept_server_document(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`kind`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_i8(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_i8(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_i8(future) },
+        // lift function
+        { FfiConverterBoolean.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
     }
 
     
@@ -2351,6 +2547,27 @@ open class Account: Disposable, AutoCloseable, AccountInterface
         { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
         // lift function
         { FfiConverterSequenceTypeBotSummary.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `cancelErase`() : kotlin.Boolean {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_cancel_erase(
+                uniffiHandle,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_i8(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_i8(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_i8(future) },
+        // lift function
+        { FfiConverterBoolean.lift(it) },
         // Error FFI converter
         CoreException.ErrorHandler,
     )
@@ -2535,6 +2752,28 @@ open class Account: Disposable, AutoCloseable, AccountInterface
     
     @Throws(CoreException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `deletePassword`(`current`: kotlin.String) : kotlin.Boolean {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_delete_password(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`current`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_i8(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_i8(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_i8(future) },
+        // lift function
+        { FfiConverterBoolean.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `devices`() : List<DeviceInfo> {
         return uniffiRustCallAsync(
         callWithHandle { uniffiHandle ->
@@ -2548,6 +2787,29 @@ open class Account: Disposable, AutoCloseable, AccountInterface
         { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
         // lift function
         { FfiConverterSequenceTypeDeviceInfo.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `disableOtp`(`code`: kotlin.String, `password`: kotlin.String) : kotlin.Boolean {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_disable_otp(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`code`),
+        FfiConverterString.lower(`password`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_i8(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_i8(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_i8(future) },
+        // lift function
+        { FfiConverterBoolean.lift(it) },
         // Error FFI converter
         CoreException.ErrorHandler,
     )
@@ -2641,6 +2903,49 @@ open class Account: Disposable, AutoCloseable, AccountInterface
         // lift function
         { },
         
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `enableOtp`(`password`: kotlin.String) : kotlin.String {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_enable_otp(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`password`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterString.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `eraseStatus`() : kotlin.Long? {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_erase_status(
+                uniffiHandle,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterOptionalLong.lift(it) },
         // Error FFI converter
         CoreException.ErrorHandler,
     )
@@ -3092,6 +3397,29 @@ open class Account: Disposable, AutoCloseable, AccountInterface
     
     @Throws(CoreException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `scheduleErase`(`password`: kotlin.String, `code`: kotlin.String) : kotlin.Long {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_schedule_erase(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`password`),
+        FfiConverterString.lower(`code`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_i64(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_i64(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_i64(future) },
+        // lift function
+        { FfiConverterLong.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `sendChatFile`(`id`: kotlin.String, `name`: kotlin.String, `contentType`: kotlin.String, `data`: kotlin.ByteArray, `caption`: kotlin.String, `replyTo`: kotlin.String) {
         return uniffiRustCallAsync(
         callWithHandle { uniffiHandle ->
@@ -3168,6 +3496,49 @@ open class Account: Disposable, AutoCloseable, AccountInterface
     )
     }
 
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `serverDetails`() : ServerDetails {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_server_details(
+                uniffiHandle,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeServerDetails.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `serverDocument`(`kind`: kotlin.String) : ServerDoc {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_server_document(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`kind`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeServerDoc.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
     override fun `sessionId`(): kotlin.String {
             return FfiConverterString.lift(
     callWithHandle {
@@ -3180,6 +3551,27 @@ open class Account: Disposable, AutoCloseable, AccountInterface
     )
     }
     
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `sessionLifetime`() : kotlin.Long {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_session_lifetime(
+                uniffiHandle,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_i64(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_i64(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_i64(future) },
+        // lift function
+        { FfiConverterLong.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
 
     
     @Throws(CoreException::class)
@@ -3330,6 +3722,64 @@ open class Account: Disposable, AutoCloseable, AccountInterface
     
     @Throws(CoreException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `setPassword`(`password`: kotlin.String) : kotlin.Boolean {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_set_password(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`password`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_i8(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_i8(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_i8(future) },
+        // lift function
+        { FfiConverterBoolean.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    override fun `setProxyRemote`(`enabled`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_socialapp_core_fn_method_account_set_proxy_remote(
+        it,
+        
+        FfiConverterBoolean.lower(`enabled`),_status)
+}
+    }
+    
+    
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `setSessionLifetime`(`seconds`: kotlin.Long) {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_set_session_lifetime(
+                uniffiHandle,
+                
+        FfiConverterLong.lower(`seconds`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_void(future) },
+        // lift function
+        { },
+        
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `signOut`() {
         return uniffiRustCallAsync(
         callWithHandle { uniffiHandle ->
@@ -3374,6 +3824,27 @@ open class Account: Disposable, AutoCloseable, AccountInterface
     
     @Throws(CoreException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `storageUsage`() : List<StorageUsage> {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_storage_usage(
+                uniffiHandle,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeStorageUsage.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `updateContact`(`address`: kotlin.String, `displayName`: kotlin.String, `notes`: kotlin.String) {
         return uniffiRustCallAsync(
         callWithHandle { uniffiHandle ->
@@ -3391,6 +3862,29 @@ open class Account: Disposable, AutoCloseable, AccountInterface
         // lift function
         { },
         
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `updatePassword`(`current`: kotlin.String, `newPassword`: kotlin.String) : kotlin.Boolean {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_update_password(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`current`),
+        FfiConverterString.lower(`newPassword`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_i8(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_i8(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_i8(future) },
+        // lift function
+        { FfiConverterBoolean.lift(it) },
         // Error FFI converter
         CoreException.ErrorHandler,
     )
@@ -3630,7 +4124,7 @@ public object FfiConverterTypeAccount: FfiConverter<Account, Long> {
 public interface Questions {
     
     /**
-     * The user's answer, or `None` when they cancel.
+     * The user's answer, or `None` when they cancel or skip an optional challenge.
      */
     suspend fun `answer`(`question`: ServerQuestion): kotlin.String?
     
@@ -3745,7 +4239,7 @@ open class QuestionsImpl: Disposable, AutoCloseable, Questions
 
     
     /**
-     * The user's answer, or `None` when they cancel.
+     * The user's answer, or `None` when they cancel or skip an optional challenge.
      */
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `answer`(`question`: ServerQuestion) : kotlin.String? {
@@ -4329,6 +4823,54 @@ public object FfiConverterTypeChatMessage: FfiConverterRustBuffer<ChatMessage> {
 
 
 
+data class ConnectionPrefs (
+    var `transport`: kotlin.String
+    , 
+    var `timeoutSecs`: kotlin.UInt
+    , 
+    var `proxyRemote`: kotlin.Boolean
+    , 
+    var `dnsServer`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeConnectionPrefs: FfiConverterRustBuffer<ConnectionPrefs> {
+    override fun read(buf: ByteBuffer): ConnectionPrefs {
+        return ConnectionPrefs(
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ConnectionPrefs) = (
+            FfiConverterString.allocationSize(value.`transport`) +
+            FfiConverterUInt.allocationSize(value.`timeoutSecs`) +
+            FfiConverterBoolean.allocationSize(value.`proxyRemote`) +
+            FfiConverterString.allocationSize(value.`dnsServer`)
+    )
+
+    override fun write(value: ConnectionPrefs, buf: ByteBuffer) {
+            FfiConverterString.write(value.`transport`, buf)
+            FfiConverterUInt.write(value.`timeoutSecs`, buf)
+            FfiConverterBoolean.write(value.`proxyRemote`, buf)
+            FfiConverterString.write(value.`dnsServer`, buf)
+    }
+}
+
+
+
 data class ContactItem (
     var `address`: kotlin.String
     , 
@@ -4579,6 +5121,54 @@ public object FfiConverterTypeFileItem: FfiConverterRustBuffer<FileItem> {
             FfiConverterString.write(value.`contentType`, buf)
             FfiConverterBoolean.write(value.`starred`, buf)
             FfiConverterBoolean.write(value.`trashed`, buf)
+    }
+}
+
+
+
+data class HostKeyChangeInfo (
+    var `domain`: kotlin.String
+    , 
+    var `pinnedCount`: kotlin.UInt
+    , 
+    var `publishedCount`: kotlin.UInt
+    , 
+    var `expired`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeHostKeyChangeInfo: FfiConverterRustBuffer<HostKeyChangeInfo> {
+    override fun read(buf: ByteBuffer): HostKeyChangeInfo {
+        return HostKeyChangeInfo(
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: HostKeyChangeInfo) = (
+            FfiConverterString.allocationSize(value.`domain`) +
+            FfiConverterUInt.allocationSize(value.`pinnedCount`) +
+            FfiConverterUInt.allocationSize(value.`publishedCount`) +
+            FfiConverterBoolean.allocationSize(value.`expired`)
+    )
+
+    override fun write(value: HostKeyChangeInfo, buf: ByteBuffer) {
+            FfiConverterString.write(value.`domain`, buf)
+            FfiConverterUInt.write(value.`pinnedCount`, buf)
+            FfiConverterUInt.write(value.`publishedCount`, buf)
+            FfiConverterBoolean.write(value.`expired`, buf)
     }
 }
 
@@ -4955,6 +5545,215 @@ public object FfiConverterTypeRegistration: FfiConverterRustBuffer<Registration>
 
 
 
+data class ServerDetails (
+    var `domain`: kotlin.String
+    , 
+    var `protocol`: kotlin.String
+    , 
+    var `activeTransport`: kotlin.String
+    , 
+    var `connected`: kotlin.Boolean
+    , 
+    var `transports`: List<kotlin.String>
+    , 
+    var `capabilities`: List<kotlin.String>
+    , 
+    var `allowedMethodsCount`: kotlin.UInt
+    , 
+    var `eraseAt`: kotlin.Long?
+    , 
+    var `sessionLifetimeSecs`: kotlin.Long
+    , 
+    var `hostKeyChanges`: List<HostKeyChangeInfo>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeServerDetails: FfiConverterRustBuffer<ServerDetails> {
+    override fun read(buf: ByteBuffer): ServerDetails {
+        return ServerDetails(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterSequenceTypeHostKeyChangeInfo.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ServerDetails) = (
+            FfiConverterString.allocationSize(value.`domain`) +
+            FfiConverterString.allocationSize(value.`protocol`) +
+            FfiConverterString.allocationSize(value.`activeTransport`) +
+            FfiConverterBoolean.allocationSize(value.`connected`) +
+            FfiConverterSequenceString.allocationSize(value.`transports`) +
+            FfiConverterSequenceString.allocationSize(value.`capabilities`) +
+            FfiConverterUInt.allocationSize(value.`allowedMethodsCount`) +
+            FfiConverterOptionalLong.allocationSize(value.`eraseAt`) +
+            FfiConverterLong.allocationSize(value.`sessionLifetimeSecs`) +
+            FfiConverterSequenceTypeHostKeyChangeInfo.allocationSize(value.`hostKeyChanges`)
+    )
+
+    override fun write(value: ServerDetails, buf: ByteBuffer) {
+            FfiConverterString.write(value.`domain`, buf)
+            FfiConverterString.write(value.`protocol`, buf)
+            FfiConverterString.write(value.`activeTransport`, buf)
+            FfiConverterBoolean.write(value.`connected`, buf)
+            FfiConverterSequenceString.write(value.`transports`, buf)
+            FfiConverterSequenceString.write(value.`capabilities`, buf)
+            FfiConverterUInt.write(value.`allowedMethodsCount`, buf)
+            FfiConverterOptionalLong.write(value.`eraseAt`, buf)
+            FfiConverterLong.write(value.`sessionLifetimeSecs`, buf)
+            FfiConverterSequenceTypeHostKeyChangeInfo.write(value.`hostKeyChanges`, buf)
+    }
+}
+
+
+
+data class ServerDoc (
+    var `kind`: kotlin.String
+    , 
+    var `title`: kotlin.String
+    , 
+    var `contentType`: kotlin.String
+    , 
+    var `content`: kotlin.String
+    , 
+    var `updated`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeServerDoc: FfiConverterRustBuffer<ServerDoc> {
+    override fun read(buf: ByteBuffer): ServerDoc {
+        return ServerDoc(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ServerDoc) = (
+            FfiConverterString.allocationSize(value.`kind`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterString.allocationSize(value.`contentType`) +
+            FfiConverterString.allocationSize(value.`content`) +
+            FfiConverterLong.allocationSize(value.`updated`)
+    )
+
+    override fun write(value: ServerDoc, buf: ByteBuffer) {
+            FfiConverterString.write(value.`kind`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterString.write(value.`contentType`, buf)
+            FfiConverterString.write(value.`content`, buf)
+            FfiConverterLong.write(value.`updated`, buf)
+    }
+}
+
+
+
+data class ServerProbeInfo (
+    var `domain`: kotlin.String
+    , 
+    var `protocol`: kotlin.String
+    , 
+    var `hostTitle`: kotlin.String
+    , 
+    var `hostDescription`: kotlin.String
+    , 
+    var `transports`: List<kotlin.String>
+    , 
+    var `capabilities`: List<kotlin.String>
+    , 
+    var `registrationOpen`: kotlin.Boolean
+    , 
+    var `registrationInvitation`: kotlin.Boolean
+    , 
+    var `accountExists`: kotlin.Boolean
+    , 
+    var `firstContact`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeServerProbeInfo: FfiConverterRustBuffer<ServerProbeInfo> {
+    override fun read(buf: ByteBuffer): ServerProbeInfo {
+        return ServerProbeInfo(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ServerProbeInfo) = (
+            FfiConverterString.allocationSize(value.`domain`) +
+            FfiConverterString.allocationSize(value.`protocol`) +
+            FfiConverterString.allocationSize(value.`hostTitle`) +
+            FfiConverterString.allocationSize(value.`hostDescription`) +
+            FfiConverterSequenceString.allocationSize(value.`transports`) +
+            FfiConverterSequenceString.allocationSize(value.`capabilities`) +
+            FfiConverterBoolean.allocationSize(value.`registrationOpen`) +
+            FfiConverterBoolean.allocationSize(value.`registrationInvitation`) +
+            FfiConverterBoolean.allocationSize(value.`accountExists`) +
+            FfiConverterBoolean.allocationSize(value.`firstContact`)
+    )
+
+    override fun write(value: ServerProbeInfo, buf: ByteBuffer) {
+            FfiConverterString.write(value.`domain`, buf)
+            FfiConverterString.write(value.`protocol`, buf)
+            FfiConverterString.write(value.`hostTitle`, buf)
+            FfiConverterString.write(value.`hostDescription`, buf)
+            FfiConverterSequenceString.write(value.`transports`, buf)
+            FfiConverterSequenceString.write(value.`capabilities`, buf)
+            FfiConverterBoolean.write(value.`registrationOpen`, buf)
+            FfiConverterBoolean.write(value.`registrationInvitation`, buf)
+            FfiConverterBoolean.write(value.`accountExists`, buf)
+            FfiConverterBoolean.write(value.`firstContact`, buf)
+    }
+}
+
+
+
 /**
  * What a server asks the user before it lets a session in.
  */
@@ -4965,6 +5764,21 @@ data class ServerQuestion (
      * Whether the last answer was refused.
      */
     var `refused`: kotlin.Boolean
+    , 
+    /**
+     * Whether the server allows skipping this challenge.
+     */
+    var `optional`: kotlin.Boolean
+    , 
+    /**
+     * Short label for the requested input or document.
+     */
+    var `label`: kotlin.String
+    , 
+    /**
+     * Extra detail or URL provided by the server.
+     */
+    var `detail`: kotlin.String
     
 ){
     
@@ -4983,17 +5797,26 @@ public object FfiConverterTypeServerQuestion: FfiConverterRustBuffer<ServerQuest
         return ServerQuestion(
             FfiConverterTypeQuestionKind.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
         )
     }
 
     override fun allocationSize(value: ServerQuestion) = (
             FfiConverterTypeQuestionKind.allocationSize(value.`kind`) +
-            FfiConverterBoolean.allocationSize(value.`refused`)
+            FfiConverterBoolean.allocationSize(value.`refused`) +
+            FfiConverterBoolean.allocationSize(value.`optional`) +
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterString.allocationSize(value.`detail`)
     )
 
     override fun write(value: ServerQuestion, buf: ByteBuffer) {
             FfiConverterTypeQuestionKind.write(value.`kind`, buf)
             FfiConverterBoolean.write(value.`refused`, buf)
+            FfiConverterBoolean.write(value.`optional`, buf)
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterString.write(value.`detail`, buf)
     }
 }
 
@@ -5105,6 +5928,59 @@ public object FfiConverterTypeSpaceSummary: FfiConverterRustBuffer<SpaceSummary>
             FfiConverterString.write(value.`description`, buf)
             FfiConverterLong.write(value.`count`, buf)
             FfiConverterBoolean.write(value.`isGroup`, buf)
+    }
+}
+
+
+
+data class StorageUsage (
+    var `scope`: kotlin.String
+    , 
+    var `bytes`: kotlin.Long
+    , 
+    var `bytesLimit`: kotlin.Long
+    , 
+    var `items`: kotlin.Long
+    , 
+    var `itemsLimit`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeStorageUsage: FfiConverterRustBuffer<StorageUsage> {
+    override fun read(buf: ByteBuffer): StorageUsage {
+        return StorageUsage(
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: StorageUsage) = (
+            FfiConverterString.allocationSize(value.`scope`) +
+            FfiConverterLong.allocationSize(value.`bytes`) +
+            FfiConverterLong.allocationSize(value.`bytesLimit`) +
+            FfiConverterLong.allocationSize(value.`items`) +
+            FfiConverterLong.allocationSize(value.`itemsLimit`)
+    )
+
+    override fun write(value: StorageUsage, buf: ByteBuffer) {
+            FfiConverterString.write(value.`scope`, buf)
+            FfiConverterLong.write(value.`bytes`, buf)
+            FfiConverterLong.write(value.`bytesLimit`, buf)
+            FfiConverterLong.write(value.`items`, buf)
+            FfiConverterLong.write(value.`itemsLimit`, buf)
     }
 }
 
@@ -5234,7 +6110,23 @@ enum class QuestionKind {
     /**
      * A one-time code from the user's authenticator app.
      */
-    CODE;
+    CODE,
+    /**
+     * A server registration invitation code.
+     */
+    INVITATION,
+    /**
+     * Accepting a server document (terms, privacy policy, community guidelines).
+     */
+    DOCUMENT,
+    /**
+     * A profile field requested during registration.
+     */
+    PROFILE_FIELD,
+    /**
+     * Any other text verification challenge.
+     */
+    TEXT;
 
     
 
@@ -5261,6 +6153,38 @@ public object FfiConverterTypeQuestionKind: FfiConverterRustBuffer<QuestionKind>
 }
 
 
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalLong: FfiConverterRustBuffer<kotlin.Long?> {
+    override fun read(buf: ByteBuffer): kotlin.Long? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterLong.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.Long?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterLong.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.Long?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterLong.write(value, buf)
+        }
+    }
+}
 
 
 
@@ -5552,6 +6476,34 @@ public object FfiConverterSequenceTypeFileItem: FfiConverterRustBuffer<List<File
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeHostKeyChangeInfo: FfiConverterRustBuffer<List<HostKeyChangeInfo>> {
+    override fun read(buf: ByteBuffer): List<HostKeyChangeInfo> {
+        val len = buf.getInt()
+        return List<HostKeyChangeInfo>(len) {
+            FfiConverterTypeHostKeyChangeInfo.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<HostKeyChangeInfo>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeHostKeyChangeInfo.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<HostKeyChangeInfo>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeHostKeyChangeInfo.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeMailSummary: FfiConverterRustBuffer<List<MailSummary>> {
     override fun read(buf: ByteBuffer): List<MailSummary> {
         val len = buf.getInt()
@@ -5692,6 +6644,34 @@ public object FfiConverterSequenceTypeSpaceSummary: FfiConverterRustBuffer<List<
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeStorageUsage: FfiConverterRustBuffer<List<StorageUsage>> {
+    override fun read(buf: ByteBuffer): List<StorageUsage> {
+        val len = buf.getInt()
+        return List<StorageUsage>(len) {
+            FfiConverterTypeStorageUsage.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<StorageUsage>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeStorageUsage.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<StorageUsage>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeStorageUsage.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeTrafficPart: FfiConverterRustBuffer<List<TrafficPart>> {
     override fun read(buf: ByteBuffer): List<TrafficPart> {
         val len = buf.getInt()
@@ -5741,13 +6721,14 @@ public object FfiConverterSequenceTypeTrafficPart: FfiConverterRustBuffer<List<T
 
     @Throws(CoreException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-     suspend fun `completeRegistration`(`key`: kotlin.ByteArray, `recovery`: kotlin.String, `directory`: kotlin.String, `dnsMocks`: kotlin.String, `questions`: Questions) : Account {
+     suspend fun `completeRegistration`(`key`: kotlin.ByteArray, `recovery`: kotlin.String, `directory`: kotlin.String, `dnsMocks`: kotlin.String, `prefs`: ConnectionPrefs, `questions`: Questions) : Account {
         return uniffiRustCallAsync(
         UniffiLib.uniffi_socialapp_core_fn_func_complete_registration(
         FfiConverterByteArray.lower(`key`),
         FfiConverterString.lower(`recovery`),
         FfiConverterString.lower(`directory`),
         FfiConverterString.lower(`dnsMocks`),
+        FfiConverterTypeConnectionPrefs.lower(`prefs`),
         FfiConverterTypeQuestions.lower(`questions`),),
         { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_u64(future, callback, continuation) },
         { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_u64(future, continuation) },
@@ -5818,12 +6799,13 @@ public object FfiConverterSequenceTypeTrafficPart: FfiConverterRustBuffer<List<T
 
     @Throws(CoreException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-     suspend fun `prepareRegistration`(`address`: kotlin.String, `directory`: kotlin.String, `dnsMocks`: kotlin.String) : Registration {
+     suspend fun `prepareRegistration`(`address`: kotlin.String, `directory`: kotlin.String, `dnsMocks`: kotlin.String, `prefs`: ConnectionPrefs) : Registration {
         return uniffiRustCallAsync(
         UniffiLib.uniffi_socialapp_core_fn_func_prepare_registration(
         FfiConverterString.lower(`address`),
         FfiConverterString.lower(`directory`),
-        FfiConverterString.lower(`dnsMocks`),),
+        FfiConverterString.lower(`dnsMocks`),
+        FfiConverterTypeConnectionPrefs.lower(`prefs`),),
         { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
         { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
         { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
@@ -5854,13 +6836,33 @@ public object FfiConverterSequenceTypeTrafficPart: FfiConverterRustBuffer<List<T
 
     @Throws(CoreException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-     suspend fun `resumeSession`(`bytes`: kotlin.ByteArray, `password`: kotlin.String, `directory`: kotlin.String, `dnsMocks`: kotlin.String) : Account {
+     suspend fun `probeServer`(`address`: kotlin.String, `directory`: kotlin.String, `dnsMocks`: kotlin.String, `prefs`: ConnectionPrefs) : ServerProbeInfo {
+        return uniffiRustCallAsync(
+        UniffiLib.uniffi_socialapp_core_fn_func_probe_server(
+        FfiConverterString.lower(`address`),
+        FfiConverterString.lower(`directory`),
+        FfiConverterString.lower(`dnsMocks`),
+        FfiConverterTypeConnectionPrefs.lower(`prefs`),),
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeServerProbeInfo.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+     suspend fun `resumeSession`(`bytes`: kotlin.ByteArray, `password`: kotlin.String, `directory`: kotlin.String, `dnsMocks`: kotlin.String, `prefs`: ConnectionPrefs) : Account {
         return uniffiRustCallAsync(
         UniffiLib.uniffi_socialapp_core_fn_func_resume_session(
         FfiConverterByteArray.lower(`bytes`),
         FfiConverterString.lower(`password`),
         FfiConverterString.lower(`directory`),
-        FfiConverterString.lower(`dnsMocks`),),
+        FfiConverterString.lower(`dnsMocks`),
+        FfiConverterTypeConnectionPrefs.lower(`prefs`),),
         { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_u64(future, callback, continuation) },
         { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_u64(future, continuation) },
         { future -> UniffiLib.ffi_socialapp_core_rust_future_free_u64(future) },
@@ -5889,13 +6891,14 @@ public object FfiConverterSequenceTypeTrafficPart: FfiConverterRustBuffer<List<T
 
     @Throws(CoreException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-     suspend fun `signIn`(`key`: kotlin.ByteArray, `password`: kotlin.String, `directory`: kotlin.String, `dnsMocks`: kotlin.String, `questions`: Questions) : Account {
+     suspend fun `signIn`(`key`: kotlin.ByteArray, `password`: kotlin.String, `directory`: kotlin.String, `dnsMocks`: kotlin.String, `prefs`: ConnectionPrefs, `questions`: Questions) : Account {
         return uniffiRustCallAsync(
         UniffiLib.uniffi_socialapp_core_fn_func_sign_in(
         FfiConverterByteArray.lower(`key`),
         FfiConverterString.lower(`password`),
         FfiConverterString.lower(`directory`),
         FfiConverterString.lower(`dnsMocks`),
+        FfiConverterTypeConnectionPrefs.lower(`prefs`),
         FfiConverterTypeQuestions.lower(`questions`),),
         { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_u64(future, callback, continuation) },
         { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_u64(future, continuation) },

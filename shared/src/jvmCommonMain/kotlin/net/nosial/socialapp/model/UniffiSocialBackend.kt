@@ -1,6 +1,7 @@
 package net.nosial.socialapp.model
 
 import uniffi.socialapp_core.Account
+import uniffi.socialapp_core.ConnectionPrefs as CoreConnectionPrefs
 import uniffi.socialapp_core.CoreException
 import uniffi.socialapp_core.Questions
 import uniffi.socialapp_core.completeRegistration as coreCompleteRegistration
@@ -8,6 +9,7 @@ import uniffi.socialapp_core.inspectPortableFile as coreInspectPortableFile
 import uniffi.socialapp_core.peekIdentityAddress as corePeekIdentityAddress
 import uniffi.socialapp_core.prepareRegistration as corePrepareRegistration
 import uniffi.socialapp_core.probeHttps as coreProbeHttps
+import uniffi.socialapp_core.probeServer as coreProbeServer
 import uniffi.socialapp_core.resumeSession as coreResumeSession
 import uniffi.socialapp_core.sealIdentity as coreSealIdentity
 import uniffi.socialapp_core.signIn as coreSignIn
@@ -170,34 +172,113 @@ private fun uniffi.socialapp_core.PortablePreview.toModel(): PortablePreview = P
     body = body,
 )
 
+private fun ConnectionPrefs.toCore(): CoreConnectionPrefs = CoreConnectionPrefs(
+    transport = transport,
+    timeoutSecs = timeoutSecs.coerceAtLeast(0).toUInt(),
+    proxyRemote = proxyRemote,
+    dnsServer = dnsServer,
+)
+
+private fun uniffi.socialapp_core.ServerProbeInfo.toModel(): ServerProbeInfo = ServerProbeInfo(
+    domain = domain,
+    protocol = protocol,
+    hostTitle = hostTitle,
+    hostDescription = hostDescription,
+    transports = transports,
+    capabilities = capabilities,
+    registrationOpen = registrationOpen,
+    registrationInvitation = registrationInvitation,
+    accountExists = accountExists,
+    firstContact = firstContact,
+)
+
+private fun uniffi.socialapp_core.ServerDetails.toModel(): ServerDetails = ServerDetails(
+    domain = domain,
+    protocol = protocol,
+    activeTransport = activeTransport,
+    connected = connected,
+    transports = transports,
+    capabilities = capabilities,
+    allowedMethodsCount = allowedMethodsCount.toInt(),
+    eraseAt = eraseAt,
+    sessionLifetimeSecs = sessionLifetimeSecs,
+    hostKeyChanges = hostKeyChanges.map {
+        HostKeyChangeInfo(
+            domain = it.domain,
+            pinnedCount = it.pinnedCount.toInt(),
+            publishedCount = it.publishedCount.toInt(),
+            expired = it.expired,
+        )
+    },
+)
+
+private fun uniffi.socialapp_core.ServerDoc.toModel(): ServerDoc = ServerDoc(
+    kind = kind,
+    title = title,
+    contentType = contentType,
+    content = content,
+    updated = updated,
+)
+
+private fun uniffi.socialapp_core.StorageUsage.toModel(): StorageUsage = StorageUsage(
+    scope = scope,
+    bytes = bytes,
+    bytesLimit = bytesLimit,
+    items = items,
+    itemsLimit = itemsLimit,
+)
+
 private fun AnswerQuestion.toCore(): Questions = object : Questions {
     override suspend fun answer(question: uniffi.socialapp_core.ServerQuestion): String? {
         val kind = when (question.kind) {
             uniffi.socialapp_core.QuestionKind.PASSWORD -> QuestionKind.Password
             uniffi.socialapp_core.QuestionKind.NEW_PASSWORD -> QuestionKind.NewPassword
             uniffi.socialapp_core.QuestionKind.CODE -> QuestionKind.Code
+            uniffi.socialapp_core.QuestionKind.INVITATION -> QuestionKind.Invitation
+            uniffi.socialapp_core.QuestionKind.DOCUMENT -> QuestionKind.Document
+            uniffi.socialapp_core.QuestionKind.PROFILE_FIELD -> QuestionKind.ProfileField
+            uniffi.socialapp_core.QuestionKind.TEXT -> QuestionKind.Text
         }
-        return this@toCore(ServerQuestion(kind, question.refused))
+        return this@toCore(
+            ServerQuestion(
+                kind = kind,
+                refused = question.refused,
+                optional = question.optional,
+                label = question.label,
+                detail = question.detail,
+            ),
+        )
     }
 }
 
 object UniffiSocialBackend : SocialBackend {
+    override suspend fun probeServer(
+        address: String,
+        directory: String,
+        dnsMocks: String,
+        prefs: ConnectionPrefs,
+    ): ServerProbeInfo = mapErrors {
+        coreProbeServer(address, directory, dnsMocks, prefs.toCore()).toModel()
+    }
+
     override suspend fun signIn(
         key: ByteArray,
         password: String,
         directory: String,
         dnsMocks: String,
         answer: AnswerQuestion,
+        prefs: ConnectionPrefs,
     ): SocialAccount = mapErrors {
-        UniffiSocialAccount(coreSignIn(key, password, directory, dnsMocks, answer.toCore()))
+        UniffiSocialAccount(coreSignIn(key, password, directory, dnsMocks, prefs.toCore(), answer.toCore()))
     }
 
     override suspend fun prepareRegistration(
         address: String,
         directory: String,
         dnsMocks: String,
+        prefs: ConnectionPrefs,
     ): RegistrationResult = mapErrors {
-        val reg = corePrepareRegistration(address, directory, dnsMocks)
+        val reg = corePrepareRegistration(address, directory, dnsMocks, prefs.toCore())
         RegistrationResult(key = reg.key, recovery = reg.recovery)
     }
 
@@ -207,8 +288,9 @@ object UniffiSocialBackend : SocialBackend {
         directory: String,
         dnsMocks: String,
         answer: AnswerQuestion,
+        prefs: ConnectionPrefs,
     ): SocialAccount = mapErrors {
-        UniffiSocialAccount(coreCompleteRegistration(key, recovery, directory, dnsMocks, answer.toCore()))
+        UniffiSocialAccount(coreCompleteRegistration(key, recovery, directory, dnsMocks, prefs.toCore(), answer.toCore()))
     }
 
     override fun sealKey(key: ByteArray, password: String): ByteArray = mapErrors { coreSealIdentity(key, password) }
@@ -221,8 +303,9 @@ object UniffiSocialBackend : SocialBackend {
         password: String,
         directory: String,
         dnsMocks: String,
+        prefs: ConnectionPrefs,
     ): SocialAccount = mapErrors {
-        UniffiSocialAccount(coreResumeSession(bytes, password, directory, dnsMocks))
+        UniffiSocialAccount(coreResumeSession(bytes, password, directory, dnsMocks, prefs.toCore()))
     }
 
     override suspend fun probeHttps(
@@ -239,6 +322,24 @@ object UniffiSocialBackend : SocialBackend {
 }
 
 private class UniffiSocialAccount(private val raw: Account) : SocialAccount {
+    override suspend fun serverDetails(): ServerDetails = mapErrors { raw.serverDetails().toModel() }
+    override suspend fun serverDocument(kind: String): ServerDoc = mapErrors { raw.serverDocument(kind).toModel() }
+    override suspend fun acceptServerDocument(kind: String): Boolean = mapErrors { raw.acceptServerDocument(kind) }
+    override suspend fun setPassword(password: String): Boolean = mapErrors { raw.setPassword(password) }
+    override suspend fun updatePassword(current: String, newPassword: String): Boolean =
+        mapErrors { raw.updatePassword(current, newPassword) }
+    override suspend fun deletePassword(current: String): Boolean = mapErrors { raw.deletePassword(current) }
+    override suspend fun enableOtp(password: String): String = mapErrors { raw.enableOtp(password) }
+    override suspend fun disableOtp(code: String, password: String): Boolean = mapErrors { raw.disableOtp(code, password) }
+    override suspend fun sessionLifetime(): Long = mapErrors { raw.sessionLifetime() }
+    override suspend fun setSessionLifetime(seconds: Long) = mapErrors { raw.setSessionLifetime(seconds) }
+    override suspend fun eraseStatus(): Long? = mapErrors { raw.eraseStatus() }
+    override suspend fun scheduleErase(password: String, code: String): Long = mapErrors { raw.scheduleErase(password, code) }
+    override suspend fun cancelErase(): Boolean = mapErrors { raw.cancelErase() }
+    override suspend fun storageUsage(): List<StorageUsage> = mapErrors { raw.storageUsage().map { it.toModel() } }
+    override suspend fun acceptHostKeyChange(domain: String) = mapErrors { raw.acceptHostKeyChange(domain) }
+    override fun setProxyRemote(enabled: Boolean) = mapErrors { raw.setProxyRemote(enabled) }
+
     override suspend fun devices() = mapErrors {
         raw.devices().map { DeviceInfo(it.fingerprint, it.added, it.current) }
     }

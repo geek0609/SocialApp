@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -78,8 +79,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import net.nosial.socialapp.model.ConnectionPrefs
 import net.nosial.socialapp.model.QuestionKind
 import net.nosial.socialapp.model.RegistrationResult
+import net.nosial.socialapp.model.ServerProbeInfo
 import net.nosial.socialapp.model.ServerQuestion
 import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.model.SocialBackend
@@ -102,40 +105,95 @@ private class PendingQuestion(val asked: ServerQuestion) {
 
 @Composable
 private fun QuestionDialog(pending: PendingQuestion) {
-    val refused = pending.asked.refused
+    val asked = pending.asked
+    val refused = asked.refused
+    val cancelLabel = if (asked.optional) "Skip" else "Cancel"
     val onDismiss: () -> Unit = { pending.answer.complete(null) }
     val onConfirm: (String) -> Unit = { pending.answer.complete(it) }
-    when (pending.asked.kind) {
+    when (asked.kind) {
         QuestionKind.Password -> TextPromptDialog(
-            title = "Account password",
+            title = asked.label.ifBlank { "Account password" },
             message = "This account has a password. Enter it to sign in.",
             label = "Password",
             obscure = true,
             minLength = 1,
             confirmLabel = "Continue",
+            dismissLabel = cancelLabel,
             error = if (refused) "That password is wrong." else null,
             onDismiss = onDismiss,
             onConfirm = onConfirm,
         )
         QuestionKind.NewPassword -> TextPromptDialog(
-            title = "Choose an account password",
-            message = "This server requires one. You’ll enter it each time you sign in on a new device.",
+            title = asked.label.ifBlank { "Choose an account password" },
+            message = if (asked.optional) {
+                "You can optionally protect this account with a password on new devices."
+            } else {
+                "This server requires one. You’ll enter it each time you sign in on a new device."
+            },
             label = "Password",
             confirmFieldLabel = "Confirm password",
             obscure = true,
             minLength = 1,
             confirmLabel = "Continue",
+            dismissLabel = cancelLabel,
             error = if (refused) "The server refused that password." else null,
             onDismiss = onDismiss,
             onConfirm = onConfirm,
         )
         QuestionKind.Code -> TextPromptDialog(
-            title = "One-time code",
+            title = asked.label.ifBlank { "One-time code" },
             message = "Enter the code from your authenticator app.",
             label = "Code",
             minLength = 1,
             confirmLabel = "Continue",
+            dismissLabel = cancelLabel,
             error = if (refused) "That code is wrong." else null,
+            onDismiss = onDismiss,
+            onConfirm = onConfirm,
+        )
+        QuestionKind.Invitation -> TextPromptDialog(
+            title = asked.label.ifBlank { "Invitation code" },
+            message = "This server requires an invitation code to register.",
+            label = "Invitation code",
+            minLength = 1,
+            confirmLabel = "Continue",
+            dismissLabel = cancelLabel,
+            error = if (refused) "That invitation code was refused." else null,
+            onDismiss = onDismiss,
+            onConfirm = onConfirm,
+        )
+        QuestionKind.Document -> AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(asked.label.ifBlank { "Server document" }) },
+            text = {
+                Text(
+                    "Confirm that you accept the server’s ${asked.label.ifBlank { "document" }} to continue.",
+                    color = SocialColors.TextMuted,
+                    fontSize = 13.sp,
+                )
+            },
+            dismissButton = { TextButton(onClick = onDismiss) { Text(cancelLabel) } },
+            confirmButton = { Button(onClick = { onConfirm("") }) { Text("Accept") } },
+        )
+        QuestionKind.ProfileField -> TextPromptDialog(
+            title = asked.label.ifBlank { "Profile information" },
+            message = if (asked.optional) "Optional profile detail requested by the server." else "Required by this server to finish registration.",
+            label = asked.label.ifBlank { "Value" },
+            minLength = 1,
+            confirmLabel = "Continue",
+            dismissLabel = cancelLabel,
+            error = if (refused) "The server refused that value." else null,
+            onDismiss = onDismiss,
+            onConfirm = onConfirm,
+        )
+        QuestionKind.Text -> TextPromptDialog(
+            title = asked.label.ifBlank { "Server verification" },
+            message = asked.detail.ifBlank { "Enter the verification response requested by the server." },
+            label = asked.label.ifBlank { "Response" },
+            minLength = 1,
+            confirmLabel = "Continue",
+            dismissLabel = cancelLabel,
+            error = if (refused) "That response was refused." else null,
             onDismiss = onDismiss,
             onConfirm = onConfirm,
         )
@@ -208,7 +266,18 @@ fun AccessScreen(
 
     var showAdvanced by remember { mutableStateOf(false) }
     var dnsMocksPath by remember { mutableStateOf("") }
+    var customDnsServer by remember { mutableStateOf("") }
+    var selectedTransport by remember { mutableStateOf("auto") }
+    var probeInfo by remember { mutableStateOf<ServerProbeInfo?>(null) }
     var inspectBytes by remember { mutableStateOf<ByteArray?>(null) }
+
+    fun currentConnectionPrefs(slotId: String? = selectedSlotId): ConnectionPrefs {
+        val base = if (store != null && slotId != null) store.prefsFor(slotId).toConnectionPrefs() else ConnectionPrefs()
+        return base.copy(
+            transport = if (selectedTransport != "auto") selectedTransport else base.transport,
+            dnsServer = customDnsServer.trim().ifEmpty { base.dnsServer },
+        )
+    }
 
     fun showToast(msg: String) {
         scope.launch { snackbar.showSnackbar(msg) }
@@ -219,7 +288,9 @@ fun AccessScreen(
         val pending = PendingQuestion(asked)
         question = pending
         try {
-            return pending.answer.await().also { cancelled = it == null }
+            return pending.answer.await().also {
+                if (!asked.optional && it == null) cancelled = true
+            }
         } finally {
             question = null
         }
@@ -276,6 +347,7 @@ fun AccessScreen(
                     password = secret,
                     directory = targetDir,
                     dnsMocks = dnsMocksPath.trim(),
+                    prefs = currentConnectionPrefs(slot?.slotId),
                 )
                 if (store != null && slot != null && slot.legacy) {
                     val (migratedSlot, reopened) = store.migrateLegacy(
@@ -348,6 +420,7 @@ fun AccessScreen(
                     directory = targetDir,
                     dnsMocks = dnsMocksPath.trim(),
                     answer = ::ask,
+                    prefs = currentConnectionPrefs(null),
                 )
                 val finalAddress = acct.profile().address.ifBlank { peekedAddress.orEmpty() }
                 if (store != null && finalAddress.isNotBlank()) {
@@ -367,6 +440,29 @@ fun AccessScreen(
         }
     }
 
+    fun doProbeServer() {
+        val target = regAddress.trim()
+        if (busy || target.isEmpty()) return
+        scope.launch {
+            busy = true
+            error = null
+            try {
+                val targetDir = store?.directoryFor(target) ?: PlatformEnv.appDataDir()
+                probeInfo = backend.probeServer(
+                    address = target,
+                    directory = targetDir,
+                    dnsMocks = dnsMocksPath.trim(),
+                    prefs = currentConnectionPrefs(null),
+                )
+            } catch (e: Throwable) {
+                probeInfo = null
+                error = e.message ?: "Could not reach server."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     fun doPrepareRegistration() {
         if (!regReady()) return
         scope.launch {
@@ -378,6 +474,7 @@ fun AccessScreen(
                     address = regAddress.trim(),
                     directory = targetDir,
                     dnsMocks = dnsMocksPath.trim(),
+                    prefs = currentConnectionPrefs(null),
                 )
                 pendingReg = res
                 savedKeyCopy = false
@@ -408,6 +505,7 @@ fun AccessScreen(
                     directory = targetDir,
                     dnsMocks = dnsMocksPath.trim(),
                     answer = ::ask,
+                    prefs = currentConnectionPrefs(null),
                 )
                 val finalAddress = acct.profile().address.ifBlank { addr }
                 if (store != null && finalAddress.isNotBlank()) {
@@ -701,12 +799,52 @@ fun AccessScreen(
                                     OutlinedTextField(
                                         value = regAddress,
                                         enabled = !busy,
-                                        onValueChange = { regAddress = it },
+                                        onValueChange = {
+                                            regAddress = it
+                                            probeInfo = null
+                                        },
                                         label = { Text("Address") },
                                         placeholder = { Text("name@server") },
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth(),
                                     )
+                                    OutlinedButton(
+                                        enabled = !busy && regAddress.trim().isNotEmpty(),
+                                        onClick = { doProbeServer() },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) { Text("Check server") }
+                                    probeInfo?.let { info ->
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = SocialColors.SurfaceBg,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Text(
+                                                    "${info.domain} · Protocol ${info.protocol}",
+                                                    fontWeight = FontWeight.Medium,
+                                                    fontSize = 13.sp,
+                                                )
+                                                val regState = when {
+                                                    info.accountExists -> "Address is already taken"
+                                                    info.registrationOpen -> "Registration is open"
+                                                    info.registrationInvitation -> "Invitation code required"
+                                                    else -> "Registration is closed"
+                                                }
+                                                Text(regState, color = SocialColors.TextSecondary, fontSize = 12.sp)
+                                                if (info.capabilities.isNotEmpty()) {
+                                                    Text(
+                                                        "Capabilities: ${info.capabilities.joinToString(", ")}",
+                                                        color = SocialColors.TextMuted,
+                                                        fontSize = 12.sp,
+                                                    )
+                                                }
+                                                if (info.firstContact) {
+                                                    Text("First contact with this server (host keys will be pinned).", color = SocialColors.TextMuted, fontSize = 12.sp)
+                                                }
+                                            }
+                                        }
+                                    }
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
@@ -912,14 +1050,24 @@ fun AccessScreen(
 
                 if (showAdvanced) {
                     Spacer(Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value = dnsMocksPath,
-                        onValueChange = { dnsMocksPath = it },
-                        label = { Text("DNS overrides file path (optional)") },
-                        placeholder = { Text("/path/to/dns-mocks.txt") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = customDnsServer,
+                            onValueChange = { customDnsServer = it },
+                            label = { Text("Custom DNS server (optional)") },
+                            placeholder = { Text("1.1.1.1") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = dnsMocksPath,
+                            onValueChange = { dnsMocksPath = it },
+                            label = { Text("Test DNS overrides file (optional)") },
+                            placeholder = { Text("/path/to/dns-mocks.txt") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
         }
