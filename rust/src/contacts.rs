@@ -28,6 +28,7 @@ impl Account {
     pub async fn contact_lists(&self) -> CoreResult<Vec<ContactList>> {
         let client = self.inner.client.clone();
         on_rt(async move {
+            client.sync().pull().await?;
             Ok(client.contacts().list_groups().await?.into_iter().map(|group| ContactList {
                 id: group.group_uuid.to_string(),
                 name: group.name,
@@ -58,6 +59,7 @@ impl Account {
     pub async fn delete_contact_list(&self, id: String) -> CoreResult<()> {
         let client = self.inner.client.clone();
         on_rt(async move {
+            client.sync().pull().await?;
             client.contacts().delete_group(&Uuid::parse_str(&id)?).await?;
             Ok(())
         }).await
@@ -66,6 +68,7 @@ impl Account {
     pub async fn contact_invites(&self) -> CoreResult<Vec<ContactInvite>> {
         let client = self.inner.client.clone();
         on_rt(async move {
+            client.sync().pull().await?;
             Ok(client.contacts().links().await?.into_iter().map(|link| ContactInvite {
                 id: link.pass.pass_uuid.to_string(),
                 link: link.to_string(),
@@ -117,6 +120,7 @@ impl Account {
     pub async fn contact_access(&self, address: String) -> CoreResult<ContactAccess> {
         let client = self.inner.client.clone();
         on_rt(async move {
+            client.sync().pull().await?;
             let peer = PeerAddress::parse(&address)?;
             let contacts = client.contacts();
             let contact = contacts.get(&peer).await?.ok_or_else(|| err("Contact not found"))?;

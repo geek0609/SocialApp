@@ -181,6 +181,13 @@ fun ChatsTab(
     var discoveredGroups by remember { mutableStateOf<List<SpaceSummary>>(emptyList()) }
     var selected by remember { mutableStateOf<Conversation?>(null) }
     var messages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
+    var pins by remember(account) { mutableStateOf(emptyList<String>()) }
+    var historyBefore by remember { mutableStateOf(0L) }
+    var paging by remember { mutableStateOf(false) }
+    var closing by remember { mutableStateOf<Conversation?>(null) }
+    var directoryPage by remember { mutableStateOf(0L) }
+    var directoryQuery by remember { mutableStateOf("" to "") }
+    var moreGroups by remember { mutableStateOf(false) }
     var composer by remember { mutableStateOf("") }
     var replyingTo by remember { mutableStateOf<ChatMessage?>(null) }
     var editingMessage by remember { mutableStateOf<ChatMessage?>(null) }
@@ -216,9 +223,13 @@ fun ChatsTab(
             messagesError = null
         }
         try {
-            val list = account.messages(id)
+            val page = if (chat.isGroup) account.groupHistory(id, 0) else null
+            val list = page?.messages ?: account.messages(id)
             if (selected?.id == id && current == generation) {
-                messages = list
+                if (page != null && messages.isEmpty()) historyBefore = page.before
+                val overlap = list.firstOrNull()?.id?.let { first -> messages.indexOfFirst { it.id == first } } ?: -1
+                messages = if (page != null && overlap > 0) messages.take(overlap) + list else list
+                if (page != null && overlap < 0) historyBefore = page.before
                 loadingMessages = false
                 messagesError = null
                 scope.launch { runCatching { account.markChatRead(id) } }
@@ -236,6 +247,7 @@ fun ChatsTab(
         try {
             val updated = account.refreshChats()
             conversations = updated
+            attempt { account.pinnedChats() }.onSuccess { pins = it }
             error = null
         } catch (_: Throwable) {
             error = "Unable to sync chats. Retrying…"
@@ -255,16 +267,23 @@ fun ChatsTab(
         }
         selected = row
         onVisibleChatChange(row?.id)
+        historyBefore = 0L
         messages = emptyList()
         messagesError = null
         loadingMessages = row != null
         selectedChatMuted = false
         if (row != null) {
             scope.launch {
-                selectedChatMuted = runCatching { account.isChatMuted(row.id) }.getOrDefault(false)
+                val muted = attempt { account.isChatMuted(row.id) }.getOrDefault(false)
+                if (selected?.id == row.id) selectedChatMuted = muted
             }
             scope.launch {
                 loadMessagesFor(row, showLoading = true)
+                val saved = attempt { account.chatDraft(row.id) }.getOrNull()
+                if (saved != null && selected?.id == row.id && composer.isEmpty() && editingMessage == null && replyingTo == null) {
+                    composer = saved.text
+                    replyingTo = messages.find { it.id == saved.reply }
+                }
             }
         }
     }
@@ -279,6 +298,23 @@ fun ChatsTab(
                 }
                 .onFailure { e -> onToast("Could not update mute: ${e.message}") }
         }
+    }
+
+    closing?.let { chat ->
+        AlertDialog(
+            onDismissRequest = { closing = null },
+            title = { Text("Close direct chat?") },
+            text = { Text("End this conversation with ${chat.title}?") },
+            dismissButton = { TextButton(onClick = { closing = null }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = {
+                closing = null
+                scope.launch {
+                    attempt { account.closeDirectChat(chat.id) }
+                        .onSuccess { if (selected?.id == chat.id) selectChat(null); refreshAll() }
+                        .onFailure { onToast("Could not close chat.") }
+                }
+            }) { Text("Close chat") } },
+        )
     }
 
     PlatformBackHandler(enabled = !wide && selected != null) {
@@ -302,18 +338,26 @@ fun ChatsTab(
         }
     }
 
-    fun searchGroups() {
+    fun searchGroups(next: Boolean = false) {
+        if (loadingDirectory) return
+        val query = if (next) directoryQuery else domainSearch.trim() to search.trim()
+        val page = if (next) directoryPage + 1 else 1L
+        loadingDirectory = true
         scope.launch {
-            loadingDirectory = true
-            runCatching { account.groupDirectory(domainSearch.trim(), search.trim(), 1) }
-                .onSuccess {
-                    discoveredGroups = it
-                    loadingDirectory = false
-                }
-                .onFailure {
-                    loadingDirectory = false
-                    onToast("Could not search group directory.")
-                }
+            try {
+                attempt { account.groupDirectory(query.first, query.second, page) }
+                    .onSuccess { rows ->
+                        val prior = if (next) discoveredGroups else emptyList()
+                        val combined = (prior + rows).distinctBy { it.address }
+                        moreGroups = combined.size > prior.size
+                        discoveredGroups = combined
+                        directoryPage = page
+                        directoryQuery = query
+                    }
+                    .onFailure { onToast("Could not search group directory.") }
+            } finally {
+                loadingDirectory = false
+            }
         }
     }
 
@@ -435,9 +479,10 @@ fun ChatsTab(
         }
     }
 
-    val filteredConversations = remember(conversations, filter, search) {
+    val filteredConversations = remember(conversations, filter, search, pins) {
         val q = search.trim().lowercase()
-        conversations.filter { c ->
+        val ranks = pins.withIndex().associate { it.value to it.index }
+        conversations.sortedBy { ranks[it.id] ?: Int.MAX_VALUE }.filter { c ->
             when {
                 filter == "Direct" && c.isGroup -> false
                 filter == "Groups" && !c.isGroup -> false
@@ -620,6 +665,11 @@ fun ChatsTab(
                                     },
                                 )
                             }
+                            if (moreGroups) item {
+                                TextButton(enabled = !loadingDirectory, onClick = { searchGroups(true) }) {
+                                    Text("Load more groups")
+                                }
+                            }
                         }
                     }
                 } else {
@@ -652,7 +702,7 @@ fun ChatsTab(
                                     },
                                     supportingContent = {
                                         Text(
-                                            text = if (row.isGroup) row.peer else row.state,
+                                            text = (if (row.id in pins) "Pinned · " else "") + if (row.isGroup) row.peer else row.state,
                                             color = SocialColors.TextMuted,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -680,7 +730,9 @@ fun ChatsTab(
             val byId = remember(messages) { messages.associateBy { it.id } }
             val bubbleMe = lerp(Color(0xFF141014), accent, 0.38f)
             var overflowOpen by remember { mutableStateOf(false) }
-            val listState = rememberLazyListState()
+            val listState = androidx.compose.runtime.key(chat.id) { rememberLazyListState() }
+            var searching by remember(chat.id) { mutableStateOf(false) }
+            var query by remember(chat.id) { mutableStateOf("") }
 
             Scaffold(
                 containerColor = SocialColors.BarBg,
@@ -750,6 +802,44 @@ fun ChatsTab(
                                     expanded = overflowOpen,
                                     onDismissRequest = { overflowOpen = false },
                                 ) {
+                                    DropdownMenuItem(text = { Text(if (chat.id in pins) "Unpin chat" else "Pin chat") }, onClick = {
+                                        overflowOpen = false
+                                        val pinned = chat.id !in pins
+                                        scope.launch {
+                                            attempt { account.pinConversation(chat.id, pinned) }
+                                                .onSuccess { pins = if (pinned) listOf(chat.id) + (pins - chat.id) else pins - chat.id }
+                                                .onFailure { onToast("Could not update pinned chats.") }
+                                        }
+                                    })
+                                    DropdownMenuItem(text = { Text("Search messages") }, onClick = {
+                                        overflowOpen = false
+                                        searching = true
+                                    })
+                                    if (editingMessage == null) DropdownMenuItem(text = { Text("Sync draft") }, onClick = {
+                                        overflowOpen = false
+                                        val draft = composer
+                                        val reply = replyingTo?.id.orEmpty()
+                                        scope.launch {
+                                            attempt { account.saveChatDraft(chat.id, draft, reply) }
+                                                .onSuccess { onToast(if (draft.isEmpty() && reply.isEmpty()) "Draft cleared" else "Draft saved") }
+                                                .onFailure { onToast("Could not save draft.") }
+                                        }
+                                    })
+                                    if (!chat.isGroup) {
+                                        val lastReceived = messages.lastOrNull { !it.mine }
+                                        if (lastReceived != null) DropdownMenuItem(text = { Text("Send read receipt") }, onClick = {
+                                            overflowOpen = false
+                                            scope.launch {
+                                                attempt { account.sendReadReceipt(chat.id, lastReceived.id) }
+                                                    .onSuccess { onToast("Receipt sent") }
+                                                    .onFailure { onToast("Could not send receipt.") }
+                                            }
+                                        })
+                                        DropdownMenuItem(text = { Text("Close direct chat") }, onClick = {
+                                            overflowOpen = false
+                                            closing = chat
+                                        })
+                                    }
                                     DropdownMenuItem(
                                         text = { Text("Details") },
                                         onClick = {
@@ -825,6 +915,11 @@ fun ChatsTab(
                             }
                         }
                     }
+                    if (searching) OutlinedTextField(
+                        value = query, onValueChange = { query = it }, singleLine = true,
+                        label = { Text("Search loaded messages") }, modifier = Modifier.fillMaxWidth(),
+                        trailingIcon = { TextButton(onClick = { searching = false; query = "" }) { Text("Done") } },
+                    )
                     Box(modifier = Modifier.weight(1f).fillMaxWidth().background(SocialColors.SurfaceBg)) {
                         when {
                             loadingMessages && messages.isEmpty() -> {
@@ -862,16 +957,19 @@ fun ChatsTab(
                                 )
                             }
                             else -> {
-                                val reversed = remember(messages) { messages.asReversed() }
+                                val reversed = remember(messages, query) {
+                                    val all = messages.asReversed()
+                                    if (query.isBlank()) all else all.filter { it.text.contains(query, ignoreCase = true) }
+                                }
                                 LazyColumn(
                                     state = listState,
                                     reverseLayout = true,
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                                     modifier = Modifier.fillMaxSize(),
                                 ) {
+                                    if (reversed.isEmpty()) item { Text("No matches in loaded messages") }
                                     itemsIndexed(reversed, key = { _, m -> m.id }) { revIdx, msg ->
-                                        val origIdx = messages.size - 1 - revIdx
-                                        val prev = if (origIdx > 0) messages[origIdx - 1] else null
+                                        val prev = reversed.getOrNull(revIdx + 1)
                                         val firstInGroup = prev == null || prev.author != msg.author
                                         val quoted = msg.replyTo?.let { byId[it] }
 
@@ -901,6 +999,23 @@ fun ChatsTab(
                                                 onToast("Copied link: $link")
                                             },
                                         )
+                                    }
+                                    if (chat.isGroup && historyBefore > 1) item {
+                                        TextButton(enabled = !paging, onClick = {
+                                            val cursor = historyBefore
+                                            paging = true
+                                            scope.launch {
+                                                try {
+                                                    val page = account.groupHistory(chat.id, cursor)
+                                                    if (selected?.id == chat.id && cursor == historyBefore) {
+                                                        messages = (page.messages + messages).distinctBy { it.id }
+                                                        historyBefore = page.before
+                                                    }
+                                                } catch (e: Exception) {
+                                                    onToast("Could not load older messages.")
+                                                } finally { paging = false }
+                                            }
+                                        }) { Text("Load older messages") }
                                     }
                                 }
                             }

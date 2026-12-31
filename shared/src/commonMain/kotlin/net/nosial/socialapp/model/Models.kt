@@ -437,7 +437,17 @@ data class ContactAccess(
 
 data class ProfileValue(val field: String, val value: String, val visibility: String, val present: Boolean)
 
+data class ConversationDraft(val text: String, val reply: String)
+data class HistoryPage(val messages: List<ChatMessage>, val before: Long)
+
 interface SocialAccount {
+    suspend fun pinnedChats(): List<String> = emptyList()
+    suspend fun pinConversation(id: String, pinned: Boolean): Unit = error("Pinning unavailable")
+    suspend fun chatDraft(id: String): ConversationDraft? = null
+    suspend fun saveChatDraft(id: String, text: String, reply: String) {}
+    suspend fun closeDirectChat(id: String): Unit = error("Closing unavailable")
+    suspend fun sendReadReceipt(id: String, message: String): Unit = error("Receipt unavailable")
+    suspend fun groupHistory(id: String, before: Long): HistoryPage = HistoryPage(messages(id), 0)
     suspend fun profileValues(): List<ProfileValue> = error("Profile unavailable")
     suspend fun saveProfileValue(original: ProfileValue, value: String, audience: String): Unit = error("Profile unavailable")
     suspend fun deleteProfileValue(name: String): Unit = error("Profile unavailable")

@@ -545,6 +545,20 @@ private class UniffiSocialAccount(private val raw: Account) : SocialAccount {
         raw.startChat(address).toModel()
     }
 
+    override suspend fun pinnedChats() = mapErrors { raw.pinnedChats() }
+    override suspend fun pinConversation(id: String, pinned: Boolean) = mapErrors { raw.pinConversation(id, pinned) }
+    override suspend fun chatDraft(id: String) = mapErrors {
+        raw.chatDraft(id)?.let { ConversationDraft(it.text, it.reply) }
+    }
+    override suspend fun saveChatDraft(id: String, text: String, reply: String) = mapErrors {
+        raw.saveChatDraft(id, text, reply)
+    }
+    override suspend fun closeDirectChat(id: String) = mapErrors { raw.closeDirectChat(id) }
+    override suspend fun sendReadReceipt(id: String, message: String) = mapErrors { raw.sendReadReceipt(id, message) }
+    override suspend fun groupHistory(id: String, before: Long) = mapErrors {
+        raw.groupHistory(id, before).let { page -> HistoryPage(page.messages.map { it.toModel() }, page.before) }
+    }
+
     override suspend fun messages(id: String): List<ChatMessage> = mapErrors {
         raw.messages(id).map { it.toModel() }
     }

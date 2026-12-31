@@ -101,6 +101,12 @@ fun BoardsTab(
     var feed by remember { mutableStateOf("Timeline") }
     var sort by remember { mutableStateOf("Hot") }
     var followed by remember { mutableStateOf<List<SpaceSummary>>(emptyList()) }
+    var directoryPage by remember { mutableStateOf(0L) }
+    var directoryQuery by remember { mutableStateOf("" to "") }
+    var directoryRequest by remember { mutableIntStateOf(0) }
+    var hasMoreBoards by remember { mutableStateOf(false) }
+    var postsPage by remember { mutableStateOf(0L) }
+    var hasMorePosts by remember { mutableStateOf(false) }
     var discovered by remember { mutableStateOf<List<SpaceSummary>>(emptyList()) }
     var timeline by remember { mutableStateOf<List<BoardPost>>(emptyList()) }
 
@@ -153,22 +159,27 @@ fun BoardsTab(
         }
     }
 
-    fun searchDirectory() {
+    fun searchDirectory(next: Boolean = false) {
+        val request = ++directoryRequest
+        val criteria = if (next) directoryQuery else domainSearch.trim() to search.trim()
+        val page = if (next) directoryPage + 1 else 1L
+        loading = true
         scope.launch {
-            loading = true
-            runCatching { account.boardDirectory(domainSearch.trim(), search.trim(), 1) }
-                .onSuccess {
-                    discovered = it
-                    loading = false
-                }
-                .onFailure {
-                    loading = false
-                    onToast("Could not load board directory.")
-                }
+            val result = attempt { account.boardDirectory(criteria.first, criteria.second, page) }
+            if (request != directoryRequest) return@launch
+            loading = false
+            result.onSuccess { rows ->
+                val old = if (next) discovered else emptyList()
+                discovered = (old + rows).distinctBy { it.address }
+                directoryPage = page
+                directoryQuery = criteria
+                hasMoreBoards = discovered.size > old.size
+            }.onFailure { onToast("Could not load board directory.") }
         }
     }
 
-    fun openBoard(board: SpaceSummary, targetSort: String = sort) {
+    fun openBoard(board: SpaceSummary, targetSort: String = sort, next: Boolean = false) {
+        val page = if (next) postsPage + 1 else 1L
         if (activeBoard?.address != board.address) boardPosts = emptyList()
         activeBoard = board
         activePost = null
@@ -176,12 +187,20 @@ fun BoardsTab(
         loadingBoard = true
         val request = ++boardRequest
         scope.launch {
-            val result = attempt { account.boardPosts(board.address, targetSort, 1) }
+            val result = attempt { account.boardPosts(board.address, targetSort, page) }
             if (request != boardRequest) return@launch
             loadingBoard = false
             result
-                .onSuccess { boardPosts = it }
-                .onFailure { e -> boardError = e.message ?: "The server did not answer." }
+                .onSuccess { rows ->
+                    val old = if (next) boardPosts else emptyList()
+                    boardPosts = (old + rows).distinctBy { it.id }
+                    postsPage = page
+                    hasMorePosts = boardPosts.size > old.size
+                }
+                .onFailure { e ->
+                    if (next) onToast("Could not load more posts.")
+                    else boardError = e.message ?: "The server did not answer."
+                }
         }
     }
 
@@ -364,6 +383,9 @@ fun BoardsTab(
                                     },
                                     modifier = Modifier.clickable { openBoard(b) },
                                 )
+                            }
+                            if (hasMoreBoards) item {
+                                TextButton(enabled = !loading, onClick = { searchDirectory(true) }) { Text("Load more boards") }
                             }
                         }
                     }
@@ -677,6 +699,11 @@ fun BoardsTab(
                                         onOpen = { openPost(p) },
                                         onVote = { v -> vote(p, v) },
                                     )
+                                }
+                                if (hasMorePosts) item {
+                                    TextButton(enabled = !loadingBoard, onClick = { openBoard(board, next = true) }) {
+                                        Text("Load more posts")
+                                    }
                                 }
                             }
                         }

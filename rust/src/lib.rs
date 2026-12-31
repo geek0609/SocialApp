@@ -40,6 +40,7 @@ use uuid::Uuid;
 
 mod contacts;
 mod profile;
+mod conversations;
 uniffi::setup_scaffolding!();
 
 /// Files pass through memory whole, and rSocialbox holds at most this much of one.
@@ -5001,7 +5002,7 @@ impl AccountInner {
         } else if let Ok(uuid) = Uuid::parse_str(trimmed) {
             if let Ok(Some(view)) = chats.direct(&uuid).await {
                 if let Some(latest) = view.messages.iter().map(|m| m.seq).max() {
-                    let _ = chats.mark_read(trimmed, latest).await;
+                    chats.mark_read(&rsocialbox::objects::direct_chat(&uuid), latest).await?;
                 }
             }
         }

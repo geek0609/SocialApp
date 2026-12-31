@@ -1165,6 +1165,42 @@ class SocialAppUiTest {
     }
 
     @Test
+    fun boardDirectoryAndPostsKeepPreviousPages() = withSession { session ->
+        val account = object : SocialAccount by FakeAccount() {
+            override suspend fun boardDirectory(domain: String, query: String, page: Long) =
+                listOf(SpaceSummary("!board$page@coffee.com", "Board $page", "Example", 2, false))
+
+            override suspend fun boardPosts(address: String, sort: String, page: Long) =
+                listOf(post("post$page", "Post $page"))
+        }
+        runComposeUiTest {
+            showApp(session, account, tab = 2)
+            onNodeWithText("Discover").performClick()
+            onNodeWithText("Load more boards").performClick()
+            onNodeWithText("Board 1").assertIsDisplayed()
+            onNodeWithText("Board 2").performClick()
+            onNodeWithText("Load more posts").performClick()
+            onNodeWithText("Post 1").assertIsDisplayed()
+            onNodeWithText("Post 2").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun groupDirectoryKeepsPageOne() = withSession { session ->
+        val account = object : SocialAccount by FakeAccount() {
+            override suspend fun groupDirectory(domain: String, query: String, page: Long) =
+                listOf(SpaceSummary("#group$page@coffee.com", "Group $page", "Example", 2, false))
+        }
+        runComposeUiTest {
+            showApp(session, account)
+            onNodeWithText("Discover").performClick()
+            onNodeWithText("Load more groups").performClick()
+            onNodeWithText("Group 1").assertIsDisplayed()
+            onNodeWithText("Group 2").assertIsDisplayed()
+        }
+    }
+
+    @Test
     fun openChatAndDraftSurviveResize() = withSession { session ->
         runComposeUiTest {
             var width by mutableStateOf(410.dp)
