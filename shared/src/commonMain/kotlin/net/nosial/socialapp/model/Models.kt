@@ -287,7 +287,43 @@ data class StorageUsage(
     val itemsLimit: Long,
 )
 
+data class AccountDelta(
+    val seq: Long,
+    val kind: String,
+    val stream: String,
+    val cursor: Long,
+    val reset: Boolean,
+)
+
+data class OutboxItem(
+    val id: String,
+    val domain: String,
+    val method: String,
+    val created: Long,
+)
+
+data class SyncStatus(
+    val connected: Boolean,
+    val historyUnlocked: Boolean,
+    val lastSyncedMs: Long,
+    val pendingOutbox: Int,
+    val directGapDays: Int,
+    val retainedMailCount: Int,
+)
+
 interface SocialAccount {
+    suspend fun waitUpdates(afterSeq: Long, timeoutMs: Int = 20_000): List<AccountDelta> = emptyList()
+    suspend fun syncStatus(): SyncStatus = SyncStatus(
+        connected = true,
+        historyUnlocked = true,
+        lastSyncedMs = 0L,
+        pendingOutbox = 0,
+        directGapDays = 0,
+        retainedMailCount = 0,
+    )
+    fun pendingOutbox(): List<OutboxItem> = emptyList()
+    suspend fun retryOutbox(): Int = 0
+    suspend fun reconcileHistory(): Int = 0
     suspend fun serverDetails(): ServerDetails = ServerDetails(
         domain = profile().domain,
         protocol = "1.0",
@@ -460,6 +496,22 @@ interface SocialBackend {
         dnsMocks: String = "",
         prefs: ConnectionPrefs = ConnectionPrefs(),
     ): SocialAccount
+
+    suspend fun openOfflineSession(
+        bytes: ByteArray,
+        password: String,
+        directory: String,
+        dnsMocks: String = "",
+        prefs: ConnectionPrefs = ConnectionPrefs(),
+    ): SocialAccount = resumeSession(bytes, password, directory, dnsMocks, prefs)
+
+    suspend fun openKeptHistory(
+        key: ByteArray,
+        password: String,
+        directory: String,
+        dnsMocks: String = "",
+        prefs: ConnectionPrefs = ConnectionPrefs(),
+    ): SocialAccount = error("Offline history is unavailable")
 
     suspend fun probeHttps(
         address: String,

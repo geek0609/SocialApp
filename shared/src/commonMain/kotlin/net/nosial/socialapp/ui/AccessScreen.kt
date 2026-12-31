@@ -377,6 +377,36 @@ fun AccessScreen(
         }
     }
 
+    fun doOpenOffline() {
+        if (busy) return
+        scope.launch {
+            busy = true
+            error = null
+            try {
+                val slot = selectedSlot
+                val targetSession = activeSession
+                val targetDir = slot?.directory ?: PlatformEnv.appDataDir()
+                val typed = targetSession.needsPassphrase()
+                val (bytes, secret) = withContext(Dispatchers.Default) {
+                    targetSession.read() to if (typed) unlockPass.text.toString() else targetSession.savedKey()
+                }
+                val acct = backend.openOfflineSession(
+                    bytes = bytes,
+                    password = secret,
+                    directory = targetDir,
+                    dnsMocks = dnsMocksPath.trim(),
+                    prefs = currentConnectionPrefs(slot?.slotId),
+                )
+                targetSession.markUnlocked(bytes, secret)
+                finishAuth(acct, slot?.slotId, targetSession, "Opened retained local history offline.")
+            } catch (e: Throwable) {
+                error = e.message ?: "Could not open local history offline."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     LaunchedEffect(activeSession, selectedSlotId, startInSignIn) {
         if (!startInSignIn && openSaved && hasSavedSession && !unlockNeedsPassphrase) doUnlock()
     }
@@ -733,6 +763,15 @@ fun AccessScreen(
                                             Spacer(Modifier.width(6.dp))
                                         }
                                         Text(if (unlockNeedsPassphrase) "Unlock" else "Open")
+                                    }
+                                }
+                                if (!error.isNullOrBlank()) {
+                                    OutlinedButton(
+                                        enabled = !busy && (!unlockNeedsPassphrase || unlockPass.text.isNotEmpty()),
+                                        onClick = { doOpenOffline() },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text("Open offline history")
                                     }
                                 }
                             }

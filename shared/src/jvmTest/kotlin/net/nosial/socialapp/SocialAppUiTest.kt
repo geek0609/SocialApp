@@ -305,7 +305,47 @@ private class FakeAccount(
     override suspend fun verifyPortableFile(bytes: ByteArray, password: String): PortablePreview =
         PortablePreview("mail", true, "Confirmed", "Hello", "From alice", "Body")
 
-    override suspend fun refreshChats(): List<Conversation> = chatsList
+    var retryOutboxCalls = 0
+    var reconcileHistoryCalls = 0
+    var fakeSyncStatus = SyncStatus(
+        connected = true,
+        historyUnlocked = true,
+        lastSyncedMs = 0L,
+        pendingOutbox = 0,
+        directGapDays = 0,
+        retainedMailCount = 0,
+    )
+    var pendingDeltas: MutableList<AccountDelta> = mutableListOf()
+    var refreshChatsCalls = 0
+
+    override suspend fun waitUpdates(afterSeq: Long, timeoutMs: Int): List<AccountDelta> {
+        val next = pendingDeltas.filter { it.seq > afterSeq }
+        if (next.isNotEmpty()) {
+            pendingDeltas.removeAll { it.seq <= next.maxOf { d -> d.seq } }
+            return next
+        }
+        delay(50)
+        return emptyList()
+    }
+
+    override suspend fun syncStatus(): SyncStatus = fakeSyncStatus
+
+    override suspend fun retryOutbox(): Int {
+        retryOutboxCalls++
+        fakeSyncStatus = fakeSyncStatus.copy(pendingOutbox = 0)
+        return 2
+    }
+
+    override suspend fun reconcileHistory(): Int {
+        reconcileHistoryCalls++
+        fakeSyncStatus = fakeSyncStatus.copy(directGapDays = 0)
+        return 1
+    }
+
+    override suspend fun refreshChats(): List<Conversation> {
+        refreshChatsCalls++
+        return chatsList
+    }
     override suspend fun startChat(address: String): Conversation = chatsList.first()
     override suspend fun messages(id: String): List<ChatMessage> = onMessages?.invoke(id) ?: chatMessages
     override suspend fun downloadChatFile(chatId: String, fileId: String): ByteArray = ByteArray(0)
@@ -1412,6 +1452,38 @@ class SocialAppUiTest {
             }
             onNodeWithText("Done").performClick()
             assertEquals(1, account.otpEnabledCount)
+        }
+    }
+
+    @Test
+    fun liveUpdatesRefreshChatsAndShowOfflineOutboxControls() = withSession { session ->
+        val account = FakeAccount().apply {
+            fakeSyncStatus = SyncStatus(
+                connected = false,
+                historyUnlocked = true,
+                lastSyncedMs = 1_798_500_000_000L,
+                pendingOutbox = 2,
+                directGapDays = 1,
+                retainedMailCount = 3,
+            )
+        }
+        runComposeUiTest {
+            setContent {
+                SocialAppRoot(
+                    backend = FakeBackend(resumedAccount = account),
+                    initialAccount = account,
+                    session = session,
+                    useCustomFont = false,
+                )
+            }
+            waitUntil(timeoutMillis = 5_000) { account.refreshChatsCalls >= 1 }
+            account.pendingDeltas.add(AccountDelta(seq = 1L, kind = "direct", stream = "direct", cursor = 10L, reset = false))
+            waitUntil(timeoutMillis = 5_000) { account.refreshChatsCalls >= 2 }
+            onNodeWithText("Offline — showing local history · 2 queued send(s) · History gaps detected").assertIsDisplayed()
+            onNodeWithText("Retry").performClick()
+            waitUntil(timeoutMillis = 5_000) { account.retryOutboxCalls == 1 }
+            onNodeWithText("Sync devices").performClick()
+            waitUntil(timeoutMillis = 5_000) { account.reconcileHistoryCalls == 1 }
         }
     }
 }

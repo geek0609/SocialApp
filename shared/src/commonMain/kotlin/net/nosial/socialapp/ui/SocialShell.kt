@@ -89,6 +89,7 @@ import kotlinx.coroutines.withContext
 import net.nosial.socialapp.model.AccountProfile
 import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.model.SocialBackend
+import net.nosial.socialapp.model.SyncStatus
 import net.nosial.socialapp.platform.DeviceSession
 import net.nosial.socialapp.theme.LocalAppUiSettings
 import net.nosial.socialapp.theme.SocialColors
@@ -138,6 +139,9 @@ fun SocialShell(
     var tab by remember { mutableIntStateOf(initialTab) }
     var profile by remember { mutableStateOf<AccountProfile?>(null) }
     var trafficLedger by remember { mutableStateOf<TrafficLedger?>(null) }
+    var syncStatus by remember { mutableStateOf<SyncStatus?>(null) }
+    var chatRevision by remember { mutableIntStateOf(0) }
+    var inboxRevision by remember { mutableIntStateOf(0) }
     var signingOut by remember { mutableStateOf(false) }
     var showAccountSheet by remember { mutableStateOf(false) }
     var lastActivity by remember { mutableStateOf(TimeSource.Monotonic.markNow()) }
@@ -159,6 +163,44 @@ fun SocialShell(
 
     LaunchedEffect(account) {
         refreshProfile()
+        runCatching { account.syncStatus() }.onSuccess { syncStatus = it }
+    }
+
+    // Account-scoped live update follower backed by Keeper's durable delta hub (replaces 8s polling).
+    LaunchedEffect(account) {
+        var seq = 0L
+        while (true) {
+            val deltas = runCatching { account.waitUpdates(seq, 20_000) }.getOrNull()
+            if (deltas == null) {
+                delay(2_000)
+                continue
+            }
+            if (deltas.isNotEmpty()) {
+                seq = maxOf(seq, deltas.maxOf { it.seq })
+                var touchChats = false
+                var touchInbox = false
+                var touchProfile = false
+                for (delta in deltas) {
+                    when (delta.kind) {
+                        "direct", "space", "outbox" -> touchChats = true
+                        "inbox" -> touchInbox = true
+                        "account" -> touchProfile = true
+                        "reset", "resync" -> {
+                            touchChats = true
+                            touchInbox = true
+                            touchProfile = true
+                        }
+                    }
+                }
+                if (touchChats) chatRevision++
+                if (touchInbox) inboxRevision++
+                if (touchProfile) refreshProfile()
+            } else {
+                // Keep empty-returning fakes from tight-looping while still responsive to real streams.
+                delay(1_000)
+            }
+            runCatching { account.syncStatus() }.onSuccess { syncStatus = it }
+        }
     }
 
     LaunchedEffect(notice) {
@@ -261,6 +303,30 @@ fun SocialShell(
                     accountAvatar = mobileAvatarSlot,
                     pendingPeer = pendingChatPeer,
                     onConsumedPendingPeer = { pendingChatPeer = null },
+                    liveRevision = chatRevision,
+                    syncStatus = syncStatus,
+                    onRetryOutbox = {
+                        scope.launch {
+                            runCatching { account.retryOutbox() }
+                                .onSuccess { sent ->
+                                    showToast(if (sent > 0) "Sent $sent queued item(s)." else "No queued sends ready yet.")
+                                    chatRevision++
+                                    runCatching { account.syncStatus() }.onSuccess { syncStatus = it }
+                                }
+                                .onFailure { e -> showToast(e.message ?: "Retry failed.") }
+                        }
+                    },
+                    onReconcileHistory = {
+                        scope.launch {
+                            runCatching { account.reconcileHistory() }
+                                .onSuccess { count ->
+                                    showToast(if (count > 0) "Recovered $count missed message(s)." else "Checked devices for missed messages.")
+                                    if (count > 0) chatRevision++
+                                    runCatching { account.syncStatus() }.onSuccess { syncStatus = it }
+                                }
+                                .onFailure { e -> showToast(e.message ?: "Sync check failed.") }
+                        }
+                    },
                     onToast = ::showToast,
                 )
                 1 -> InboxTab(
@@ -269,6 +335,7 @@ fun SocialShell(
                     accountAvatar = mobileAvatarSlot,
                     pendingComposeTo = pendingMailTo,
                     onConsumedPendingCompose = { pendingMailTo = null },
+                    liveRevision = inboxRevision,
                     onToast = ::showToast,
                 )
                 2 -> BoardsTab(

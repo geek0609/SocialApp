@@ -111,7 +111,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.nosial.socialapp.model.ChatAttachment
@@ -121,6 +120,7 @@ import net.nosial.socialapp.model.Conversation
 import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.model.SpaceDetails
 import net.nosial.socialapp.model.SpaceSummary
+import net.nosial.socialapp.model.SyncStatus
 import net.nosial.socialapp.platform.PlatformBackHandler
 import net.nosial.socialapp.platform.PlatformEnv
 import net.nosial.socialapp.theme.LocalAppUiSettings
@@ -157,6 +157,10 @@ fun ChatsTab(
     accountAvatar: (@Composable () -> Unit)?,
     pendingPeer: String?,
     onConsumedPendingPeer: () -> Unit,
+    liveRevision: Int = 0,
+    syncStatus: SyncStatus? = null,
+    onRetryOutbox: (() -> Unit)? = null,
+    onReconcileHistory: (() -> Unit)? = null,
     onToast: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -384,11 +388,8 @@ fun ChatsTab(
         }
     }
 
-    LaunchedEffect(account) {
-        while (true) {
-            refreshAll()
-            delay(8_000)
-        }
+    LaunchedEffect(account, liveRevision) {
+        refreshAll()
     }
 
     LaunchedEffect(pendingPeer) {
@@ -439,6 +440,57 @@ fun ChatsTab(
                         if (t == "Discover") searchGroups()
                     },
                 )
+                if (syncStatus != null && (!syncStatus.connected || syncStatus.pendingOutbox > 0 || syncStatus.directGapDays > 0)) {
+                    Surface(
+                        color = SocialColors.CardBg,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = buildString {
+                                        if (!syncStatus.connected) append("Offline — showing local history")
+                                        if (syncStatus.pendingOutbox > 0) {
+                                            if (isNotEmpty()) append(" · ")
+                                            append("${syncStatus.pendingOutbox} queued send(s)")
+                                        }
+                                        if (syncStatus.directGapDays > 0) {
+                                            if (isNotEmpty()) append(" · ")
+                                            append("History gaps detected")
+                                        }
+                                    },
+                                    color = SocialColors.TextSecondary,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (syncStatus.pendingOutbox > 0 && onRetryOutbox != null) {
+                                    TextButton(onClick = onRetryOutbox, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                        Text("Retry", fontSize = 12.sp)
+                                    }
+                                }
+                                if (syncStatus.directGapDays > 0 && onReconcileHistory != null) {
+                                    TextButton(onClick = onReconcileHistory, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                        Text("Sync devices", fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                            if (syncStatus.lastSyncedMs > 0L) {
+                                Text(
+                                    "Last synced ${PlatformEnv.formatTimestamp(syncStatus.lastSyncedMs)}",
+                                    color = SocialColors.TextMuted,
+                                    fontSize = 11.sp,
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = SocialColors.Divider)
+                }
                 if (error != null) {
                     Surface(
                         color = SocialColors.Danger.copy(alpha = 0.12f),

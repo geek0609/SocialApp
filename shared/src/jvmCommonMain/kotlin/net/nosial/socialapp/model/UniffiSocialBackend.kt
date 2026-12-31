@@ -6,6 +6,8 @@ import uniffi.socialapp_core.CoreException
 import uniffi.socialapp_core.Questions
 import uniffi.socialapp_core.completeRegistration as coreCompleteRegistration
 import uniffi.socialapp_core.inspectPortableFile as coreInspectPortableFile
+import uniffi.socialapp_core.openKeptHistory as coreOpenKeptHistory
+import uniffi.socialapp_core.openOfflineSession as coreOpenOfflineSession
 import uniffi.socialapp_core.peekIdentityAddress as corePeekIdentityAddress
 import uniffi.socialapp_core.prepareRegistration as corePrepareRegistration
 import uniffi.socialapp_core.probeHttps as coreProbeHttps
@@ -228,6 +230,30 @@ private fun uniffi.socialapp_core.StorageUsage.toModel(): StorageUsage = Storage
     itemsLimit = itemsLimit,
 )
 
+private fun uniffi.socialapp_core.AccountDelta.toModel(): AccountDelta = AccountDelta(
+    seq = seq.toLong(),
+    kind = kind,
+    stream = stream,
+    cursor = cursor,
+    reset = reset,
+)
+
+private fun uniffi.socialapp_core.OutboxItem.toModel(): OutboxItem = OutboxItem(
+    id = id,
+    domain = domain,
+    method = method,
+    created = created,
+)
+
+private fun uniffi.socialapp_core.SyncStatus.toModel(): SyncStatus = SyncStatus(
+    connected = connected,
+    historyUnlocked = historyUnlocked,
+    lastSyncedMs = lastSyncedMs,
+    pendingOutbox = pendingOutbox.toInt(),
+    directGapDays = directGapDays.toInt(),
+    retainedMailCount = retainedMailCount.toInt(),
+)
+
 private fun AnswerQuestion.toCore(): Questions = object : Questions {
     override suspend fun answer(question: uniffi.socialapp_core.ServerQuestion): String? {
         val kind = when (question.kind) {
@@ -308,6 +334,26 @@ object UniffiSocialBackend : SocialBackend {
         UniffiSocialAccount(coreResumeSession(bytes, password, directory, dnsMocks, prefs.toCore()))
     }
 
+    override suspend fun openOfflineSession(
+        bytes: ByteArray,
+        password: String,
+        directory: String,
+        dnsMocks: String,
+        prefs: ConnectionPrefs,
+    ): SocialAccount = mapErrors {
+        UniffiSocialAccount(coreOpenOfflineSession(bytes, password, directory, dnsMocks, prefs.toCore()))
+    }
+
+    override suspend fun openKeptHistory(
+        key: ByteArray,
+        password: String,
+        directory: String,
+        dnsMocks: String,
+        prefs: ConnectionPrefs,
+    ): SocialAccount = mapErrors {
+        UniffiSocialAccount(coreOpenKeptHistory(key, password, directory, dnsMocks, prefs.toCore()))
+    }
+
     override suspend fun probeHttps(
         address: String,
         directory: String,
@@ -322,6 +368,16 @@ object UniffiSocialBackend : SocialBackend {
 }
 
 private class UniffiSocialAccount(private val raw: Account) : SocialAccount {
+    override suspend fun waitUpdates(afterSeq: Long, timeoutMs: Int): List<AccountDelta> = mapErrors {
+        raw.waitUpdates(afterSeq.coerceAtLeast(0L).toULong(), timeoutMs.coerceIn(50, 30_000).toUInt())
+            .map { it.toModel() }
+    }
+
+    override suspend fun syncStatus(): SyncStatus = mapErrors { raw.syncStatus().toModel() }
+    override fun pendingOutbox(): List<OutboxItem> = mapErrors { raw.pendingOutbox().map { it.toModel() } }
+    override suspend fun retryOutbox(): Int = mapErrors { raw.retryOutbox().toInt() }
+    override suspend fun reconcileHistory(): Int = mapErrors { raw.reconcileHistory().toInt() }
+
     override suspend fun serverDetails(): ServerDetails = mapErrors { raw.serverDetails().toModel() }
     override suspend fun serverDocument(kind: String): ServerDoc = mapErrors { raw.serverDocument(kind).toModel() }
     override suspend fun acceptServerDocument(kind: String): Boolean = mapErrors { raw.acceptServerDocument(kind) }

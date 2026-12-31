@@ -248,6 +248,75 @@ class LiveBridgeE2eTest {
     }
 
     @Test
+    fun liveUpdateStreamOfflineHistoryAndReconcileWork() = runBlocking {
+        val mocks = testServers()
+        val backend = UniffiSocialBackend
+        val root = Files.createTempDirectory("socialapp-m02-live-").toFile()
+        try {
+            val stamp = System.currentTimeMillis()
+            val aliceDir = root.resolve("alice").apply { mkdirs() }.absolutePath
+            val bobDir = root.resolve("bob").apply { mkdirs() }.absolutePath
+            val aliceAddr = "m02a_$stamp@coffee.com"
+            val bobAddr = "m02b_$stamp@coffee.com"
+
+            val aliceReg = backend.prepareRegistration(aliceAddr, aliceDir, mocks)
+            val bobReg = backend.prepareRegistration(bobAddr, bobDir, mocks)
+            val alice = backend.completeRegistration(aliceReg.key, aliceReg.recovery, aliceDir, mocks, ::acceptDefaultChallenges)
+            val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, mocks, ::acceptDefaultChallenges)
+            bob.setDiscoverable(true)
+
+            val chat = alice.startChat(bobAddr)
+            alice.sendText(chat.id, "Saved before offline restart")
+            val invite = bob.mailbox("All").first { bob.openMail(it.id).kind == "chat_invite" }
+            bob.answerInvite(invite.id, true)
+            val bobChat = bob.refreshChats().single { it.peer == aliceAddr }
+            assertTrue(bob.messages(bobChat.id).any { it.text == "Saved before offline restart" })
+
+            // Save Alice's session and disconnect (simulating process death)
+            val pass = "m02-offline-passphrase"
+            val savedAlice = alice.saveSession(pass)
+            alice.disconnect()
+
+            // Open Alice's retained local history immediately via openOfflineSession
+            val aliceOffline = backend.openOfflineSession(savedAlice, pass, aliceDir, mocks)
+            val offlineChats = aliceOffline.refreshChats()
+            assertTrue(offlineChats.any { it.peer == bobAddr })
+            val offlineChatId = offlineChats.single { it.peer == bobAddr }.id
+            assertTrue(aliceOffline.messages(offlineChatId).any { it.text == "Saved before offline restart" })
+            aliceOffline.disconnect()
+
+            // Also verify openKeptHistory opens retained local history with .sbkey alone
+            val aliceKept = backend.openKeptHistory(aliceReg.key, "", aliceDir, mocks)
+            val keptChats = aliceKept.refreshChats()
+            assertTrue(keptChats.any { it.peer == bobAddr })
+            aliceKept.disconnect()
+
+            // Reconnect Alice online and verify Keeper publishes a live delta to Bob when Alice sends a message
+            val aliceOnline = backend.resumeSession(savedAlice, pass, aliceDir, mocks)
+            val status = bob.syncStatus()
+            assertTrue(status.connected)
+            assertTrue(status.historyUnlocked)
+            assertEquals(0, status.pendingOutbox)
+
+            val baseline = bob.waitUpdates(0L, 150)
+            val startSeq = baseline.maxOfOrNull { it.seq } ?: 0L
+            aliceOnline.sendText(offlineChatId, "Live delta delivery check")
+            val liveDeltas = bob.waitUpdates(startSeq, 10_000)
+            assertTrue(liveDeltas.isNotEmpty(), "Expected live AccountDelta from Keeper without 8s polling")
+            assertTrue(bob.messages(bobChat.id).any { it.text == "Live delta delivery check" })
+
+            // Reconcile history & retry outbox succeed cleanly
+            bob.reconcileHistory()
+            assertEquals(0, bob.retryOutbox())
+
+            aliceOnline.signOut()
+            bob.signOut()
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun fullLiveFlowAgainstTestServer() = runBlocking {
         val dnsMocks = testServers()
         val backend = UniffiSocialBackend

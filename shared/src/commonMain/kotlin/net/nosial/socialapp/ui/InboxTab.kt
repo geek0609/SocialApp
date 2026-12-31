@@ -120,6 +120,7 @@ fun InboxTab(
     accountAvatar: (@Composable () -> Unit)?,
     pendingComposeTo: String?,
     onConsumedPendingCompose: () -> Unit,
+    liveRevision: Int = 0,
     onToast: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -191,7 +192,7 @@ fun InboxTab(
         }
     }
 
-    LaunchedEffect(account) {
+    LaunchedEffect(account, liveRevision) {
         loadMailbox()
     }
 

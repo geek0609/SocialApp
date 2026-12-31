@@ -3,7 +3,7 @@ use rsocialbox::{
     client::{
         history::LocalHistory,
         inbox::{mail_folder, MailDraft, MailboxEntry, VerificationStatus},
-        Bots, ChallengeHandler, Document, PortableStatus, RecoveryCode, SpaceMethods,
+        Bots, ChallengeHandler, Document, PortableStatus, RecoveryCode, SpaceMethods, StreamUpdate,
     },
     files::{
         portable::{ChatFile, EmbeddedFile, PortableFile, PostFile, SignedChatMessage},
@@ -23,13 +23,13 @@ use rsocialbox::{
     },
     BoxFuture, SocialboxClient,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs::{File, OpenOptions, TryLockError};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
-use tokio::sync::Semaphore;
+use tokio::sync::{Notify, Semaphore};
 use tokio::task::{JoinHandle, JoinSet};
 use uuid::Uuid;
 
@@ -358,10 +358,149 @@ struct AccountInner {
     keeper: Arc<Keeper>,
 }
 
-/// Keeps the account's streams in the local history while the account is open.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AccountDelta {
+    pub seq: u64,
+    pub kind: String,
+    pub stream: String,
+    pub cursor: i64,
+    pub reset: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct OutboxItem {
+    pub id: String,
+    pub domain: String,
+    pub method: String,
+    pub created: i64,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SyncStatus {
+    pub connected: bool,
+    pub history_unlocked: bool,
+    pub last_synced_ms: i64,
+    pub pending_outbox: u32,
+    pub direct_gap_days: u32,
+    pub retained_mail_count: u32,
+}
+
+const DELTA_CAPACITY: usize = 128;
+
+struct DeltaState {
+    next_seq: u64,
+    items: VecDeque<AccountDelta>,
+    closed: bool,
+    last_synced_ms: i64,
+}
+
+struct DeltaHub {
+    state: Mutex<DeltaState>,
+    notify: Notify,
+}
+
+impl DeltaHub {
+    fn new() -> Self {
+        Self {
+            state: Mutex::new(DeltaState {
+                next_seq: 1,
+                items: VecDeque::with_capacity(DELTA_CAPACITY),
+                closed: false,
+                last_synced_ms: 0,
+            }),
+            notify: Notify::new(),
+        }
+    }
+
+    fn publish(&self, kind: &str, stream_name: String, cursor: i64, reset: bool) {
+        {
+            let mut st = locked(&self.state);
+            if st.closed {
+                return;
+            }
+            let seq = st.next_seq;
+            st.next_seq = st.next_seq.saturating_add(1);
+            st.last_synced_ms = now_ms();
+            if st.items.len() >= DELTA_CAPACITY {
+                st.items.pop_front();
+            }
+            st.items.push_back(AccountDelta {
+                seq,
+                kind: kind.to_owned(),
+                stream: stream_name,
+                cursor,
+                reset,
+            });
+        }
+        self.notify.notify_waiters();
+    }
+
+    fn mark_synced(&self) {
+        let mut st = locked(&self.state);
+        st.last_synced_ms = now_ms();
+    }
+
+    fn last_synced_ms(&self) -> i64 {
+        locked(&self.state).last_synced_ms
+    }
+
+    fn close(&self) {
+        locked(&self.state).closed = true;
+        self.notify.notify_waiters();
+    }
+
+    fn take_after(&self, after_seq: u64) -> Option<Vec<AccountDelta>> {
+        let st = locked(&self.state);
+        if let Some(first) = st.items.front() {
+            if after_seq > 0 && after_seq + 1 < first.seq {
+                let latest = st.items.back().map(|d| d.seq).unwrap_or(st.next_seq.saturating_sub(1));
+                return Some(vec![AccountDelta {
+                    seq: latest,
+                    kind: "resync".into(),
+                    stream: String::new(),
+                    cursor: 0,
+                    reset: true,
+                }]);
+            }
+        }
+        let newer: Vec<AccountDelta> = st
+            .items
+            .iter()
+            .filter(|d| d.seq > after_seq)
+            .cloned()
+            .collect();
+        if !newer.is_empty() {
+            Some(newer)
+        } else if st.closed {
+            Some(Vec::new())
+        } else {
+            None
+        }
+    }
+
+    async fn wait_after(&self, after_seq: u64, timeout: Duration) -> Vec<AccountDelta> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let notified = self.notify.notified();
+            if let Some(items) = self.take_after(after_seq) {
+                return items;
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Vec::new();
+            }
+            if tokio::time::timeout(remaining, notified).await.is_err() {
+                return self.take_after(after_seq).unwrap_or_default();
+            }
+        }
+    }
+}
+
+/// Keeps the account's streams in the local history while the account is open and publishes durable deltas.
 struct Keeper {
     task: Mutex<Option<JoinHandle<()>>>,
     lock: Mutex<Option<File>>,
+    hub: Arc<DeltaHub>,
     /// Whether this run read the kept direct events back yet. Held while syncing, so syncs do not overlap.
     restored: Arc<tokio::sync::Mutex<bool>>,
 }
@@ -369,15 +508,18 @@ struct Keeper {
 impl Keeper {
     fn start(client: SocialboxClient, history: LocalHistory, lock: File) -> Self {
         let restored = Arc::default();
-        let keeping = keep_streams(client, history, Arc::clone(&restored));
+        let hub = Arc::new(DeltaHub::new());
+        let keeping = keep_streams(client, history, Arc::clone(&restored), Arc::clone(&hub));
         Self {
             task: Mutex::new(Some(tokio::spawn(keeping))),
             lock: Mutex::new(Some(lock)),
+            hub,
             restored,
         }
     }
 
     async fn stop(&self) {
+        self.hub.close();
         let task = locked(&self.task).take();
         if let Some(task) = task {
             task.abort();
@@ -392,6 +534,7 @@ impl Keeper {
 
 impl Drop for Keeper {
     fn drop(&mut self) {
+        self.hub.close();
         if let Some(task) = locked(&self.task).take() {
             task.abort();
         }
@@ -402,10 +545,25 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+fn classify_stream(name: &str) -> &'static str {
+    if name == stream::DIRECT {
+        "direct"
+    } else if name == stream::INBOX || name == stream::ALERTS {
+        "inbox"
+    } else if name == stream::ACCOUNT || name == stream::SYNC {
+        "account"
+    } else if name.starts_with('#') || name.starts_with('!') || name.starts_with('+') {
+        "space"
+    } else {
+        "other"
+    }
+}
+
 async fn keep_streams(
     client: SocialboxClient,
     history: LocalHistory,
     restored: Arc<tokio::sync::Mutex<bool>>,
+    hub: Arc<DeltaHub>,
 ) {
     loop {
         if !history.is_unlocked() {
@@ -413,8 +571,37 @@ async fn keep_streams(
             drop(history.follow().await);
         }
         if restore_direct(&client, &restored).await.is_ok() {
+            hub.mark_synced();
+            // Reconcile pending cross-device direct handoffs if connected.
+            if client.is_connected() {
+                let _ = client.chats().answer_handoffs().await;
+                if let Ok(recovered) = client.chats().complete_handoffs().await {
+                    if !recovered.is_empty() {
+                        hub.publish("direct", stream::DIRECT.into(), 0, false);
+                    }
+                }
+            }
             let mut updates = history.follow().await;
-            while updates.next().await.is_some() {}
+            while let Some(update) = updates.next().await {
+                match update {
+                    StreamUpdate::Page(page) => {
+                        let kind = classify_stream(&page.stream);
+                        if page.stream == stream::DIRECT {
+                            let _ = client.chats().sync_direct().await;
+                        }
+                        hub.publish(kind, page.stream, page.cursor, page.reset);
+                    }
+                    StreamUpdate::Reset(stream_name) => {
+                        if stream_name == stream::DIRECT {
+                            let _ = client.chats().complete_handoffs().await;
+                        }
+                        hub.publish("reset", stream_name, 0, true);
+                    }
+                    StreamUpdate::Event(event) => {
+                        hub.publish("account", format!("{:?}", event.kind), event.id, false);
+                    }
+                }
+            }
         }
         tokio::time::sleep(HISTORY_RETRY).await;
     }
@@ -1507,6 +1694,69 @@ pub async fn resume_session(
     .await
 }
 
+async fn attach_existing_history(client: SocialboxClient, lock: File) -> CoreResult<Arc<Account>> {
+    let history = client
+        .history()
+        .ok_or_else(|| err("Local history is not open for this account."))?;
+    Ok(Arc::new(Account {
+        inner: AccountInner {
+            keeper: Arc::new(Keeper::start(client.clone(), history, lock)),
+            client,
+            file_refs: Arc::new(Mutex::new(HashMap::new())),
+        },
+    }))
+}
+
+#[uniffi::export]
+pub async fn open_offline_session(
+    bytes: Vec<u8>,
+    password: String,
+    directory: String,
+    dns_mocks: String,
+    prefs: ConnectionPrefs,
+) -> CoreResult<Arc<Account>> {
+    on_rt(async move {
+        if password.is_empty() {
+            return Err(err("Enter the device passphrase."));
+        }
+        let file = SessionFile::from_bytes(&bytes, Some(&password))
+            .map_err(|_| err("Check the device passphrase."))?;
+        let address = file
+            .address
+            .clone()
+            .ok_or_else(|| err("Account required"))?;
+        let lock = lock_account(&directory, &address).await?;
+        let resolver = build_resolver(&directory, &prefs.dns_server, &dns_mocks)?;
+        let history_dir = history_directory(&directory, &address);
+        let client = SocialboxClient::open(file, &history_dir, Some(resolver)).await?;
+        client.set_proxy_remote(prefs.proxy_remote);
+        attach_existing_history(client, lock).await
+    })
+    .await
+}
+
+#[uniffi::export]
+pub async fn open_kept_history(
+    key: Vec<u8>,
+    password: String,
+    directory: String,
+    dns_mocks: String,
+    prefs: ConnectionPrefs,
+) -> CoreResult<Arc<Account>> {
+    on_rt(async move {
+        let identity =
+            IdentityFile::from_bytes(&key, (!password.is_empty()).then_some(password.as_str()))
+                .map_err(|_| err("Check the account key file and its passphrase."))?;
+        let address = identity.address.clone();
+        let lock = lock_account(&directory, &address).await?;
+        let resolver = build_resolver(&directory, &prefs.dns_server, &dns_mocks)?;
+        let history_dir = history_directory(&directory, &address);
+        let client = SocialboxClient::open_kept(identity, &history_dir, Some(resolver)).await?;
+        attach_existing_history(client, lock).await
+    })
+    .await
+}
+
 #[uniffi::export]
 pub async fn probe_https(
     address: String,
@@ -1552,6 +1802,88 @@ fn device_fingerprint(key: &rsocialbox::crypto::TypedKey) -> String {
 
 #[uniffi::export]
 impl Account {
+    pub async fn wait_updates(&self, after_seq: u64, timeout_ms: u32) -> CoreResult<Vec<AccountDelta>> {
+        let hub = Arc::clone(&self.inner.keeper.hub);
+        let wait = Duration::from_millis(u64::from(timeout_ms.clamp(50, 30_000)));
+        on_rt(async move { Ok(hub.wait_after(after_seq, wait).await) }).await
+    }
+
+    pub async fn sync_status(&self) -> CoreResult<SyncStatus> {
+        let client = self.inner.client.clone();
+        let hub = Arc::clone(&self.inner.keeper.hub);
+        on_rt(async move {
+            let connected = client.is_connected();
+            let history_unlocked = client.history().is_some_and(|h| h.is_unlocked());
+            let pending_outbox = count(client.outbox().len());
+            let direct_gap_days = if connected {
+                client
+                    .chats()
+                    .list_arrivals()
+                    .await
+                    .map(|m| count(m.len()))
+                    .unwrap_or(0)
+            } else {
+                0
+            };
+            let retained_mail_count = client
+                .inbox()
+                .list_kept_entries()
+                .await
+                .map(|entries| count(entries.len()))
+                .unwrap_or(0);
+            Ok(SyncStatus {
+                connected,
+                history_unlocked,
+                last_synced_ms: hub.last_synced_ms(),
+                pending_outbox,
+                direct_gap_days,
+                retained_mail_count,
+            })
+        })
+        .await
+    }
+
+    pub fn pending_outbox(&self) -> Vec<OutboxItem> {
+        self.inner
+            .client
+            .outbox()
+            .into_iter()
+            .map(|e| OutboxItem {
+                id: e.id.to_string(),
+                domain: e.domain,
+                method: e.method,
+                created: e.created,
+            })
+            .collect()
+    }
+
+    pub async fn retry_outbox(&self) -> CoreResult<u32> {
+        let client = self.inner.client.clone();
+        let hub = Arc::clone(&self.inner.keeper.hub);
+        on_rt(async move {
+            let sent = client.resend_outbox().await?;
+            if sent > 0 {
+                hub.publish("outbox", "outbox".into(), sent as i64, false);
+            }
+            Ok(count(sent))
+        })
+        .await
+    }
+
+    pub async fn reconcile_history(&self) -> CoreResult<u32> {
+        let client = self.inner.client.clone();
+        let hub = Arc::clone(&self.inner.keeper.hub);
+        on_rt(async move {
+            let _ = client.chats().answer_handoffs().await;
+            let recovered = client.chats().complete_handoffs().await?;
+            if !recovered.is_empty() {
+                hub.publish("direct", stream::DIRECT.into(), recovered.len() as i64, false);
+            }
+            Ok(count(recovered.len()))
+        })
+        .await
+    }
+
     pub async fn server_details(&self) -> CoreResult<ServerDetails> {
         let client = self.inner.client.clone();
         on_rt(async move {
@@ -2124,8 +2456,11 @@ impl AccountInner {
 
     pub async fn refresh_chats(&self) -> CoreResult<Vec<Conversation>> {
         let chats = self.client.chats();
-        self.sync_direct().await?;
+        let synced = self.sync_direct().await;
         let mut rows = chats.list_direct_chats().await?;
+        if rows.is_empty() && synced.is_err() && self.client.is_connected() {
+            synced?;
+        }
         rows.sort_by_key(|c| std::cmp::Reverse(c.created));
         let mut result: Vec<Conversation> = rows
             .into_iter()
@@ -2140,7 +2475,11 @@ impl AccountInner {
                 }
             })
             .collect();
-        let groups = chats.list_subscriptions().await?;
+        let groups = match chats.list_subscriptions().await {
+            Ok(g) => g,
+            Err(_) if !self.client.is_connected() => Vec::new(),
+            Err(e) => return Err(e.into()),
+        };
         let mut titles = vec![None; groups.len()];
         let slots = Arc::new(Semaphore::new(GROUPS_AT_ONCE));
         let mut lookups = JoinSet::new();
@@ -2777,9 +3116,15 @@ impl AccountInner {
 
     pub async fn mailbox(&self, folder: String) -> CoreResult<Vec<MailSummary>> {
         let mail = self.client.inbox();
-        mail.sync().await?;
-        let states = mail.get_states().await.unwrap_or_default();
-        let mut list = if folder == "All" || folder == "Flagged" {
+        let online = mail.sync().await.is_ok();
+        let states = if online {
+            mail.get_states().await.unwrap_or_default()
+        } else {
+            Default::default()
+        };
+        let mut list = if !online {
+            mail.list_kept_entries().await?
+        } else if folder == "All" || folder == "Flagged" {
             mail.list_entries().await
         } else {
             let f = mail_folder::standard_folders()
