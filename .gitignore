@@ -1,0 +1,24 @@
+# Build outputs
+.gradle/
+**/build/
+/rust/target/
+
+# IDE & OS
+.idea/
+*.iml
+*.ipr
+*.iws
+.DS_Store
+Thumbs.db
+local.properties
+
+# Logs & temporary files
+*.log
+*.hprof
+
+# Compiled native libraries placed into packaging directories during builds
+/desktopApp/src/jvmMain/resources/linux-x86-64/
+/desktopApp/src/jvmMain/resources/win32-x86-64/
+/desktopApp/src/jvmMain/resources/darwin-aarch64/
+/desktopApp/src/jvmMain/resources/darwin-x86-64/
+/androidApp/src/main/jniLibs/

@@ -1,0 +1,410 @@
+package org.socialbox.socialapp.model
+
+import uniffi.socialapp_core.Account
+import uniffi.socialapp_core.CoreException
+import uniffi.socialapp_core.completeRegistration as coreCompleteRegistration
+import uniffi.socialapp_core.inspectPortableFile as coreInspectPortableFile
+import uniffi.socialapp_core.prepareRegistration as corePrepareRegistration
+import uniffi.socialapp_core.resumeSession as coreResumeSession
+import uniffi.socialapp_core.signIn as coreSignIn
+
+actual fun defaultBackend(): SocialBackend = UniffiSocialBackend
+
+private inline fun <T> mapErrors(block: () -> T): T = try {
+    block()
+} catch (e: CoreException.Failed) {
+    val clean = e.reason.ifBlank { "Operation failed" }
+    throw IllegalStateException(clean, e)
+}
+
+private fun uniffi.socialapp_core.MarkupEntry.toFlat(): FlatMarkupEntry = FlatMarkupEntry(
+    id = id,
+    parentId = parentId,
+    tag = tag,
+    text = text,
+    attrs = attrs.map { MarkupAttr(it.key, it.value) },
+)
+
+private fun List<uniffi.socialapp_core.MarkupEntry>.toMarkupNodes(): List<MarkupNode> =
+    buildMarkupTree(map { it.toFlat() })
+
+private fun uniffi.socialapp_core.ChatAttachment.toModel(): ChatAttachment = ChatAttachment(
+    kind = kind,
+    fileId = fileId,
+    previewId = previewId,
+    name = name,
+    subtitle = subtitle,
+    size = size,
+    width = width,
+    height = height,
+    durationMs = durationMs,
+    placeholder = placeholder,
+)
+
+private fun uniffi.socialapp_core.Conversation.toModel(): Conversation = Conversation(
+    id = id,
+    peer = peer,
+    title = title,
+    isGroup = isGroup,
+    state = state,
+)
+
+private fun uniffi.socialapp_core.ChatMessage.toModel(): ChatMessage = ChatMessage(
+    id = id,
+    author = author,
+    text = text,
+    body = body.toMarkupNodes(),
+    attachments = attachments.map { it.toModel() },
+    forwardAuthor = forwardAuthor,
+    forwardChat = forwardChat,
+    callSummary = callSummary,
+    mine = mine,
+    time = time,
+    edited = edited,
+    pinned = pinned,
+    replyTo = replyTo,
+    reactions = reactions.map { ReactionCount(it.emoji, it.count) },
+)
+
+private fun uniffi.socialapp_core.SpaceSummary.toModel(): SpaceSummary = SpaceSummary(
+    address = address,
+    title = title,
+    description = description,
+    count = count,
+    isGroup = isGroup,
+)
+
+private fun uniffi.socialapp_core.SpaceDetails.toModel(): SpaceDetails = SpaceDetails(
+    address = address,
+    title = title,
+    description = description,
+    owner = owner,
+    membersCount = membersCount,
+    members = members,
+)
+
+private fun uniffi.socialapp_core.ContactItem.toModel(): ContactItem = ContactItem(
+    address = address,
+    displayName = displayName,
+    notes = notes,
+    trust = trust,
+    verified = verified,
+    blocked = blocked,
+)
+
+private fun uniffi.socialapp_core.MailSummary.toModel(): MailSummary = MailSummary(
+    id = id,
+    subject = subject,
+    from = from,
+    snippet = snippet,
+    time = time,
+    unread = unread,
+    flagged = flagged,
+    kind = kind,
+    attachments = attachments,
+)
+
+private fun uniffi.socialapp_core.FileItem.toModel(): FileItem = FileItem(
+    id = id,
+    host = host,
+    name = name,
+    size = size,
+    contentType = contentType,
+    starred = starred,
+    trashed = trashed,
+)
+
+private fun uniffi.socialapp_core.MailDetail.toModel(): MailDetail = MailDetail(
+    id = id,
+    kind = kind,
+    subject = subject,
+    from = from,
+    body = body,
+    bodyNodes = bodyNodes.toMarkupNodes(),
+    time = time,
+    verified = verified,
+    attachments = attachments.map { it.toModel() },
+)
+
+private fun uniffi.socialapp_core.BoardPost.toModel(): BoardPost = BoardPost(
+    id = id,
+    board = board,
+    author = author,
+    title = title,
+    text = text,
+    bodyNodes = bodyNodes.toMarkupNodes(),
+    attachments = attachments.map { it.toModel() },
+    score = score,
+    comments = comments,
+    depth = depth,
+    parentId = parentId,
+    time = time,
+    pinned = pinned,
+    locked = locked,
+)
+
+private fun uniffi.socialapp_core.BotSummary.toModel(): BotSummary = BotSummary(
+    address = address,
+    created = created,
+    commands = commands,
+)
+
+private fun uniffi.socialapp_core.AccountProfile.toModel(): AccountProfile = AccountProfile(
+    address = address,
+    domain = domain,
+    totalSent = totalSent.toLong(),
+    totalReceived = totalReceived.toLong(),
+    parts = parts.map { TrafficPart(it.domain, it.transport, it.sent.toLong(), it.received.toLong()) },
+)
+
+private fun uniffi.socialapp_core.PortablePreview.toModel(): PortablePreview = PortablePreview(
+    kind = kind,
+    verified = verified,
+    status = status,
+    title = title,
+    summary = summary,
+    body = body,
+)
+
+object UniffiSocialBackend : SocialBackend {
+    override suspend fun signIn(
+        key: ByteArray,
+        password: String,
+        directory: String,
+        dnsMocks: String,
+    ): SocialAccount = mapErrors {
+        UniffiSocialAccount(coreSignIn(key, password, directory, dnsMocks))
+    }
+
+    override suspend fun prepareRegistration(
+        address: String,
+        password: String,
+        directory: String,
+        dnsMocks: String,
+    ): RegistrationResult = mapErrors {
+        val reg = corePrepareRegistration(address, password, directory, dnsMocks)
+        RegistrationResult(key = reg.key, recovery = reg.recovery)
+    }
+
+    override suspend fun completeRegistration(
+        key: ByteArray,
+        password: String,
+        recovery: String,
+        directory: String,
+        dnsMocks: String,
+    ): SocialAccount = mapErrors {
+        UniffiSocialAccount(coreCompleteRegistration(key, password, recovery, directory, dnsMocks))
+    }
+
+    override suspend fun resumeSession(
+        bytes: ByteArray,
+        password: String,
+        directory: String,
+        dnsMocks: String,
+    ): SocialAccount = mapErrors {
+        UniffiSocialAccount(coreResumeSession(bytes, password, directory, dnsMocks))
+    }
+
+    override fun inspectPortableFile(bytes: ByteArray, password: String): PortablePreview = mapErrors {
+        coreInspectPortableFile(bytes, password).toModel()
+    }
+}
+
+private class UniffiSocialAccount(private val raw: Account) : SocialAccount {
+    override fun saveSession(password: String): ByteArray = mapErrors { raw.saveSession(password) }
+    override fun profile(): AccountProfile = mapErrors { raw.profile().toModel() }
+    override suspend fun verifyPortableFile(bytes: ByteArray, password: String): PortablePreview = mapErrors {
+        raw.verifyPortableFile(bytes, password).toModel()
+    }
+
+    override suspend fun refreshChats(): List<Conversation> = mapErrors {
+        raw.refreshChats().map { it.toModel() }
+    }
+
+    override suspend fun startChat(address: String): Conversation = mapErrors {
+        raw.startChat(address).toModel()
+    }
+
+    override suspend fun messages(id: String): List<ChatMessage> = mapErrors {
+        raw.messages(id).map { it.toModel() }
+    }
+
+    override suspend fun downloadChatFile(chatId: String, fileId: String): ByteArray = mapErrors {
+        raw.downloadChatFile(chatId, fileId)
+    }
+
+    override suspend fun sendText(id: String, text: String, replyTo: String) = mapErrors {
+        raw.sendText(id, text, replyTo)
+    }
+
+    override suspend fun sendChatFile(
+        id: String,
+        name: String,
+        contentType: String,
+        data: ByteArray,
+        caption: String,
+        replyTo: String,
+    ) = mapErrors {
+        raw.sendChatFile(id, name, contentType, data, caption, replyTo)
+    }
+
+    override suspend fun editMessage(id: String, messageId: String, text: String) = mapErrors {
+        raw.editMessage(id, messageId, text)
+    }
+
+    override suspend fun deleteMessage(id: String, messageId: String) = mapErrors {
+        raw.deleteMessage(id, messageId)
+    }
+
+    override suspend fun reactMessage(id: String, messageId: String, emoji: String) = mapErrors {
+        raw.reactMessage(id, messageId, emoji)
+    }
+
+    override suspend fun exportChat(id: String, password: String): ByteArray = mapErrors {
+        raw.exportChat(id, password)
+    }
+
+    override suspend fun groupDirectory(domain: String, query: String, page: Long): List<SpaceSummary> = mapErrors {
+        raw.groupDirectory(domain, query, page).map { it.toModel() }
+    }
+
+    override suspend fun joinGroup(address: String): Conversation = mapErrors {
+        raw.joinGroup(address).toModel()
+    }
+
+    override suspend fun leaveGroup(address: String) = mapErrors { raw.leaveGroup(address) }
+
+    override suspend fun createGroup(name: String, title: String, description: String): Conversation = mapErrors {
+        raw.createGroup(name, title, description).toModel()
+    }
+
+    override suspend fun groupDetails(address: String): SpaceDetails = mapErrors {
+        raw.groupDetails(address).toModel()
+    }
+
+    override suspend fun contacts(): List<ContactItem> = mapErrors {
+        raw.contacts().map { it.toModel() }
+    }
+
+    override suspend fun requestContact(address: String) = mapErrors { raw.requestContact(address) }
+
+    override suspend fun updateContact(address: String, displayName: String, notes: String) = mapErrors {
+        raw.updateContact(address, displayName, notes)
+    }
+
+    override suspend fun setContactTrust(address: String, trusted: Boolean) = mapErrors {
+        raw.setContactTrust(address, trusted)
+    }
+
+    override suspend fun setContactBlocked(address: String, blocked: Boolean) = mapErrors {
+        raw.setContactBlocked(address, blocked)
+    }
+
+    override suspend fun deleteContact(address: String) = mapErrors { raw.deleteContact(address) }
+
+    override suspend fun mailbox(folder: String): List<MailSummary> = mapErrors {
+        raw.mailbox(folder).map { it.toModel() }
+    }
+
+    override suspend fun openMail(id: String): MailDetail = mapErrors {
+        raw.openMail(id).toModel()
+    }
+
+    override suspend fun answerInvite(id: String, accept: Boolean) = mapErrors {
+        raw.answerInvite(id, accept)
+    }
+
+    override suspend fun moveMail(id: String, folder: String) = mapErrors {
+        raw.moveMail(id, folder)
+    }
+
+    override suspend fun setMailFlag(id: String, flag: String, value: Boolean) = mapErrors {
+        raw.setMailFlag(id, flag, value)
+    }
+
+    override suspend fun exportMail(id: String, password: String): ByteArray = mapErrors {
+        raw.exportMail(id, password)
+    }
+
+    override suspend fun sendMail(to: String, subject: String, text: String, replyToId: String) = mapErrors {
+        raw.sendMail(to, subject, text, replyToId)
+    }
+
+    override suspend fun files(includeTrash: Boolean): List<FileItem> = mapErrors {
+        raw.files(includeTrash).map { it.toModel() }
+    }
+
+    override suspend fun uploadFile(name: String, data: ByteArray) = mapErrors {
+        raw.uploadFile(name, data)
+    }
+
+    override suspend fun downloadFile(host: String, id: String): ByteArray = mapErrors {
+        raw.downloadFile(host, id)
+    }
+
+    override suspend fun setFileStarred(host: String, id: String, starred: Boolean) = mapErrors {
+        raw.setFileStarred(host, id, starred)
+    }
+
+    override suspend fun setFileTrashed(host: String, id: String, trashed: Boolean) = mapErrors {
+        raw.setFileTrashed(host, id, trashed)
+    }
+
+    override suspend fun boards(): List<SpaceSummary> = mapErrors {
+        raw.boards().map { it.toModel() }
+    }
+
+    override suspend fun boardDirectory(domain: String, query: String, page: Long): List<SpaceSummary> = mapErrors {
+        raw.boardDirectory(domain, query, page).map { it.toModel() }
+    }
+
+    override suspend fun followBoard(address: String, subscribe: Boolean) = mapErrors {
+        raw.followBoard(address, subscribe)
+    }
+
+    override suspend fun createBoard(name: String, title: String, description: String): SpaceSummary = mapErrors {
+        raw.createBoard(name, title, description).toModel()
+    }
+
+    override suspend fun boardTimeline(limit: Int): List<BoardPost> = mapErrors {
+        raw.boardTimeline(limit.toUInt()).map { it.toModel() }
+    }
+
+    override suspend fun boardPosts(address: String, sort: String, page: Long): List<BoardPost> = mapErrors {
+        raw.boardPosts(address, sort, page).map { it.toModel() }
+    }
+
+    override suspend fun postComments(address: String, postId: String): List<BoardPost> = mapErrors {
+        raw.postComments(address, postId).map { it.toModel() }
+    }
+
+    override suspend fun writePost(address: String, parentId: String, title: String, text: String) = mapErrors {
+        raw.writePost(address, parentId, title, text)
+    }
+
+    override suspend fun voteItem(address: String, itemId: String, value: Int): BoardPost = mapErrors {
+        raw.voteItem(address, itemId, value).toModel()
+    }
+
+    override suspend fun exportPost(address: String, postId: String, password: String): ByteArray = mapErrors {
+        raw.exportPost(address, postId, password)
+    }
+
+    override suspend fun bots(): List<BotSummary> = mapErrors {
+        raw.bots().map { it.toModel() }
+    }
+
+    override suspend fun createBot(username: String, displayName: String): BotSummary = mapErrors {
+        raw.createBot(username, displayName).toModel()
+    }
+
+    override suspend fun deleteBot(address: String) = mapErrors { raw.deleteBot(address) }
+
+    override suspend fun setDiscoverable(discoverable: Boolean) = mapErrors {
+        raw.setDiscoverable(discoverable)
+    }
+
+    override suspend fun disconnect() = mapErrors { raw.disconnect() }
+
+    override suspend fun signOut() = mapErrors { raw.signOut() }
+}

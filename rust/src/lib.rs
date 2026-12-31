@@ -1,0 +1,2260 @@
+use rsocialbox::{
+    client::{
+        inbox::{mail_folder, MailDraft, MailboxEntry, VerificationStatus},
+        ChallengeHandler, PortableStatus, RecoveryCode, SpaceMethods,
+    },
+    files::{
+        portable::{ChatFile, PortableFile, PostFile},
+        IdentityFile, SessionFile,
+    },
+    objects::{
+        markup::{escape as escape_markup, plain_text as markup_plain_text, render as render_markup, Node as SbMarkupNode},
+        BoardItemView, BoardSettings, BoardSort, Challenge, ChatCall, ChatContent,
+        ChatMessageType, ChatMessageView, ChatSettings, ContactTrust, DeliveryStatus,
+        FileReference, InputType, MailContent, MediaInfo, MediaType, P2pCallOutcome, P2pMediaType,
+        PeerAddress, Shareable, ShareableType, SpaceAddress, TextFormat,
+    },
+    resolver::{
+        DnsResolver, FileHostKeyStore, HostKeyStore, MemoryHostKeyStore, ServerResolver,
+        SystemDnsResolver,
+    },
+    BoxFuture, SocialboxClient,
+};
+use std::collections::HashMap;
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+use uuid::Uuid;
+
+uniffi::setup_scaffolding!();
+
+fn runtime() -> &'static tokio::runtime::Runtime {
+    static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+    RT.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .thread_stack_size(8 * 1024 * 1024)
+            .thread_name("socialapp-rt")
+            .build()
+            .expect("failed to start socialapp tokio runtime")
+    })
+}
+
+async fn on_rt<F, T>(fut: F) -> CoreResult<T>
+where
+    F: Future<Output = CoreResult<T>> + Send + 'static,
+    T: Send + 'static,
+{
+    runtime()
+        .spawn(fut)
+        .await
+        .map_err(|e| err(format!("Worker task failed: {e}")))?
+}
+
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum CoreError {
+    #[error("{reason}")]
+    Failed { reason: String },
+}
+
+type CoreResult<T> = Result<T, CoreError>;
+
+fn err(msg: impl Into<String>) -> CoreError {
+    CoreError::Failed {
+        reason: msg.into(),
+    }
+}
+
+impl From<rsocialbox::Error> for CoreError {
+    fn from(value: rsocialbox::Error) -> Self {
+        err(value.to_string())
+    }
+}
+
+impl From<std::io::Error> for CoreError {
+    fn from(value: std::io::Error) -> Self {
+        err(value.to_string())
+    }
+}
+
+impl From<uuid::Error> for CoreError {
+    fn from(value: uuid::Error) -> Self {
+        err(value.to_string())
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Registration {
+    pub key: Vec<u8>,
+    pub recovery: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Conversation {
+    pub id: String,
+    pub peer: String,
+    pub title: String,
+    pub is_group: bool,
+    pub state: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ReactionCount {
+    pub emoji: String,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MarkupAttr {
+    pub key: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MarkupEntry {
+    pub id: i32,
+    pub parent_id: i32,
+    pub tag: String,
+    pub text: String,
+    pub attrs: Vec<MarkupAttr>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ChatAttachment {
+    pub kind: String,
+    pub file_id: String,
+    pub preview_id: String,
+    pub name: String,
+    pub subtitle: String,
+    pub size: i64,
+    pub width: i32,
+    pub height: i32,
+    pub duration_ms: i64,
+    pub placeholder: Vec<u8>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ChatMessage {
+    pub id: String,
+    pub author: String,
+    pub text: String,
+    pub body: Vec<MarkupEntry>,
+    pub attachments: Vec<ChatAttachment>,
+    pub forward_author: String,
+    pub forward_chat: String,
+    pub call_summary: String,
+    pub mine: bool,
+    pub time: i64,
+    pub edited: bool,
+    pub pinned: bool,
+    pub reply_to: Option<String>,
+    pub reactions: Vec<ReactionCount>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SpaceSummary {
+    pub address: String,
+    pub title: String,
+    pub description: String,
+    pub count: i64,
+    pub is_group: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SpaceDetails {
+    pub address: String,
+    pub title: String,
+    pub description: String,
+    pub owner: String,
+    pub members_count: i64,
+    pub members: Vec<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ContactItem {
+    pub address: String,
+    pub display_name: String,
+    pub notes: String,
+    pub trust: String,
+    pub verified: bool,
+    pub blocked: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MailSummary {
+    pub id: String,
+    pub subject: String,
+    pub from: String,
+    pub snippet: String,
+    pub time: i64,
+    pub unread: bool,
+    pub flagged: bool,
+    pub kind: String,
+    pub attachments: i64,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FileItem {
+    pub id: String,
+    pub host: String,
+    pub name: String,
+    pub size: i64,
+    pub content_type: String,
+    pub starred: bool,
+    pub trashed: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MailDetail {
+    pub id: String,
+    pub kind: String,
+    pub subject: String,
+    pub from: String,
+    pub body: String,
+    pub body_nodes: Vec<MarkupEntry>,
+    pub time: i64,
+    pub verified: bool,
+    pub attachments: Vec<FileItem>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct BoardPost {
+    pub id: String,
+    pub board: String,
+    pub author: String,
+    pub title: String,
+    pub text: String,
+    pub body_nodes: Vec<MarkupEntry>,
+    pub attachments: Vec<ChatAttachment>,
+    pub score: i64,
+    pub comments: i64,
+    pub depth: i32,
+    pub parent_id: Option<String>,
+    pub time: i64,
+    pub pinned: bool,
+    pub locked: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct BotSummary {
+    pub address: String,
+    pub created: i64,
+    pub commands: i32,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct TrafficPart {
+    pub domain: String,
+    pub transport: String,
+    pub sent: u64,
+    pub received: u64,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AccountProfile {
+    pub address: String,
+    pub domain: String,
+    pub total_sent: u64,
+    pub total_received: u64,
+    pub parts: Vec<TrafficPart>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PortablePreview {
+    pub kind: String,
+    pub verified: bool,
+    pub status: String,
+    pub title: String,
+    pub summary: String,
+    pub body: String,
+}
+
+#[derive(Clone)]
+struct AccountInner {
+    client: SocialboxClient,
+    file_refs: Arc<Mutex<HashMap<String, FileReference>>>,
+}
+
+#[derive(uniffi::Object)]
+pub struct Account {
+    inner: AccountInner,
+}
+
+fn flatten_markup_into(nodes: Vec<SbMarkupNode>, parent_id: i32, out: &mut Vec<MarkupEntry>) {
+    for node in nodes {
+        let id = out.len() as i32;
+        match node {
+            SbMarkupNode::Text(text) => {
+                out.push(MarkupEntry {
+                    id,
+                    parent_id,
+                    tag: String::new(),
+                    text,
+                    attrs: Vec::new(),
+                });
+            }
+            SbMarkupNode::Element(el) => {
+                out.push(MarkupEntry {
+                    id,
+                    parent_id,
+                    tag: el.name,
+                    text: String::new(),
+                    attrs: el
+                        .attributes
+                        .into_iter()
+                        .map(|(key, value)| MarkupAttr { key, value })
+                        .collect(),
+                });
+                flatten_markup_into(el.children, id, out);
+            }
+        }
+    }
+}
+
+fn flatten_markup(nodes: Vec<SbMarkupNode>) -> Vec<MarkupEntry> {
+    let mut out = Vec::new();
+    flatten_markup_into(nodes, -1, &mut out);
+    out
+}
+
+fn remember_ref(refs: &Mutex<HashMap<String, FileReference>>, reference: &FileReference) {
+    if let Ok(mut guard) = refs.lock() {
+        guard.insert(reference.file_uuid.to_string(), reference.clone());
+    }
+}
+
+fn map_shareables(
+    items: &[Shareable],
+    refs: &Mutex<HashMap<String, FileReference>>,
+) -> Vec<ChatAttachment> {
+    let mut out = Vec::new();
+    for item in items {
+        match item.kind {
+            ShareableType::File => {
+                let Some(file) = item.file.as_ref() else {
+                    continue;
+                };
+                remember_ref(refs, file);
+                let media = item.media.as_ref();
+                let preview_id = if let Some(preview) = media.and_then(|m| m.preview.as_ref()) {
+                    remember_ref(refs, preview);
+                    preview.file_uuid.to_string()
+                } else {
+                    String::new()
+                };
+                let kind = match media.map(|m| m.kind) {
+                    Some(MediaType::Image) => "image",
+                    Some(MediaType::Video) => "video",
+                    Some(MediaType::Audio) => "audio",
+                    Some(MediaType::Voice) => "voice",
+                    _ if file.content_type.starts_with("image/") => "image",
+                    _ if file.content_type.starts_with("video/") => "video",
+                    _ if file.content_type.starts_with("audio/") => "audio",
+                    _ => "file",
+                };
+                out.push(ChatAttachment {
+                    kind: kind.into(),
+                    file_id: file.file_uuid.to_string(),
+                    preview_id,
+                    name: file.name.clone(),
+                    subtitle: file.content_type.clone(),
+                    size: file.size,
+                    width: media.and_then(|m| m.width).unwrap_or(0) as i32,
+                    height: media.and_then(|m| m.height).unwrap_or(0) as i32,
+                    duration_ms: media.and_then(|m| m.duration_ms).unwrap_or(0),
+                    placeholder: media
+                        .and_then(|m| m.placeholder.as_ref())
+                        .map(|b| b.0.clone())
+                        .unwrap_or_default(),
+                });
+            }
+            ShareableType::Contact => {
+                if let Some(contact) = item.contact.as_ref() {
+                    let addr = contact.address.to_string();
+                    out.push(ChatAttachment {
+                        kind: "contact".into(),
+                        file_id: String::new(),
+                        preview_id: String::new(),
+                        name: contact.display_name.clone().unwrap_or_else(|| addr.clone()),
+                        subtitle: addr,
+                        size: 0,
+                        width: 0,
+                        height: 0,
+                        duration_ms: 0,
+                        placeholder: Vec::new(),
+                    });
+                }
+            }
+            ShareableType::Link => {
+                if let Some(link) = item.link.as_ref() {
+                    let target = link.hotlink.to_string();
+                    out.push(ChatAttachment {
+                        kind: "link".into(),
+                        file_id: String::new(),
+                        preview_id: String::new(),
+                        name: link.title.clone().unwrap_or_else(|| target.clone()),
+                        subtitle: target,
+                        size: 0,
+                        width: 0,
+                        height: 0,
+                        duration_ms: 0,
+                        placeholder: Vec::new(),
+                    });
+                }
+            }
+            ShareableType::Unknown => {}
+        }
+    }
+    out
+}
+
+fn format_call(call: &ChatCall) -> String {
+    let media = if call.media.contains(&P2pMediaType::Screen) {
+        "Screen share"
+    } else if call.media.contains(&P2pMediaType::Video) {
+        "Video call"
+    } else {
+        "Voice call"
+    };
+    let status = match call.outcome.unwrap_or(P2pCallOutcome::Unknown) {
+        P2pCallOutcome::Answered => {
+            let secs = (call.duration / 1000).max(0);
+            if secs >= 60 {
+                format!("{}m {}s", secs / 60, secs % 60)
+            } else {
+                format!("{secs}s")
+            }
+        }
+        P2pCallOutcome::Missed => "Missed".into(),
+        P2pCallOutcome::Declined => "Declined".into(),
+        P2pCallOutcome::Cancelled => "Cancelled".into(),
+        P2pCallOutcome::Failed => "Failed".into(),
+        P2pCallOutcome::Unknown => "Ended".into(),
+    };
+    format!("{media} · {status}")
+}
+
+fn map_message(
+    row: ChatMessageView,
+    me: Option<&PeerAddress>,
+    refs: &Mutex<HashMap<String, FileReference>>,
+) -> Option<ChatMessage> {
+    if row.deleted || row.removed {
+        return None;
+    }
+    let message = row.message?;
+    if matches!(
+        message.kind,
+        ChatMessageType::Edit
+            | ChatMessageType::Delete
+            | ChatMessageType::Reaction
+            | ChatMessageType::Read
+            | ChatMessageType::Rekey
+    ) {
+        return None;
+    }
+    let mut reactions: Vec<ReactionCount> = row
+        .reactions
+        .into_iter()
+        .filter(|(_, count)| *count > 0)
+        .map(|(emoji, count)| ReactionCount { emoji, count })
+        .collect();
+    reactions.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.emoji.cmp(&b.emoji)));
+
+    if row.withheld {
+        return Some(ChatMessage {
+            id: message.message_uuid.to_string(),
+            author: message.author.to_string(),
+            text: "[Message withheld by server]".into(),
+            body: Vec::new(),
+            attachments: Vec::new(),
+            forward_author: String::new(),
+            forward_chat: String::new(),
+            call_summary: String::new(),
+            mine: me == Some(&message.author),
+            time: message.time,
+            edited: row.edit.is_some(),
+            pinned: row.pinned,
+            reply_to: message.reply_to_uuid.map(|u| u.to_string()),
+            reactions,
+        });
+    }
+
+    let mut forward_author = String::new();
+    let mut forward_chat = String::new();
+    let mut call_summary = String::new();
+    let mut body = Vec::new();
+    let mut attachments = Vec::new();
+    let mut text = String::new();
+
+    if let Some(content) = row.content.as_ref() {
+        if let Some(call) = content.call.as_ref() {
+            call_summary = format_call(call);
+        }
+        attachments.extend(map_shareables(&content.items, refs));
+        if content.text.is_some() {
+            body = flatten_markup(content.body(Some(&message.author)));
+            text = content.plain_text().unwrap_or_default();
+        }
+        if let Some(fwd) = content.forward.as_ref() {
+            forward_author = fwd
+                .original
+                .as_ref()
+                .map(|m| m.author.to_string())
+                .unwrap_or_default();
+            forward_chat = fwd.chat.clone().unwrap_or_default();
+            if let Some(fwd_content) = fwd.content.as_ref() {
+                attachments.extend(map_shareables(&fwd_content.items, refs));
+                if body.is_empty() && fwd_content.text.is_some() {
+                    let orig_author = fwd.original.as_ref().map(|m| &m.author);
+                    body = flatten_markup(fwd_content.body(orig_author));
+                    text = fwd_content.plain_text().unwrap_or_default();
+                }
+            }
+        }
+    }
+
+    if text.is_empty() && body.is_empty() && attachments.is_empty() && call_summary.is_empty() {
+        if message.kind == ChatMessageType::Join {
+            return None;
+        }
+        text = "[Unsupported message content]".into();
+    }
+
+    Some(ChatMessage {
+        id: message.message_uuid.to_string(),
+        author: message.author.to_string(),
+        text,
+        body,
+        attachments,
+        forward_author,
+        forward_chat,
+        call_summary,
+        mine: me == Some(&message.author),
+        time: message.time,
+        edited: row.edit.is_some(),
+        pinned: row.pinned,
+        reply_to: message.reply_to_uuid.map(|u| u.to_string()),
+        reactions,
+    })
+}
+
+fn map_post(row: BoardItemView, refs: &Mutex<HashMap<String, FileReference>>) -> BoardPost {
+    let title = row
+        .content
+        .as_ref()
+        .and_then(|c| c.title.clone())
+        .unwrap_or_default();
+    let body_nodes = row
+        .content
+        .as_ref()
+        .map(|c| flatten_markup(c.body(Some(&row.item.author))))
+        .unwrap_or_default();
+    let attachments = row
+        .content
+        .as_ref()
+        .map(|c| map_shareables(&c.items, refs))
+        .unwrap_or_default();
+    let text = row
+        .content
+        .as_ref()
+        .and_then(|c| c.plain_text())
+        .unwrap_or_default();
+    BoardPost {
+        id: row.item.item_uuid.to_string(),
+        board: row.item.board.to_string(),
+        author: row.item.author.to_string(),
+        title,
+        text,
+        body_nodes,
+        attachments,
+        score: row.score,
+        comments: row.comments,
+        depth: row.depth,
+        parent_id: row.item.parent_uuid.map(|u| u.to_string()),
+        time: row.item.time,
+        pinned: row.pinned,
+        locked: row.locked,
+    }
+}
+
+fn preview_portable(file: &PortableFile, status: &str, verified: bool) -> CoreResult<PortablePreview> {
+    Ok(match file {
+        PortableFile::Mail(f) => {
+            let m = f.decode_message()?;
+            let body = m
+                .content_as::<MailContent>()
+                .ok()
+                .and_then(|c| markup_plain_text(c.text.as_deref(), TextFormat::Rich))
+                .unwrap_or_default();
+            PortablePreview {
+                kind: "mail".into(),
+                verified,
+                status: status.into(),
+                title: m.subject.unwrap_or_else(|| "(no subject)".into()),
+                summary: format!("From {} · To {}", m.from, f.recipient),
+                body,
+            }
+        }
+        PortableFile::Chat(f) => {
+            let lines: Vec<String> = f
+                .messages
+                .iter()
+                .filter_map(ChatFile::content_of)
+                .filter_map(|c| c.plain_text())
+                .filter(|s| !s.is_empty())
+                .collect();
+            PortablePreview {
+                kind: "chat".into(),
+                verified,
+                status: status.into(),
+                title: f.chat.clone(),
+                summary: format!("{} messages", f.messages.len()),
+                body: lines.join("\n"),
+            }
+        }
+        PortableFile::Post(f) => {
+            let sections: Vec<String> = f
+                .items
+                .iter()
+                .filter_map(PostFile::content_of)
+                .map(|c| {
+                    let plain = c.plain_text();
+                    match (c.title, plain) {
+                        (Some(t), Some(b)) if !t.is_empty() && !b.is_empty() => format!("{t}\n{b}"),
+                        (Some(t), _) if !t.is_empty() => t,
+                        (_, Some(b)) => b,
+                        _ => String::new(),
+                    }
+                })
+                .filter(|s| !s.is_empty())
+                .collect();
+            PortablePreview {
+                kind: "post".into(),
+                verified,
+                status: status.into(),
+                title: f.board.to_string(),
+                summary: format!("{} items", f.items.len()),
+                body: sections.join("\n\n"),
+            }
+        }
+    })
+}
+
+fn build_resolver(directory: &str, dns_mocks: &str) -> CoreResult<Arc<ServerResolver>> {
+    let pins: Arc<dyn HostKeyStore> = if directory.is_empty() {
+        Arc::new(MemoryHostKeyStore::default())
+    } else {
+        let dir = PathBuf::from(directory);
+        std::fs::create_dir_all(&dir)?;
+        Arc::new(FileHostKeyStore::open(dir.join("pins.json"))?)
+    };
+    let dns: Option<Arc<dyn DnsResolver>> = SystemDnsResolver::new(None)
+        .or_else(|_| SystemDnsResolver::new(Some("1.1.1.1")))
+        .ok()
+        .map(|r| Arc::new(r) as Arc<dyn DnsResolver>);
+    let resolver = ServerResolver::new(dns, pins);
+    let mocks_path = if !dns_mocks.trim().is_empty() {
+        Some(dns_mocks.trim().to_owned())
+    } else {
+        std::env::var("SOCIALBOX_DNS_MOCKS")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+    };
+    if let Some(path) = mocks_path {
+        resolver.load_mocks(Path::new(&path))?;
+    }
+    Ok(Arc::new(resolver))
+}
+
+async fn attach(client: SocialboxClient, directory: String) -> CoreResult<Arc<Account>> {
+    let address = client
+        .address()
+        .ok_or_else(|| err("Account required"))?
+        .to_string();
+    let digest = rsocialbox::crypto::hash(address.as_bytes());
+    let folder: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    let path = PathBuf::from(directory).join("history").join(folder);
+    if let Err(error) = client.open_history(&path).await {
+        let _ = client.close_session().await;
+        return Err(error.into());
+    }
+    if let Err(error) = client.chats().restore_kept(500, 0).await {
+        let _ = client.close_session().await;
+        return Err(error.into());
+    }
+    Ok(Arc::new(Account {
+        inner: AccountInner {
+            client,
+            file_refs: Arc::new(Mutex::new(HashMap::new())),
+        },
+    }))
+}
+
+struct RegistrationChallenges {
+    display_name: String,
+}
+
+impl ChallengeHandler for RegistrationChallenges {
+    fn answer<'a>(&'a self, challenge: &'a Challenge) -> BoxFuture<'a, Option<String>> {
+        Box::pin(async move {
+            let input = challenge.input.as_ref()?;
+            match input.kind {
+                InputType::None => Some(String::new()),
+                InputType::Text => {
+                    let field = challenge
+                        .parameters
+                        .as_ref()
+                        .and_then(|p| rsocialbox::encoding::map_get(p, "field"))
+                        .and_then(|f| f.as_str());
+                    if field == Some("display_name") {
+                        Some(self.display_name.clone())
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            }
+        })
+    }
+}
+
+#[uniffi::export]
+pub async fn sign_in(
+    key: Vec<u8>,
+    password: String,
+    directory: String,
+    dns_mocks: String,
+) -> CoreResult<Arc<Account>> {
+    on_rt(async move {
+        let identity =
+            IdentityFile::from_bytes(&key, (!password.is_empty()).then_some(password.as_str()))
+                .map_err(|_| err("Check the identity file and passphrase."))?;
+        let display_name = identity.address.username().to_owned();
+        let resolver = build_resolver(&directory, &dns_mocks)?;
+        let client = SocialboxClient::builder()
+            .resolver(resolver)
+            .client("SocialApp", env!("CARGO_PKG_VERSION"))
+            .identity(identity)
+            .challenge_handler(Arc::new(RegistrationChallenges { display_name }))
+            .connect()
+            .await?;
+        if !client.session_info().is_some_and(|s| s.authenticated) {
+            return Err(err("Authentication did not complete."));
+        }
+        attach(client, directory).await
+    })
+    .await
+}
+
+#[uniffi::export]
+pub async fn prepare_registration(
+    address: String,
+    password: String,
+    directory: String,
+    dns_mocks: String,
+) -> CoreResult<Registration> {
+    on_rt(async move {
+        if password.chars().count() < 12 {
+            return Err(err("Choose a passphrase with at least 12 characters."));
+        }
+        let address = PeerAddress::parse(&address)?;
+        let resolver = build_resolver(&directory, &dns_mocks)?;
+        let probe = SocialboxClient::builder()
+            .resolver(resolver)
+            .client("SocialApp", env!("CARGO_PKG_VERSION"))
+            .probe(&address)
+            .await?;
+        if probe.peer.is_some() || !probe.registration_open {
+            return Err(err("Registration is unavailable for this address."));
+        }
+        let identity = IdentityFile::generate(address);
+        Ok(Registration {
+            key: identity.export(Some(&password))?,
+            recovery: RecoveryCode::generate().to_string(),
+        })
+    })
+    .await
+}
+
+#[uniffi::export]
+pub async fn complete_registration(
+    key: Vec<u8>,
+    password: String,
+    recovery: String,
+    directory: String,
+    dns_mocks: String,
+) -> CoreResult<Arc<Account>> {
+    on_rt(async move {
+        let identity = IdentityFile::from_bytes(&key, Some(&password))
+            .map_err(|_| err("Check the identity file and passphrase."))?;
+        let display_name = identity.address.username().to_owned();
+        let recovery_key = RecoveryCode::parse(&recovery)?.public_key();
+        let resolver = build_resolver(&directory, &dns_mocks)?;
+        let client = SocialboxClient::builder()
+            .resolver(resolver)
+            .client("SocialApp", env!("CARGO_PKG_VERSION"))
+            .identity(identity)
+            .recovery_key(recovery_key)
+            .challenge_handler(Arc::new(RegistrationChallenges { display_name }))
+            .connect()
+            .await?;
+        if !client.session_info().is_some_and(|s| s.authenticated) {
+            return Err(err("Registration did not complete."));
+        }
+        attach(client, directory).await
+    })
+    .await
+}
+
+#[uniffi::export]
+pub async fn resume_session(
+    bytes: Vec<u8>,
+    password: String,
+    directory: String,
+    dns_mocks: String,
+) -> CoreResult<Arc<Account>> {
+    on_rt(async move {
+        if password.is_empty() {
+            return Err(err("Enter the device passphrase."));
+        }
+        let file = SessionFile::from_bytes(&bytes, Some(&password))
+            .map_err(|_| err("Check the device passphrase."))?;
+        let resolver = build_resolver(&directory, &dns_mocks)?;
+        let client = SocialboxClient::restore(file, Some(resolver)).await?;
+        attach(client, directory).await
+    })
+    .await
+}
+
+#[uniffi::export]
+pub fn inspect_portable_file(bytes: Vec<u8>, password: String) -> CoreResult<PortablePreview> {
+    let file = PortableFile::read(&bytes, (!password.is_empty()).then_some(password.as_str()))?;
+    let valid = file.check();
+    let status = if valid {
+        "Offline signatures valid"
+    } else {
+        "Signature check failed"
+    };
+    preview_portable(&file, status, valid)
+}
+
+#[uniffi::export]
+impl Account {
+    pub fn save_session(&self, password: String) -> CoreResult<Vec<u8>> {
+        self.inner.save_session(password)
+    }
+
+    pub fn profile(&self) -> AccountProfile {
+        self.inner.profile()
+    }
+
+    pub async fn verify_portable_file(&self, bytes: Vec<u8>, password: String) -> CoreResult<PortablePreview> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.verify_portable_file(bytes, password).await }).await
+    }
+
+    pub async fn refresh_chats(&self) -> CoreResult<Vec<Conversation>> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.refresh_chats().await }).await
+    }
+
+    pub async fn start_chat(&self, address: String) -> CoreResult<Conversation> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.start_chat(address).await }).await
+    }
+
+    pub async fn messages(&self, id: String) -> CoreResult<Vec<ChatMessage>> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.messages(id).await }).await
+    }
+
+    pub async fn download_chat_file(&self, chat_id: String, file_id: String) -> CoreResult<Vec<u8>> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.download_chat_file(chat_id, file_id).await }).await
+    }
+
+    pub async fn send_text(&self, id: String, text: String, reply_to: String) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.send_text(id, text, reply_to).await }).await
+    }
+
+    pub async fn send_chat_file(
+        &self,
+        id: String,
+        name: String,
+        content_type: String,
+        data: Vec<u8>,
+        caption: String,
+        reply_to: String,
+    ) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move {
+            inner
+                .send_chat_file(id, name, content_type, data, caption, reply_to)
+                .await
+        })
+        .await
+    }
+
+    pub async fn edit_message(&self, id: String, message_id: String, text: String) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.edit_message(id, message_id, text).await }).await
+    }
+
+    pub async fn delete_message(&self, id: String, message_id: String) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.delete_message(id, message_id).await }).await
+    }
+
+    pub async fn react_message(&self, id: String, message_id: String, emoji: String) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.react_message(id, message_id, emoji).await }).await
+    }
+
+    pub async fn export_chat(&self, id: String, password: String) -> CoreResult<Vec<u8>> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.export_chat(id, password).await }).await
+    }
+
+    pub async fn group_directory(&self, domain: String, query: String, page: i64) -> CoreResult<Vec<SpaceSummary>> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.group_directory(domain, query, page).await }).await
+    }
+
+    pub async fn join_group(&self, address: String) -> CoreResult<Conversation> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.join_group(address).await }).await
+    }
+
+    pub async fn leave_group(&self, address: String) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.leave_group(address).await }).await
+    }
+
+    pub async fn create_group(&self, name: String, title: String, description: String) -> CoreResult<Conversation> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.create_group(name, title, description).await }).await
+    }
+
+    pub async fn group_details(&self, address: String) -> CoreResult<SpaceDetails> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.group_details(address).await }).await
+    }
+
+    pub async fn contacts(&self) -> CoreResult<Vec<ContactItem>> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.contacts().await }).await
+    }
+
+    pub async fn request_contact(&self, address: String) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.request_contact(address).await }).await
+    }
+
+    pub async fn update_contact(&self, address: String, display_name: String, notes: String) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.update_contact(address, display_name, notes).await }).await
+    }
+
+    pub async fn set_contact_trust(&self, address: String, trusted: bool) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.set_contact_trust(address, trusted).await }).await
+    }
+
+    pub async fn set_contact_blocked(&self, address: String, blocked: bool) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.set_contact_blocked(address, blocked).await }).await
+    }
+
+    pub async fn delete_contact(&self, address: String) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.delete_contact(address).await }).await
+    }
+
+    pub async fn mailbox(&self, folder: String) -> CoreResult<Vec<MailSummary>> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.mailbox(folder).await }).await
+    }
+
+    pub async fn open_mail(&self, id: String) -> CoreResult<MailDetail> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.open_mail(id).await }).await
+    }
+
+    pub async fn answer_invite(&self, id: String, accept: bool) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.answer_invite(id, accept).await }).await
+    }
+
+    pub async fn move_mail(&self, id: String, folder: String) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.move_mail(id, folder).await }).await
+    }
+
+    pub async fn set_mail_flag(&self, id: String, flag: String, value: bool) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.set_mail_flag(id, flag, value).await }).await
+    }
+
+    pub async fn export_mail(&self, id: String, password: String) -> CoreResult<Vec<u8>> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.export_mail(id, password).await }).await
+    }
+
+    pub async fn send_mail(&self, to: String, subject: String, text: String, reply_to_id: String) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.send_mail(to, subject, text, reply_to_id).await }).await
+    }
+
+    pub async fn files(&self, include_trash: bool) -> CoreResult<Vec<FileItem>> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.files(include_trash).await }).await
+    }
+
+    pub async fn upload_file(&self, name: String, data: Vec<u8>) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.upload_file(name, data).await }).await
+    }
+
+    pub async fn download_file(&self, host: String, id: String) -> CoreResult<Vec<u8>> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.download_file(host, id).await }).await
+    }
+
+    pub async fn set_file_starred(&self, host: String, id: String, starred: bool) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.set_file_starred(host, id, starred).await }).await
+    }
+
+    pub async fn set_file_trashed(&self, host: String, id: String, trashed: bool) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.set_file_trashed(host, id, trashed).await }).await
+    }
+
+    pub async fn boards(&self) -> CoreResult<Vec<SpaceSummary>> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.boards().await }).await
+    }
+
+    pub async fn board_directory(&self, domain: String, query: String, page: i64) -> CoreResult<Vec<SpaceSummary>> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.board_directory(domain, query, page).await }).await
+    }
+
+    pub async fn follow_board(&self, address: String, subscribe: bool) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.follow_board(address, subscribe).await }).await
+    }
+
+    pub async fn create_board(&self, name: String, title: String, description: String) -> CoreResult<SpaceSummary> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.create_board(name, title, description).await }).await
+    }
+
+    pub async fn board_timeline(&self, limit: u32) -> CoreResult<Vec<BoardPost>> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.board_timeline(limit).await }).await
+    }
+
+    pub async fn board_posts(&self, address: String, sort: String, page: i64) -> CoreResult<Vec<BoardPost>> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.board_posts(address, sort, page).await }).await
+    }
+
+    pub async fn post_comments(&self, address: String, post_id: String) -> CoreResult<Vec<BoardPost>> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.post_comments(address, post_id).await }).await
+    }
+
+    pub async fn write_post(&self, address: String, parent_id: String, title: String, text: String) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.write_post(address, parent_id, title, text).await }).await
+    }
+
+    pub async fn vote_item(&self, address: String, item_id: String, value: i32) -> CoreResult<BoardPost> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.vote_item(address, item_id, value).await }).await
+    }
+
+    pub async fn export_post(&self, address: String, post_id: String, password: String) -> CoreResult<Vec<u8>> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.export_post(address, post_id, password).await }).await
+    }
+
+    pub async fn bots(&self) -> CoreResult<Vec<BotSummary>> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.bots().await }).await
+    }
+
+    pub async fn create_bot(&self, username: String, display_name: String) -> CoreResult<BotSummary> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.create_bot(username, display_name).await }).await
+    }
+
+    pub async fn delete_bot(&self, address: String) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.delete_bot(address).await }).await
+    }
+
+    pub async fn set_discoverable(&self, discoverable: bool) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.set_discoverable(discoverable).await }).await
+    }
+
+    pub async fn disconnect(&self) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.disconnect().await }).await
+    }
+
+    pub async fn sign_out(&self) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.sign_out().await }).await
+    }
+}
+
+impl AccountInner {
+    pub fn save_session(&self, password: String) -> CoreResult<Vec<u8>> {
+        if password.chars().count() < 12 {
+            return Err(err("Choose a passphrase with at least 12 characters."));
+        }
+        Ok(self.client.export_session(true)?.export(Some(&password))?)
+    }
+
+    pub fn profile(&self) -> AccountProfile {
+        let parts = self.client.traffic().parts();
+        let total_sent = parts.iter().map(|p| p.sent).sum();
+        let total_received = parts.iter().map(|p| p.received).sum();
+        AccountProfile {
+            address: self
+                .client
+                .address()
+                .map(|a| a.to_string())
+                .unwrap_or_default(),
+            domain: self.client.domain().to_owned(),
+            total_sent,
+            total_received,
+            parts: parts
+                .into_iter()
+                .map(|p| TrafficPart {
+                    domain: p.domain,
+                    transport: format!("{:?}", p.transport),
+                    sent: p.sent,
+                    received: p.received,
+                })
+                .collect(),
+        }
+    }
+
+    pub async fn verify_portable_file(
+        &self,
+        bytes: Vec<u8>,
+        password: String,
+    ) -> CoreResult<PortablePreview> {
+        let file =
+            PortableFile::read(&bytes, (!password.is_empty()).then_some(password.as_str()))?;
+        if !file.check() {
+            return preview_portable(&file, "Signature check failed", false);
+        }
+        let status = self.client.archive().check(&file).await;
+        let (label, verified) = match status {
+            PortableStatus::Confirmed => ("Confirmed by authors' servers", true),
+            PortableStatus::Offline => ("Signatures valid (offline proof)", true),
+            PortableStatus::Revoked => ("Signed by a revoked session", false),
+            PortableStatus::Forked => ("Conflicting author log detected", false),
+        };
+        preview_portable(&file, label, verified)
+    }
+
+    pub async fn refresh_chats(&self) -> CoreResult<Vec<Conversation>> {
+        let chats = self.client.chats();
+        chats.sync_direct().await?;
+        let mut rows = chats.list_direct_chats().await?;
+        rows.sort_by_key(|c| std::cmp::Reverse(c.created));
+        let mut result: Vec<Conversation> = rows
+            .into_iter()
+            .map(|c| {
+                let peer = c.peer.to_string();
+                Conversation {
+                    id: c.chat_uuid.to_string(),
+                    peer: peer.clone(),
+                    title: peer,
+                    is_group: false,
+                    state: c.state,
+                }
+            })
+            .collect();
+        for sub in chats.list_subscriptions().await? {
+            let addr = sub.chat.to_string();
+            let title = chats
+                .resolve(&sub.chat)
+                .await
+                .ok()
+                .and_then(|info| info.settings.and_then(|s| s.title().map(str::to_owned)))
+                .unwrap_or_else(|| addr.clone());
+            result.push(Conversation {
+                id: addr.clone(),
+                peer: addr,
+                title,
+                is_group: true,
+                state: "group".into(),
+            });
+        }
+        Ok(result)
+    }
+
+    pub async fn start_chat(&self, address: String) -> CoreResult<Conversation> {
+        let peer = PeerAddress::parse(&address)?;
+        let chats = self.client.chats();
+        let chat = match chats.direct_with(&peer).await? {
+            Some(existing) => existing,
+            None => chats.start_direct(&peer, None).await?,
+        };
+        let label = peer.to_string();
+        Ok(Conversation {
+            id: chat.chat_uuid.to_string(),
+            peer: label.clone(),
+            title: label,
+            is_group: false,
+            state: chat.state,
+        })
+    }
+
+    pub async fn messages(&self, id: String) -> CoreResult<Vec<ChatMessage>> {
+        let chats = self.client.chats();
+        let views = if let Ok(uuid) = Uuid::parse_str(&id) {
+            let _ = chats.sync_direct().await;
+            chats
+                .direct(&uuid)
+                .await?
+                .ok_or_else(|| err("Unknown chat"))?
+                .messages
+        } else {
+            let mut page = chats
+                .list_history(&SpaceAddress::parse(&id)?, None, 100)
+                .await?;
+            page.sort_by_key(|r| r.seq);
+            page
+        };
+        let me = self.client.address();
+        Ok(views
+            .into_iter()
+            .filter_map(|row| map_message(row, me, &self.file_refs))
+            .collect())
+    }
+
+    pub async fn download_chat_file(
+        &self,
+        chat_id: String,
+        file_id: String,
+    ) -> CoreResult<Vec<u8>> {
+        let reference = self
+            .file_refs
+            .lock()
+            .map_err(|_| err("File reference lock poisoned"))?
+            .get(&file_id)
+            .cloned()
+            .ok_or_else(|| err("Unknown file reference"))?;
+        if reference.size > 33_554_432 {
+            return Err(err("File too large"));
+        }
+        let space = SpaceAddress::parse(&chat_id).ok();
+        Ok(self
+            .client
+            .chats()
+            .download_file(space.as_ref(), &reference)
+            .await?)
+    }
+
+    pub async fn send_text(&self, id: String, text: String, reply_to: String) -> CoreResult<()> {
+        if text.trim().is_empty() {
+            return Err(err("Empty message"));
+        }
+        let reply = if reply_to.trim().is_empty() {
+            None
+        } else {
+            Some(Uuid::parse_str(reply_to.trim())?)
+        };
+        let chats = self.client.chats();
+        if let Ok(uuid) = Uuid::parse_str(&id) {
+            chats
+                .send_direct(&uuid, ChatContent::text(&text), reply)
+                .await?;
+        } else {
+            chats
+                .send(&SpaceAddress::parse(&id)?, ChatContent::text(&text), reply)
+                .await?;
+        }
+        Ok(())
+    }
+
+    pub async fn send_chat_file(
+        &self,
+        id: String,
+        name: String,
+        content_type: String,
+        data: Vec<u8>,
+        caption: String,
+        reply_to: String,
+    ) -> CoreResult<()> {
+        let mime = if content_type.trim().is_empty() {
+            guess_mime(&name)
+        } else {
+            content_type.trim().to_owned()
+        };
+        let reply = if reply_to.trim().is_empty() {
+            None
+        } else {
+            Some(Uuid::parse_str(reply_to.trim())?)
+        };
+        let media_desc = MediaInfo::describe_with_preview(&data, &mime);
+        let media_kind = media_desc.as_ref().map(|(info, _)| info.kind);
+        let chats = self.client.chats();
+
+        let (file_ref, preview_ref) = if let Ok(uuid) = Uuid::parse_str(&id) {
+            let main_ref = chats
+                .upload_direct_file_as(&uuid, &data, &name, &mime, media_kind)
+                .await?;
+            let preview_ref = if let Some((_, Some(prev_bytes))) = media_desc.as_ref() {
+                let prev_name = format!("preview_{name}.jpg");
+                chats
+                    .upload_direct_file_as(&uuid, prev_bytes, &prev_name, "image/jpeg", Some(MediaType::Image))
+                    .await
+                    .ok()
+            } else {
+                None
+            };
+            (main_ref, preview_ref)
+        } else {
+            let space = SpaceAddress::parse(&id)?;
+            let main_ref = chats
+                .upload_file_as(&space, &data, &name, &mime, media_kind)
+                .await?;
+            let preview_ref = if let Some((_, Some(prev_bytes))) = media_desc.as_ref() {
+                let prev_name = format!("preview_{name}.jpg");
+                chats
+                    .upload_file_as(&space, prev_bytes, &prev_name, "image/jpeg", Some(MediaType::Image))
+                    .await
+                    .ok()
+            } else {
+                None
+            };
+            (main_ref, preview_ref)
+        };
+
+        let shareable = match media_desc {
+            Some((mut info, _)) => {
+                info.preview = preview_ref;
+                Shareable::media(file_ref, info)
+            }
+            None => Shareable::file(file_ref),
+        };
+        let content = ChatContent {
+            text: (!caption.trim().is_empty()).then(|| escape_markup(caption.trim())),
+            items: vec![shareable],
+            ..Default::default()
+        };
+        if let Ok(uuid) = Uuid::parse_str(&id) {
+            chats.send_direct(&uuid, content, reply).await?;
+        } else {
+            chats.send(&SpaceAddress::parse(&id)?, content, reply).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn edit_message(
+        &self,
+        id: String,
+        message_id: String,
+        text: String,
+    ) -> CoreResult<()> {
+        if text.trim().is_empty() {
+            return Err(err("Empty message"));
+        }
+        let target = Uuid::parse_str(&message_id)?;
+        let chats = self.client.chats();
+        if let Ok(uuid) = Uuid::parse_str(&id) {
+            chats
+                .edit_direct(&uuid, target, ChatContent::text(&text))
+                .await?;
+        } else {
+            chats
+                .edit(&SpaceAddress::parse(&id)?, target, ChatContent::text(&text))
+                .await?;
+        }
+        Ok(())
+    }
+
+    pub async fn delete_message(&self, id: String, message_id: String) -> CoreResult<()> {
+        let target = Uuid::parse_str(&message_id)?;
+        let chats = self.client.chats();
+        if let Ok(uuid) = Uuid::parse_str(&id) {
+            chats.delete_direct(&uuid, target).await?;
+        } else {
+            chats
+                .delete_message(&SpaceAddress::parse(&id)?, target)
+                .await?;
+        }
+        Ok(())
+    }
+
+    pub async fn react_message(
+        &self,
+        id: String,
+        message_id: String,
+        emoji: String,
+    ) -> CoreResult<()> {
+        let target = Uuid::parse_str(&message_id)?;
+        let chats = self.client.chats();
+        if let Ok(uuid) = Uuid::parse_str(&id) {
+            chats.react_direct(&uuid, target, &emoji).await?;
+        } else {
+            chats
+                .react(&SpaceAddress::parse(&id)?, target, &emoji)
+                .await?;
+        }
+        Ok(())
+    }
+
+    pub async fn export_chat(&self, id: String, password: String) -> CoreResult<Vec<u8>> {
+        let pass = (!password.is_empty()).then_some(password.as_str());
+        let file = if let Ok(uuid) = Uuid::parse_str(&id) {
+            self.client.archive().direct(&uuid, None, true).await?
+        } else {
+            self.client
+                .archive()
+                .chat(&SpaceAddress::parse(&id)?, None, true)
+                .await?
+        };
+        Ok(PortableFile::Chat(file).to_bytes(pass)?)
+    }
+
+    pub async fn group_directory(
+        &self,
+        domain: String,
+        query: String,
+        page: i64,
+    ) -> CoreResult<Vec<SpaceSummary>> {
+        let domain = if domain.trim().is_empty() {
+            self.client.domain()
+        } else {
+            domain.trim()
+        };
+        let q = (!query.trim().is_empty()).then_some(query.trim());
+        let rows = self
+            .client
+            .chats()
+            .list_directory(domain, q, page)
+            .await?
+            .items;
+        Ok(rows
+            .into_iter()
+            .map(|c| {
+                let addr = c.chat.to_string();
+                let title = c
+                    .settings
+                    .as_ref()
+                    .and_then(|s| s.title().map(str::to_owned))
+                    .unwrap_or_else(|| addr.clone());
+                let description = c
+                    .settings
+                    .as_ref()
+                    .and_then(|s| s.description().map(str::to_owned))
+                    .unwrap_or_default();
+                SpaceSummary {
+                    address: addr,
+                    title,
+                    description,
+                    count: c.members,
+                    is_group: true,
+                }
+            })
+            .collect())
+    }
+
+    pub async fn join_group(&self, address: String) -> CoreResult<Conversation> {
+        let space = SpaceAddress::parse(&address)?;
+        let info = self.client.chats().join(&space).await?;
+        let addr = info.chat.to_string();
+        let title = info
+            .settings
+            .as_ref()
+            .and_then(|s| s.title().map(str::to_owned))
+            .unwrap_or_else(|| addr.clone());
+        Ok(Conversation {
+            id: addr.clone(),
+            peer: addr,
+            title,
+            is_group: true,
+            state: "group".into(),
+        })
+    }
+
+    pub async fn leave_group(&self, address: String) -> CoreResult<()> {
+        self.client
+            .chats()
+            .leave(&SpaceAddress::parse(&address)?)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn create_group(
+        &self,
+        name: String,
+        title: String,
+        description: String,
+    ) -> CoreResult<Conversation> {
+        let desc = (!description.trim().is_empty()).then_some(description.trim());
+        let info = self
+            .client
+            .chats()
+            .create_group(&name, ChatSettings::group(&title, desc))
+            .await?;
+        let addr = info.chat.to_string();
+        let resolved_title = info
+            .settings
+            .as_ref()
+            .and_then(|s| s.title().map(str::to_owned))
+            .unwrap_or_else(|| title.clone());
+        Ok(Conversation {
+            id: addr.clone(),
+            peer: addr,
+            title: resolved_title,
+            is_group: true,
+            state: "group".into(),
+        })
+    }
+
+    pub async fn group_details(&self, address: String) -> CoreResult<SpaceDetails> {
+        let space = SpaceAddress::parse(&address)?;
+        let chats = self.client.chats();
+        let info = chats.resolve(&space).await?;
+        let members = chats
+            .list_members(&space, 1)
+            .await
+            .map(|p| p.items.into_iter().map(|m| m.to_string()).collect())
+            .unwrap_or_default();
+        let addr = info.chat.to_string();
+        let title = info
+            .settings
+            .as_ref()
+            .and_then(|s| s.title().map(str::to_owned))
+            .unwrap_or_else(|| addr.clone());
+        let description = info
+            .settings
+            .as_ref()
+            .and_then(|s| s.description().map(str::to_owned))
+            .unwrap_or_default();
+        Ok(SpaceDetails {
+            address: addr,
+            title,
+            description,
+            owner: info.owner.map(|o| o.to_string()).unwrap_or_default(),
+            members_count: info.members,
+            members,
+        })
+    }
+
+    pub async fn contacts(&self) -> CoreResult<Vec<ContactItem>> {
+        let contacts = self.client.contacts();
+        let mut rows = contacts.list().await?;
+        rows.sort_by(|a, b| {
+            let an = a.display_name.as_deref().unwrap_or_default().to_lowercase();
+            let bn = b.display_name.as_deref().unwrap_or_default().to_lowercase();
+            an.cmp(&bn)
+                .then_with(|| a.address.to_string().cmp(&b.address.to_string()))
+        });
+        Ok(rows
+            .into_iter()
+            .map(|c| {
+                let addr = c.address.to_string();
+                let trust = match c.trust {
+                    ContactTrust::Trusted => "trusted",
+                    ContactTrust::Blocked => "blocked",
+                    ContactTrust::Known => "known",
+                };
+                ContactItem {
+                    display_name: c.display_name.unwrap_or_else(|| addr.clone()),
+                    address: addr,
+                    notes: c.notes.unwrap_or_default(),
+                    trust: trust.into(),
+                    verified: matches!(c.trust, ContactTrust::Trusted),
+                    blocked: matches!(c.trust, ContactTrust::Blocked),
+                }
+            })
+            .collect())
+    }
+
+    pub async fn request_contact(&self, address: String) -> CoreResult<()> {
+        self.client
+            .contacts()
+            .request(&PeerAddress::parse(&address)?, None)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn update_contact(
+        &self,
+        address: String,
+        display_name: String,
+        notes: String,
+    ) -> CoreResult<()> {
+        let peer = PeerAddress::parse(&address)?;
+        let contacts = self.client.contacts();
+        let mut contact = contacts
+            .get(&peer)
+            .await?
+            .ok_or_else(|| err("Contact not found"))?;
+        contact.display_name =
+            (!display_name.trim().is_empty()).then_some(display_name.trim().to_owned());
+        contact.notes = (!notes.trim().is_empty()).then_some(notes.trim().to_owned());
+        contacts.put(&contact).await?;
+        Ok(())
+    }
+
+    pub async fn set_contact_trust(&self, address: String, trusted: bool) -> CoreResult<()> {
+        let peer = PeerAddress::parse(&address)?;
+        let trust = if trusted {
+            ContactTrust::Trusted
+        } else {
+            ContactTrust::Known
+        };
+        self.client.contacts().set_trust(&peer, trust).await?;
+        Ok(())
+    }
+
+    pub async fn set_contact_blocked(&self, address: String, blocked: bool) -> CoreResult<()> {
+        let peer = PeerAddress::parse(&address)?;
+        let contacts = self.client.contacts();
+        if blocked {
+            contacts.block(&peer).await?;
+        } else {
+            contacts.unblock(&peer).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn delete_contact(&self, address: String) -> CoreResult<()> {
+        self.client
+            .contacts()
+            .delete(&PeerAddress::parse(&address)?)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn mailbox(&self, folder: String) -> CoreResult<Vec<MailSummary>> {
+        let mail = self.client.inbox();
+        mail.sync().await?;
+        let states = mail.get_states().await.unwrap_or_default();
+        let mut list = if folder == "All" || folder == "Flagged" {
+            mail.list_entries().await
+        } else {
+            let f = mail_folder::standard_folders()
+                .into_iter()
+                .find(|f| f.name == folder)
+                .ok_or_else(|| err("Unknown folder"))?;
+            mail.list_entries_in(&f.folder_uuid).await?
+        };
+        if folder == "Flagged" {
+            list.retain(|e| {
+                states
+                    .get(&e.state_name())
+                    .is_some_and(|st| st.has_flag(mail_folder::FLAG_FLAGGED))
+            });
+        }
+        list.sort_by_key(|e| std::cmp::Reverse(e.summary.as_ref().map(|s| s.time).unwrap_or(0)));
+        Ok(list
+            .iter()
+            .filter_map(|m| {
+                let s = m.summary.as_ref()?;
+                let st = states.get(&m.state_name());
+                let seen = st.is_some_and(|x| x.has_flag(mail_folder::FLAG_SEEN));
+                let flagged = st.is_some_and(|x| x.has_flag(mail_folder::FLAG_FLAGGED));
+                Some(MailSummary {
+                    id: m.state_name(),
+                    subject: s
+                        .subject
+                        .clone()
+                        .unwrap_or_else(|| format!("{:?}", s.kind)),
+                    from: s.from.to_string(),
+                    snippet: s.snippet.clone().unwrap_or_default(),
+                    time: s.time,
+                    unread: !seen,
+                    flagged,
+                    kind: format!("{:?}", s.kind),
+                    attachments: s.attachments,
+                })
+            })
+            .collect())
+    }
+
+    pub async fn open_mail(&self, id: String) -> CoreResult<MailDetail> {
+        let mail = self.client.inbox();
+        let entry = self.find_mail(&id).await?;
+        let verified = matches!(entry.verification.status, VerificationStatus::Verified);
+        let opened = mail.open(&entry).await?;
+        let kind = if self.client.chats().read_invite(&opened).is_some() {
+            "chat_invite"
+        } else if self.client.boards().read_invite(&opened).is_some() {
+            "board_invite"
+        } else if self
+            .client
+            .contacts()
+            .open_request(&entry)
+            .await
+            .ok()
+            .flatten()
+            .is_some()
+        {
+            "contact_request"
+        } else {
+            "mail"
+        };
+        let _ = mail.set_flag(&entry, mail_folder::FLAG_SEEN, true).await;
+        let shareables: Vec<Shareable> = opened
+            .attachments
+            .iter()
+            .cloned()
+            .map(Shareable::file)
+            .collect();
+        let attachments = opened
+            .attachments
+            .into_iter()
+            .map(|a| {
+                remember_ref(&self.file_refs, &a);
+                FileItem {
+                    id: a.file_uuid.to_string(),
+                    host: a.host().to_owned(),
+                    name: a.name,
+                    size: a.size,
+                    content_type: a.content_type,
+                    starred: false,
+                    trashed: false,
+                }
+            })
+            .collect();
+        let body_nodes = opened
+            .mail
+            .as_ref()
+            .map(|m| {
+                flatten_markup(render_markup(
+                    m.text.as_deref(),
+                    TextFormat::Rich,
+                    &shareables,
+                    Some(&opened.message.from),
+                ))
+            })
+            .unwrap_or_default();
+        let body = opened
+            .mail
+            .as_ref()
+            .and_then(|m| markup_plain_text(m.text.as_deref(), TextFormat::Rich))
+            .unwrap_or_default();
+        Ok(MailDetail {
+            id,
+            kind: kind.into(),
+            subject: opened
+                .message
+                .subject
+                .unwrap_or_else(|| format!("{:?}", opened.message.kind)),
+            from: opened.message.from.to_string(),
+            body,
+            body_nodes,
+            time: opened.message.time,
+            verified,
+            attachments,
+        })
+    }
+
+    pub async fn answer_invite(&self, id: String, accept: bool) -> CoreResult<()> {
+        let entry = self.find_mail(&id).await?;
+        let opened = self.client.inbox().open(&entry).await?;
+        let chats = self.client.chats();
+        let boards = self.client.boards();
+        if chats.read_invite(&opened).is_some() {
+            if accept {
+                chats.accept_invite(&opened).await?;
+            } else {
+                chats.decline_invite(&opened).await?;
+            }
+        } else if boards.read_invite(&opened).is_some() {
+            if accept {
+                boards.accept_invite(&opened).await?;
+            } else {
+                boards.decline_invite(&opened).await?;
+            }
+        } else if accept {
+            self.client.contacts().accept_request(&entry).await?;
+        } else {
+            self.client.contacts().decline_request(&entry).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn move_mail(&self, id: String, folder: String) -> CoreResult<()> {
+        let f = mail_folder::standard_folders()
+            .into_iter()
+            .find(|f| f.name == folder)
+            .ok_or_else(|| err("Unknown folder"))?;
+        self.client
+            .inbox()
+            .move_to(&self.find_mail(&id).await?, Some(f.folder_uuid))
+            .await?;
+        Ok(())
+    }
+
+    pub async fn set_mail_flag(&self, id: String, flag: String, value: bool) -> CoreResult<()> {
+        self.client
+            .inbox()
+            .set_flag(&self.find_mail(&id).await?, &flag, value)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn export_mail(&self, id: String, password: String) -> CoreResult<Vec<u8>> {
+        Ok(self
+            .client
+            .inbox()
+            .export_message(
+                &self.find_mail(&id).await?,
+                true,
+                (!password.is_empty()).then_some(password.as_str()),
+            )
+            .await?)
+    }
+
+    pub async fn send_mail(
+        &self,
+        to: String,
+        subject: String,
+        text: String,
+        reply_to_id: String,
+    ) -> CoreResult<()> {
+        let mail = self.client.inbox();
+        let draft = if reply_to_id.trim().is_empty() {
+            MailDraft::mail(vec![PeerAddress::parse(&to)?], &subject, &text)
+        } else {
+            let opened = mail.open(&self.find_mail(reply_to_id.trim()).await?).await?;
+            let me = self
+                .client
+                .address()
+                .ok_or_else(|| err("Account required"))?;
+            MailDraft::reply_to(&opened.message, me, false, Some("Re: "), &text)
+        };
+        let result = mail.send(&draft).await?;
+        if !result
+            .results
+            .iter()
+            .all(|r| matches!(r.status, DeliveryStatus::Delivered | DeliveryStatus::Queued))
+        {
+            return Err(err("Delivery failed"));
+        }
+        Ok(())
+    }
+
+    pub async fn files(&self, include_trash: bool) -> CoreResult<Vec<FileItem>> {
+        let entries = if include_trash {
+            self.client.files().list_trash().await?
+        } else {
+            self.client
+                .files()
+                .list_entries()
+                .await?
+                .into_iter()
+                .filter(|f| f.trashed.is_none())
+                .collect()
+        };
+        Ok(entries
+            .into_iter()
+            .map(|f| FileItem {
+                id: f.reference.file_uuid.to_string(),
+                host: f.reference.host().to_owned(),
+                name: f.reference.name,
+                size: f.reference.size,
+                content_type: f.reference.content_type,
+                starred: f.starred,
+                trashed: f.trashed.is_some(),
+            })
+            .collect())
+    }
+
+    pub async fn upload_file(&self, name: String, data: Vec<u8>) -> CoreResult<()> {
+        let mime = guess_mime(&name);
+        self.client
+            .files()
+            .upload_bytes(&data, &name, &mime, None)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn download_file(&self, host: String, id: String) -> CoreResult<Vec<u8>> {
+        let files = self.client.files();
+        let reference = if let Some(entry) = files.get_entry(&host, &Uuid::parse_str(&id)?).await? {
+            entry.reference
+        } else {
+            self.file_refs
+                .lock()
+                .map_err(|_| err("File reference lock poisoned"))?
+                .get(&id)
+                .cloned()
+                .ok_or_else(|| err("File missing"))?
+        };
+        if reference.size > 33_554_432 {
+            return Err(err("File too large"));
+        }
+        Ok(files.download_bytes(&reference).await?)
+    }
+
+    pub async fn set_file_starred(&self, host: String, id: String, starred: bool) -> CoreResult<()> {
+        let files = self.client.files();
+        let entry = files
+            .get_entry(&host, &Uuid::parse_str(&id)?)
+            .await?
+            .ok_or_else(|| err("File missing"))?;
+        files.set_starred(&entry, starred).await?;
+        Ok(())
+    }
+
+    pub async fn set_file_trashed(&self, host: String, id: String, trashed: bool) -> CoreResult<()> {
+        let files = self.client.files();
+        let entry = files
+            .get_entry(&host, &Uuid::parse_str(&id)?)
+            .await?
+            .ok_or_else(|| err("File missing"))?;
+        files.set_trashed(&entry, trashed).await?;
+        Ok(())
+    }
+
+    pub async fn boards(&self) -> CoreResult<Vec<SpaceSummary>> {
+        let boards = self.client.boards();
+        let subs = boards.list_subscriptions().await?;
+        let mut out = Vec::with_capacity(subs.len());
+        for s in subs {
+            let addr = s.board.to_string();
+            let info = boards.resolve(&s.board).await.ok();
+            let title = info
+                .as_ref()
+                .and_then(|i| {
+                    i.settings
+                        .as_ref()
+                        .and_then(|st| st.title().map(str::to_owned))
+                })
+                .unwrap_or_else(|| addr.clone());
+            let description = info
+                .as_ref()
+                .and_then(|i| {
+                    i.settings
+                        .as_ref()
+                        .and_then(|st| st.description().map(str::to_owned))
+                })
+                .unwrap_or_default();
+            let count = info.map(|i| i.posts).unwrap_or(0);
+            out.push(SpaceSummary {
+                address: addr,
+                title,
+                description,
+                count,
+                is_group: false,
+            });
+        }
+        Ok(out)
+    }
+
+    pub async fn board_directory(
+        &self,
+        domain: String,
+        query: String,
+        page: i64,
+    ) -> CoreResult<Vec<SpaceSummary>> {
+        let domain = if domain.trim().is_empty() {
+            self.client.domain()
+        } else {
+            domain.trim()
+        };
+        let q = (!query.trim().is_empty()).then_some(query.trim());
+        let rows = self
+            .client
+            .boards()
+            .list_directory(domain, q, page)
+            .await?
+            .items;
+        Ok(rows
+            .into_iter()
+            .map(|b| {
+                let addr = b.board.to_string();
+                let title = b
+                    .settings
+                    .as_ref()
+                    .and_then(|s| s.title().map(str::to_owned))
+                    .unwrap_or_else(|| addr.clone());
+                let description = b
+                    .settings
+                    .as_ref()
+                    .and_then(|s| s.description().map(str::to_owned))
+                    .unwrap_or_default();
+                SpaceSummary {
+                    address: addr,
+                    title,
+                    description,
+                    count: b.posts,
+                    is_group: false,
+                }
+            })
+            .collect())
+    }
+
+    pub async fn follow_board(&self, address: String, subscribe: bool) -> CoreResult<()> {
+        let boards = self.client.boards();
+        let space = SpaceAddress::parse(&address)?;
+        if subscribe {
+            boards.subscribe(&space).await?;
+        } else {
+            boards.unsubscribe(&space).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn create_board(
+        &self,
+        name: String,
+        title: String,
+        description: String,
+    ) -> CoreResult<SpaceSummary> {
+        let desc = (!description.trim().is_empty()).then_some(description.trim());
+        let info = self
+            .client
+            .boards()
+            .create(&name, BoardSettings::community(&title, desc))
+            .await?;
+        let addr = info.board.to_string();
+        let resolved_title = info
+            .settings
+            .as_ref()
+            .and_then(|s| s.title().map(str::to_owned))
+            .unwrap_or_else(|| title.clone());
+        Ok(SpaceSummary {
+            address: addr,
+            title: resolved_title,
+            description,
+            count: info.posts,
+            is_group: false,
+        })
+    }
+
+    pub async fn board_timeline(&self, limit: u32) -> CoreResult<Vec<BoardPost>> {
+        let items = self.client.boards().get_timeline(limit as usize).await?;
+        Ok(items
+            .into_iter()
+            .filter(|i| !i.view.deleted && !i.view.removed)
+            .map(|i| map_post(i.view, &self.file_refs))
+            .collect())
+    }
+
+    pub async fn board_posts(
+        &self,
+        address: String,
+        sort: String,
+        page: i64,
+    ) -> CoreResult<Vec<BoardPost>> {
+        let sort = match sort.as_str() {
+            "Top" => BoardSort::Top,
+            "Hot" => BoardSort::Hot,
+            _ => BoardSort::New,
+        };
+        let items = self
+            .client
+            .boards()
+            .list_posts(&SpaceAddress::parse(&address)?, sort, page)
+            .await?
+            .items;
+        Ok(items
+            .into_iter()
+            .filter(|p| !p.removed && !p.deleted)
+            .map(|p| map_post(p, &self.file_refs))
+            .collect())
+    }
+
+    pub async fn post_comments(&self, address: String, post_id: String) -> CoreResult<Vec<BoardPost>> {
+        let items = self
+            .client
+            .boards()
+            .list_comments(&SpaceAddress::parse(&address)?, &Uuid::parse_str(&post_id)?)
+            .await?;
+        Ok(items
+            .into_iter()
+            .filter(|p| !p.removed && !p.deleted)
+            .map(|p| map_post(p, &self.file_refs))
+            .collect())
+    }
+
+    pub async fn write_post(
+        &self,
+        address: String,
+        parent_id: String,
+        title: String,
+        text: String,
+    ) -> CoreResult<()> {
+        let boards = self.client.boards();
+        let space = SpaceAddress::parse(&address)?;
+        if parent_id.trim().is_empty() {
+            if title.trim().is_empty() {
+                return Err(err("Add a title first"));
+            }
+            boards
+                .post(
+                    &space,
+                    title.trim(),
+                    (!text.trim().is_empty()).then_some(text.as_str()),
+                    vec![],
+                )
+                .await?;
+        } else {
+            if text.trim().is_empty() {
+                return Err(err("Empty comment"));
+            }
+            let item = boards
+                .get_items(&space, &[Uuid::parse_str(parent_id.trim())?])
+                .await?
+                .pop()
+                .ok_or_else(|| err("Post missing"))?;
+            boards.comment(&space, &item, &text).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn vote_item(
+        &self,
+        address: String,
+        item_id: String,
+        value: i32,
+    ) -> CoreResult<BoardPost> {
+        let updated = self
+            .client
+            .boards()
+            .vote(
+                &SpaceAddress::parse(&address)?,
+                Uuid::parse_str(&item_id)?,
+                value,
+            )
+            .await?;
+        Ok(map_post(updated, &self.file_refs))
+    }
+
+    pub async fn export_post(
+        &self,
+        address: String,
+        post_id: String,
+        password: String,
+    ) -> CoreResult<Vec<u8>> {
+        let pass = (!password.is_empty()).then_some(password.as_str());
+        let file = self
+            .client
+            .archive()
+            .post(
+                &SpaceAddress::parse(&address)?,
+                &Uuid::parse_str(&post_id)?,
+                None,
+                true,
+            )
+            .await?;
+        Ok(PortableFile::Post(file).to_bytes(pass)?)
+    }
+
+    pub async fn bots(&self) -> CoreResult<Vec<BotSummary>> {
+        Ok(self
+            .client
+            .bots()
+            .list()
+            .await?
+            .into_iter()
+            .map(|b| BotSummary {
+                address: b.address.to_string(),
+                created: b.created,
+                commands: b.commands.len() as i32,
+            })
+            .collect())
+    }
+
+    pub async fn create_bot(
+        &self,
+        username: String,
+        display_name: String,
+    ) -> CoreResult<BotSummary> {
+        let name = (!display_name.trim().is_empty()).then_some(display_name.trim());
+        let created = self.client.bots().create(username.trim(), name).await?;
+        Ok(BotSummary {
+            address: created.bot.address.to_string(),
+            created: created.bot.created,
+            commands: created.bot.commands.len() as i32,
+        })
+    }
+
+    pub async fn delete_bot(&self, address: String) -> CoreResult<()> {
+        self.client
+            .bots()
+            .delete(&PeerAddress::parse(&address)?)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn set_discoverable(&self, discoverable: bool) -> CoreResult<()> {
+        self.client.set_discoverable(discoverable).await?;
+        Ok(())
+    }
+
+    pub async fn disconnect(&self) -> CoreResult<()> {
+        if let Some(history) = self.client.history() {
+            let _ = history.close().await;
+        }
+        self.client.close();
+        Ok(())
+    }
+
+    pub async fn sign_out(&self) -> CoreResult<()> {
+        if let Some(history) = self.client.history() {
+            let _ = history.close().await;
+        }
+        self.client.close_session().await?;
+        Ok(())
+    }
+}
+
+impl AccountInner {
+    async fn find_mail(&self, id: &str) -> CoreResult<MailboxEntry> {
+        self.client
+            .inbox()
+            .list_entries()
+            .await
+            .into_iter()
+            .find(|m| m.state_name() == id)
+            .ok_or_else(|| err("Message missing"))
+    }
+}
+
+fn guess_mime(name: &str) -> String {
+    let ext = Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "jxl" => "image/jxl",
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        "mov" => "video/quicktime",
+        "mp3" => "audio/mpeg",
+        "ogg" | "opus" => "audio/ogg",
+        "wav" => "audio/wav",
+        "flac" => "audio/flac",
+        "pdf" => "application/pdf",
+        "txt" | "md" => "text/plain",
+        "json" => "application/json",
+        _ => "application/octet-stream",
+    }
+    .into()
+}

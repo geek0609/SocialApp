@@ -1,0 +1,45 @@
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+
+plugins {
+    alias(libs.plugins.kotlinMultiplatform)
+    alias(libs.plugins.composeMultiplatform)
+    alias(libs.plugins.composeCompiler)
+}
+
+kotlin {
+    jvm()
+
+    sourceSets {
+        jvmMain.dependencies {
+            implementation(projects.shared)
+            implementation(libs.compose.desktop.currentOs)
+            implementation(libs.kotlinx.coroutines.swing)
+        }
+    }
+}
+
+compose.desktop {
+    application {
+        mainClass = "org.socialbox.socialapp.MainKt"
+
+        nativeDistributions {
+            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
+            modules("jdk.unsupported", "java.naming")
+            packageName = "SocialApp"
+            packageVersion = "1.0.0"
+            description = "Socialbox client"
+            vendor = "Socialbox"
+
+            linux {
+                packageName = "socialapp"
+            }
+            windows {
+                menuGroup = "SocialApp"
+                upgradeUuid = "9a34a62d-8f1a-4b4e-9d6a-0c8e78c8f411"
+            }
+            macOS {
+                bundleID = "org.socialbox.socialapp"
+            }
+        }
+    }
+}

@@ -1,0 +1,72 @@
+name: Build
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: linux, output: desktopApp/build/compose/binaries/main/app }
+          - { os: ubuntu-latest, target: apk, output: androidApp/build/outputs/apk/release/androidApp-release.apk }
+          - { os: windows-latest, target: windows, output: desktopApp/build/compose/binaries/main/app }
+          - { os: macos-latest, target: macos, output: desktopApp/build/compose/binaries/main/app }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target == 'apk' && 'aarch64-linux-android' || '' }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y capnproto libcapnp-dev
+      - if: runner.os == 'macOS'
+        run: brew install capnp
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          vcpkg install capnproto:x64-windows
+          $root = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows"
+          "$root\tools\capnproto" >> $env:GITHUB_PATH
+          "$root\bin" >> $env:GITHUB_PATH
+          "CAPNP_INCLUDE=$root\include" >> $env:GITHUB_ENV
+      - if: matrix.target == 'apk'
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost || true
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          cargo install cargo-ndk --locked
+          mkdir -p androidApp/src/main/jniLibs
+          (cd rust && RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384" cargo ndk -t arm64-v8a --platform 24 -o ../androidApp/src/main/jniLibs build --lib --release --locked)
+          ./gradlew :androidApp:assembleRelease
+      - if: matrix.target == 'linux'
+        run: |
+          cargo build --manifest-path rust/Cargo.toml --lib --release --locked
+          mkdir -p desktopApp/src/jvmMain/resources/linux-x86-64
+          cp rust/target/release/libsocialapp_core.so desktopApp/src/jvmMain/resources/linux-x86-64/libsocialapp_core.so
+          ./gradlew :shared:jvmTest :desktopApp:createDistributable -PdesktopOnly=true
+      - if: matrix.target == 'windows'
+        shell: pwsh
+        run: |
+          cargo build --manifest-path rust/Cargo.toml --lib --release --locked
+          New-Item -ItemType Directory -Force -Path desktopApp/src/jvmMain/resources/win32-x86-64 | Out-Null
+          Copy-Item rust/target/release/socialapp_core.dll desktopApp/src/jvmMain/resources/win32-x86-64/socialapp_core.dll
+          .\gradlew.bat :desktopApp:createDistributable -PdesktopOnly=true
+      - if: matrix.target == 'macos'
+        run: |
+          cargo build --manifest-path rust/Cargo.toml --lib --release --locked
+          arch=$(uname -m)
+          if [ "$arch" = "arm64" ]; then dir=darwin-aarch64; else dir=darwin-x86-64; fi
+          mkdir -p "desktopApp/src/jvmMain/resources/$dir"
+          cp rust/target/release/libsocialapp_core.dylib "desktopApp/src/jvmMain/resources/$dir/libsocialapp_core.dylib"
+          ./gradlew :desktopApp:createDistributable -PdesktopOnly=true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: socialapp-${{ matrix.target }}
+          path: ${{ matrix.output }}
+          if-no-files-found: error
+          retention-days: 7
