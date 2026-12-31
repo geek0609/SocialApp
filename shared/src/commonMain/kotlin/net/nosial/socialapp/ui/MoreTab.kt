@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -115,6 +117,10 @@ fun MoreTab(
     backend: SocialBackend,
     wide: Boolean,
     profile: AccountProfile?,
+    idleTimeoutMinutes: Int = 0,
+    onIdleTimeoutChange: ((Int) -> Unit)? = null,
+    onLock: (() -> Unit)? = null,
+    onForgetDevice: (() -> Unit)? = null,
     onRefreshProfile: () -> Unit,
     onOpenAccountSheet: () -> Unit,
     onSignOut: () -> Unit,
@@ -249,6 +255,10 @@ fun MoreTab(
                 account = account,
                 session = session,
                 profile = profile,
+                idleTimeoutMinutes = idleTimeoutMinutes,
+                onIdleTimeoutChange = onIdleTimeoutChange,
+                onLock = onLock,
+                onForgetDevice = onForgetDevice,
                 onRefreshProfile = onRefreshProfile,
                 onSignOut = onSignOut,
                 onBack = onBack,
@@ -724,12 +734,16 @@ private fun BotsPane(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsPane(
     account: SocialAccount,
     session: DeviceSession,
     profile: AccountProfile?,
+    idleTimeoutMinutes: Int,
+    onIdleTimeoutChange: ((Int) -> Unit)?,
+    onLock: (() -> Unit)?,
+    onForgetDevice: (() -> Unit)?,
     onRefreshProfile: () -> Unit,
     onSignOut: () -> Unit,
     onBack: (() -> Unit)?,
@@ -738,6 +752,7 @@ private fun SettingsPane(
     val scope = rememberCoroutineScope()
     var showSaveSessionPrompt by remember { mutableStateOf(false) }
     var confirmKeychain by remember { mutableStateOf(false) }
+    var confirmForgetDevice by remember { mutableStateOf(false) }
     var saved by remember(session) { mutableStateOf(session.isOpen()) }
     var asksPassphrase by remember(session) { mutableStateOf(session.needsPassphrase()) }
 
@@ -902,6 +917,40 @@ private fun SettingsPane(
                         modifier = Modifier.clickable { saveSession() },
                     )
                 }
+                if (onIdleTimeoutChange != null) {
+                    HorizontalDivider(color = SocialColors.Divider)
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text("Auto-lock after inactivity", fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Locks this account without signing out on the server",
+                            color = SocialColors.TextMuted,
+                            fontSize = 13.sp,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for ((label, mins) in listOf("Off" to 0, "5m" to 5, "15m" to 15, "30m" to 30, "60m" to 60)) {
+                                FilterChip(
+                                    selected = idleTimeoutMinutes == mins,
+                                    onClick = { onIdleTimeoutChange(mins) },
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
+                    }
+                }
+                if (onLock != null) {
+                    HorizontalDivider(color = SocialColors.Divider)
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        leadingContent = { Icon(Icons.Outlined.Lock, null) },
+                        headlineContent = { Text("Lock account") },
+                        supportingContent = {
+                            Text("Keep session active on server and require unlock", color = SocialColors.TextMuted)
+                        },
+                        modifier = Modifier.clickable(onClick = onLock),
+                    )
+                }
                 HorizontalDivider(color = SocialColors.Divider)
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -916,6 +965,18 @@ private fun SettingsPane(
                             .onFailure { onToast("Could not remove the saved session.") }
                     },
                 )
+                if (onForgetDevice != null) {
+                    HorizontalDivider(color = SocialColors.Divider)
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        leadingContent = { Icon(Icons.Outlined.DeleteSweep, null, tint = SocialColors.Danger) },
+                        headlineContent = { Text("Forget this device", color = SocialColors.Danger) },
+                        supportingContent = {
+                            Text("Remove saved session, device key and local data for this account", color = SocialColors.TextMuted)
+                        },
+                        modifier = Modifier.clickable { confirmForgetDevice = true },
+                    )
+                }
                 HorizontalDivider(color = SocialColors.Divider)
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -960,6 +1021,25 @@ private fun SettingsPane(
                 ) { Text("Stop asking") }
             },
             dismissButton = { TextButton(onClick = { confirmKeychain = false }) { Text("Cancel") } },
+        )
+    }
+
+    if (confirmForgetDevice && onForgetDevice != null) {
+        AlertDialog(
+            onDismissRequest = { confirmForgetDevice = false },
+            title = { Text("Forget this device?") },
+            text = {
+                Text("This removes the saved session, device key and local data for this account on this device. Other saved accounts are kept.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmForgetDevice = false
+                        onForgetDevice()
+                    },
+                ) { Text("Forget") }
+            },
+            dismissButton = { TextButton(onClick = { confirmForgetDevice = false }) { Text("Cancel") } },
         )
     }
 }

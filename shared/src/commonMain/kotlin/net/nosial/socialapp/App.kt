@@ -1,35 +1,58 @@
 package net.nosial.socialapp
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.model.SocialBackend
 import net.nosial.socialapp.model.defaultBackend
+import net.nosial.socialapp.platform.AccountPrefs
+import net.nosial.socialapp.platform.AccountStore
 import net.nosial.socialapp.platform.DeviceSession
 import net.nosial.socialapp.platform.PlatformEnv
 import net.nosial.socialapp.theme.AppUiSettings
 import net.nosial.socialapp.theme.SocialAppTheme
+import net.nosial.socialapp.theme.SocialColors
 import net.nosial.socialapp.ui.AccessScreen
 import net.nosial.socialapp.ui.SocialShell
 
 /** The signed-in account and its device session, kept outside the UI so Android can recreate its activity. */
 @Stable
 class AppState(
-    val session: DeviceSession,
+    initialSession: DeviceSession,
     initialAccount: SocialAccount? = null,
+    val store: AccountStore? = null,
+    initialSlotId: String? = null,
 ) {
+    constructor(
+        store: AccountStore,
+        initialAccount: SocialAccount? = null,
+    ) : this(
+        initialSession = store.activeSlotId()?.let(store::sessionFor) ?: DeviceSession(store.rootPath()),
+        initialAccount = initialAccount,
+        store = store,
+        initialSlotId = store.activeSlotId(),
+    )
+
+    var session by mutableStateOf(initialSession)
+    var activeSlotId by mutableStateOf(initialSlotId)
+    var preferredSlotId by mutableStateOf(initialSlotId)
+    var startInSignIn by mutableStateOf(false)
     var account by mutableStateOf(initialAccount)
     var signOutWarning by mutableStateOf<String?>(null)
     var notice by mutableStateOf<String?>(null)
 
-    /** Whether to open the saved session right away; not after signing out, when it is another account's. */
+    /** Whether to open the saved session right away; not after signing out or locking. */
     var openSaved by mutableStateOf(true)
 
     /** Disconnects without ending the server session. */
@@ -47,38 +70,209 @@ fun SocialAppRoot(
     initialTab: Int = 0,
     uiSettings: AppUiSettings = remember { AppUiSettings() },
     useCustomFont: Boolean = true,
-    session: DeviceSession = remember { DeviceSession(PlatformEnv.appDataDir()) },
-    state: AppState = remember { AppState(session, initialAccount) },
+    session: DeviceSession? = null,
+    store: AccountStore? = null,
+    idleCheckIntervalMs: Long = 15_000L,
+    idleTimeoutOverrideMs: Long? = null,
+    state: AppState = remember {
+        when {
+            store != null -> AppState(store = store, initialAccount = initialAccount)
+            session != null -> AppState(initialSession = session, initialAccount = initialAccount)
+            else -> AppState(store = AccountStore(PlatformEnv.appDataDir()), initialAccount = initialAccount)
+        }
+    },
 ) {
+    val scope = rememberCoroutineScope()
+    val activeStore = state.store
+    var prefs by remember(state.activeSlotId, activeStore) {
+        mutableStateOf(
+            if (activeStore != null && state.activeSlotId != null) {
+                activeStore.prefsFor(state.activeSlotId!!)
+            } else {
+                AccountPrefs()
+            },
+        )
+    }
+
+    LaunchedEffect(state.activeSlotId, activeStore) {
+        if (activeStore != null && state.activeSlotId != null) {
+            val loaded = withContext(Dispatchers.Default) { activeStore.prefsFor(state.activeSlotId!!) }
+            prefs = loaded
+            val color = SocialColors.AccentPalette.firstOrNull { it.first == loaded.accentName }?.second
+                ?: SocialColors.PinkAccent
+            uiSettings.accent = color
+        }
+    }
+
     SocialAppTheme(settings = uiSettings, useCustomFont = useCustomFont) {
         val current = state.account
         if (current == null) {
             AccessScreen(
                 backend = backend,
                 session = state.session,
+                store = activeStore,
+                preferredSlotId = state.preferredSlotId,
+                startInSignIn = state.startInSignIn,
                 initialError = state.signOutWarning,
                 openSaved = state.openSaved,
                 onAuthenticated = { account, notice ->
                     state.signOutWarning = null
                     state.notice = notice
+                    state.startInSignIn = false
+                    state.account = account
+                },
+                onSlotAuthenticated = { account, slotId, slotSession, notice ->
+                    state.signOutWarning = null
+                    state.notice = notice
+                    state.startInSignIn = false
+                    state.activeSlotId = slotId
+                    state.preferredSlotId = slotId
+                    state.session = slotSession
                     state.account = account
                 },
             )
         } else {
-            SocialShell(
-                account = current,
-                backend = backend,
-                initialTab = initialTab,
-                session = state.session,
-                notice = state.notice,
-                onNoticeShown = { state.notice = null },
-                onSignedOut = { warning ->
-                    state.signOutWarning = warning
-                    state.notice = null
-                    state.openSaved = false
-                    state.account = null
-                },
-            )
+            key(state.activeSlotId ?: current) {
+                SocialShell(
+                    account = current,
+                    backend = backend,
+                    initialTab = initialTab,
+                    session = state.session,
+                    store = activeStore,
+                    activeSlotId = state.activeSlotId,
+                    idleTimeoutMinutes = prefs.idleTimeoutMinutes,
+                    idleCheckIntervalMs = idleCheckIntervalMs,
+                    idleTimeoutOverrideMs = idleTimeoutOverrideMs,
+                    notice = state.notice,
+                    onNoticeShown = { state.notice = null },
+                    onAccentChange = { name, color ->
+                        uiSettings.accent = color
+                        val slot = state.activeSlotId
+                        if (activeStore != null && slot != null) {
+                            val updated = prefs.copy(accentName = name)
+                            prefs = updated
+                            scope.launch(Dispatchers.Default) { activeStore.savePrefs(slot, updated) }
+                        }
+                    },
+                    onIdleTimeoutChange = { minutes ->
+                        val updated = prefs.copy(idleTimeoutMinutes = minutes)
+                        prefs = updated
+                        val slot = state.activeSlotId
+                        if (activeStore != null && slot != null) {
+                            scope.launch(Dispatchers.Default) { activeStore.savePrefs(slot, updated) }
+                        }
+                    },
+                    onSwitchAccount = { targetSlotId ->
+                        val open = state.account
+                        val curSession = state.session
+                        scope.launch {
+                            if (open != null) {
+                                withContext(Dispatchers.Default) {
+                                    runCatching { curSession.syncIfRenewed(open) }
+                                    runCatching { open.disconnect() }
+                                }
+                            }
+                            if (activeStore != null) {
+                                activeStore.setActiveSlot(targetSlotId)
+                                state.session = activeStore.sessionFor(targetSlotId)
+                            }
+                            state.activeSlotId = null
+                            state.preferredSlotId = targetSlotId
+                            state.startInSignIn = false
+                            state.signOutWarning = null
+                            state.notice = null
+                            state.openSaved = true
+                            state.account = null
+                        }
+                    },
+                    onAddAccount = {
+                        val open = state.account
+                        val curSession = state.session
+                        scope.launch {
+                            if (open != null) {
+                                withContext(Dispatchers.Default) {
+                                    runCatching { curSession.syncIfRenewed(open) }
+                                    runCatching { open.disconnect() }
+                                }
+                            }
+                            state.activeSlotId = null
+                            state.startInSignIn = true
+                            state.signOutWarning = null
+                            state.notice = null
+                            state.openSaved = false
+                            state.account = null
+                        }
+                    },
+                    onLock = { message ->
+                        val open = state.account
+                        val curSession = state.session
+                        val lockedSlot = state.activeSlotId
+                        scope.launch {
+                            if (open != null) {
+                                withContext(Dispatchers.Default) {
+                                    runCatching { curSession.syncIfRenewed(open) }
+                                    runCatching { open.disconnect() }
+                                }
+                            }
+                            state.preferredSlotId = lockedSlot
+                            state.activeSlotId = null
+                            state.startInSignIn = false
+                            state.signOutWarning = message
+                            state.notice = null
+                            state.openSaved = false
+                            state.account = null
+                        }
+                    },
+                    onForgetDevice = {
+                        val open = state.account
+                        val curSession = state.session
+                        val slot = state.activeSlotId
+                        scope.launch {
+                            if (open != null) {
+                                withContext(Dispatchers.Default) { runCatching { open.disconnect() } }
+                            }
+                            withContext(Dispatchers.Default) {
+                                if (activeStore != null && slot != null) {
+                                    runCatching { activeStore.forgetAccount(slot, eraseLocalData = true) }
+                                } else {
+                                    runCatching { curSession.forget() }
+                                    runCatching { curSession.deleteKey() }
+                                }
+                            }
+                            val nextSlot = activeStore?.activeSlotId()
+                            state.activeSlotId = null
+                            state.preferredSlotId = nextSlot
+                            if (activeStore != null && nextSlot != null) {
+                                state.session = activeStore.sessionFor(nextSlot)
+                            }
+                            state.startInSignIn = nextSlot == null
+                            state.signOutWarning = "Removed this account’s saved session and local data from this device."
+                            state.notice = null
+                            state.openSaved = false
+                            state.account = null
+                        }
+                    },
+                    onSignedOut = { warning ->
+                        val slot = state.activeSlotId
+                        if (activeStore != null && slot != null) {
+                            scope.launch(Dispatchers.Default) {
+                                runCatching { activeStore.forgetAccount(slot, eraseLocalData = false) }
+                            }
+                        }
+                        val nextSlot = activeStore?.activeSlotId()?.takeIf { it != slot }
+                        state.activeSlotId = null
+                        state.preferredSlotId = nextSlot
+                        if (activeStore != null && nextSlot != null) {
+                            state.session = activeStore.sessionFor(nextSlot)
+                        }
+                        state.startInSignIn = false
+                        state.signOutWarning = warning
+                        state.notice = null
+                        state.openSaved = false
+                        state.account = null
+                    },
+                )
+            }
         }
     }
 }

@@ -339,6 +339,9 @@ interface SocialBackend {
     /** The key sealed under a passphrase, or as it is when that is empty. */
     fun sealKey(key: ByteArray, password: String): ByteArray
 
+    /** Reads the account address from an identity file without connecting, or null when unavailable. */
+    fun peekIdentityAddress(key: ByteArray, password: String): String? = null
+
     suspend fun resumeSession(
         bytes: ByteArray,
         password: String,

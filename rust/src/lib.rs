@@ -1116,6 +1116,41 @@ impl raw_window_handle::HasDisplayHandle for Owner {
     }
 }
 
+#[uniffi::export]
+pub fn delete_device_key(directory: String) -> CoreResult<()> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = directory;
+        Ok(())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let failed = |e: keyring::Error| err(format!("The system keychain is not available: {e}"));
+        let entry = keyring::Entry::new("SocialApp", &format!("device-key:{directory}")).map_err(failed)?;
+        match entry.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(failed(e)),
+        }
+    }
+}
+
+/// Reads the account address from an identity file so its isolated storage directory can be selected before connecting.
+#[uniffi::export]
+pub fn peek_identity_address(key: Vec<u8>, password: String) -> CoreResult<String> {
+    let identity =
+        IdentityFile::from_bytes(&key, (!password.is_empty()).then_some(password.as_str()))
+            .map_err(|e| match e {
+                rsocialbox::Error::Cryptography(_) if password.is_empty() => {
+                    err("This key file is locked. Enter its passphrase.")
+                }
+                rsocialbox::Error::Cryptography(_) => {
+                    err("This passphrase doesn’t open the key file. Use the one the file was saved with.")
+                }
+                _ => err("This is not an account key file, or it is damaged."),
+            })?;
+    Ok(identity.address.to_string())
+}
+
 /// An identity file sealed under a passphrase, or open when it is empty.
 #[uniffi::export]
 pub fn seal_identity(key: Vec<u8>, password: String) -> CoreResult<Vec<u8>> {

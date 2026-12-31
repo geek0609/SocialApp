@@ -25,6 +25,9 @@ internal const val MAX_IMAGE_PIXELS = 120_000_000L
 interface DeviceKeychain {
     /** The kept key; null when there is none and [create] is off. Fails when the keychain can't be used. */
     fun key(create: Boolean): String?
+
+    /** Removes the kept key for this directory when forgetting an account on this device. */
+    fun delete() {}
 }
 
 /** The system's keychain, with a key for the sessions in [directory]. */
@@ -35,6 +38,7 @@ const val MIN_PASSPHRASE = 12
 
 /** The session saved on this device, sealed under the [DeviceKeychain]'s key or, where there is none, a passphrase. */
 expect class DeviceSession(directory: String, keychain: DeviceKeychain = systemKeychain(directory)) {
+    fun directoryPath(): String
     fun exists(): Boolean
 
     /** Whether the saved session opens with a passphrase instead of the keychain's key. */
@@ -65,6 +69,53 @@ expect class DeviceSession(directory: String, keychain: DeviceKeychain = systemK
     fun syncIfRenewed(account: SocialAccount): Boolean
     fun forget()
     fun forgetCurrent()
+    fun deleteKey()
+}
+
+data class AccountPrefs(
+    val accentName: String = "Magenta",
+    val idleTimeoutMinutes: Int = 0,
+)
+
+data class SavedAccountSlot(
+    val slotId: String,
+    val address: String,
+    val directory: String,
+    val needsPassphrase: Boolean,
+    val legacy: Boolean = false,
+)
+
+/** Manages isolated per-account directories, preferences, saved sessions and one-time legacy migration. */
+expect class AccountStore(
+    rootDirectory: String,
+    keychainFactory: (String) -> DeviceKeychain = ::systemKeychain,
+) {
+    fun rootPath(): String
+    fun slotIdFor(address: String): String
+    fun directoryFor(address: String): String
+    fun sessionFor(slotId: String): DeviceSession
+    fun sessionForAddress(address: String): DeviceSession
+    fun listAccounts(): List<SavedAccountSlot>
+    fun activeSlotId(): String?
+    fun setActiveSlot(slotId: String?)
+    fun registerAccount(address: String): SavedAccountSlot
+    fun prefsFor(slotId: String): AccountPrefs
+    fun savePrefs(slotId: String, prefs: AccountPrefs)
+
+    /**
+     * Migrates a legacy root-level session once into its own account directory, copies local history/state,
+     * and verifies it reopens before clearing the legacy trigger file. Leaves the original intact on failure.
+     */
+    suspend fun migrateLegacy(
+        legacyAccount: SocialAccount,
+        secret: String,
+        inKeychain: Boolean,
+        dnsMocks: String,
+        backend: net.nosial.socialapp.model.SocialBackend,
+    ): Pair<SavedAccountSlot, SocialAccount>
+
+    /** Removes an account's saved session, OS key and optionally its isolated local data directory. */
+    fun forgetAccount(slotId: String, eraseLocalData: Boolean = false)
 }
 
 enum class KeepResult {

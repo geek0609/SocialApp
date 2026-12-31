@@ -8,13 +8,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.lifecycle.ViewModel
+import net.nosial.socialapp.platform.AccountStore
 import net.nosial.socialapp.platform.AndroidPlatformBridge
-import net.nosial.socialapp.platform.DeviceSession
 import net.nosial.socialapp.platform.PlatformEnv
 
 /** Keeps the open account when Android recreates the activity, and disconnects it when the app is closed. */
 class AppHolder : ViewModel() {
-    val state = AppState(DeviceSession(PlatformEnv.appDataDir()))
+    val state = AppState(store = AccountStore(PlatformEnv.appDataDir()))
 
     override fun onCleared() = state.close()
 }

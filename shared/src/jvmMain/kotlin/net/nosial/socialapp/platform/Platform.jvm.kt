@@ -14,6 +14,7 @@ import org.jetbrains.skia.MipmapMode
 import org.jetbrains.skia.Rect
 import org.jetbrains.skia.Surface
 import uniffi.socialapp_core.chooseFile
+import uniffi.socialapp_core.deleteDeviceKey
 import uniffi.socialapp_core.deviceKey
 import java.awt.Cursor
 import java.awt.FileDialog
@@ -31,6 +32,9 @@ import kotlin.coroutines.suspendCoroutine
 
 actual fun systemKeychain(directory: String): DeviceKeychain = object : DeviceKeychain {
     override fun key(create: Boolean): String? = deviceKey(directory, create)
+    override fun delete() {
+        runCatching { deleteDeviceKey(directory) }
+    }
 }
 
 @Composable

@@ -5,6 +5,7 @@ import uniffi.socialapp_core.CoreException
 import uniffi.socialapp_core.Questions
 import uniffi.socialapp_core.completeRegistration as coreCompleteRegistration
 import uniffi.socialapp_core.inspectPortableFile as coreInspectPortableFile
+import uniffi.socialapp_core.peekIdentityAddress as corePeekIdentityAddress
 import uniffi.socialapp_core.prepareRegistration as corePrepareRegistration
 import uniffi.socialapp_core.probeHttps as coreProbeHttps
 import uniffi.socialapp_core.resumeSession as coreResumeSession
@@ -211,6 +212,9 @@ object UniffiSocialBackend : SocialBackend {
     }
 
     override fun sealKey(key: ByteArray, password: String): ByteArray = mapErrors { coreSealIdentity(key, password) }
+
+    override fun peekIdentityAddress(key: ByteArray, password: String): String =
+        mapErrors { corePeekIdentityAddress(key, password) }
 
     override suspend fun resumeSession(
         bytes: ByteArray,

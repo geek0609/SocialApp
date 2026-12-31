@@ -766,9 +766,13 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_socialapp_core_checksum_func_complete_registration(
     ): Int
+    external fun uniffi_socialapp_core_checksum_func_delete_device_key(
+    ): Int
     external fun uniffi_socialapp_core_checksum_func_device_key(
     ): Int
     external fun uniffi_socialapp_core_checksum_func_inspect_portable_file(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_func_peek_identity_address(
     ): Int
     external fun uniffi_socialapp_core_checksum_func_prepare_registration(
     ): Int
@@ -1044,9 +1048,13 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_socialapp_core_fn_func_complete_registration(`key`: RustBuffer.ByValue,`recovery`: RustBuffer.ByValue,`directory`: RustBuffer.ByValue,`dnsMocks`: RustBuffer.ByValue,`questions`: Long,
     ): Long
+    external fun uniffi_socialapp_core_fn_func_delete_device_key(`directory`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_socialapp_core_fn_func_device_key(`directory`: RustBuffer.ByValue,`create`: Byte,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_socialapp_core_fn_func_inspect_portable_file(`bytes`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_socialapp_core_fn_func_peek_identity_address(`key`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_socialapp_core_fn_func_prepare_registration(`address`: RustBuffer.ByValue,`directory`: RustBuffer.ByValue,`dnsMocks`: RustBuffer.ByValue,
     ): Long
@@ -1183,10 +1191,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_socialapp_core_checksum_func_complete_registration() and 0xFFFF) != 50720) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_socialapp_core_checksum_func_delete_device_key() and 0xFFFF) != 21898) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_socialapp_core_checksum_func_device_key() and 0xFFFF) != 54845) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_func_inspect_portable_file() and 0xFFFF) != 64687) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_func_peek_identity_address() and 0xFFFF) != 596) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_func_prepare_registration() and 0xFFFF) != 16593) {
@@ -5745,6 +5759,17 @@ public object FfiConverterSequenceTypeTrafficPart: FfiConverterRustBuffer<List<T
     )
     }
 
+    @Throws(CoreException::class) fun `deleteDeviceKey`(`directory`: kotlin.String)
+        = 
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_socialapp_core_fn_func_delete_device_key(
+    
+        
+        FfiConverterString.lower(`directory`),_status)
+}
+    
+    
+
         /**
          * The key that seals the session saved in `directory`, from the system keychain. `None` when there is none and
          * `create` is off. Fails when the keychain can't be used. Android keeps this key itself.
@@ -5769,6 +5794,22 @@ public object FfiConverterSequenceTypeTrafficPart: FfiConverterRustBuffer<List<T
     
         
         FfiConverterByteArray.lower(`bytes`),
+        FfiConverterString.lower(`password`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Reads the account address from an identity file so its isolated storage directory can be selected before connecting.
+         */
+    @Throws(CoreException::class) fun `peekIdentityAddress`(`key`: kotlin.ByteArray, `password`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_socialapp_core_fn_func_peek_identity_address(
+    
+        
+        FfiConverterByteArray.lower(`key`),
         FfiConverterString.lower(`password`),_status)
 }
     )

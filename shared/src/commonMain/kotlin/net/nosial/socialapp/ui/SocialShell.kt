@@ -6,6 +6,15 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.time.TimeSource
+import net.nosial.socialapp.platform.AccountStore
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -54,6 +63,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -102,8 +112,19 @@ fun SocialShell(
     backend: SocialBackend,
     initialTab: Int = 0,
     session: DeviceSession,
+    store: AccountStore? = null,
+    activeSlotId: String? = null,
+    idleTimeoutMinutes: Int = 0,
+    idleCheckIntervalMs: Long = 15_000L,
+    idleTimeoutOverrideMs: Long? = null,
     notice: String? = null,
     onNoticeShown: () -> Unit = {},
+    onAccentChange: ((String, Color) -> Unit)? = null,
+    onIdleTimeoutChange: ((Int) -> Unit)? = null,
+    onSwitchAccount: ((String) -> Unit)? = null,
+    onAddAccount: (() -> Unit)? = null,
+    onLock: ((String?) -> Unit)? = null,
+    onForgetDevice: (() -> Unit)? = null,
     onSignedOut: (String?) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -114,6 +135,7 @@ fun SocialShell(
     var profile by remember { mutableStateOf<AccountProfile?>(null) }
     var signingOut by remember { mutableStateOf(false) }
     var showAccountSheet by remember { mutableStateOf(false) }
+    var lastActivity by remember { mutableStateOf(TimeSource.Monotonic.markNow()) }
 
     var pendingChatPeer by remember { mutableStateOf<String?>(null) }
     var pendingMailTo by remember { mutableStateOf<String?>(null) }
@@ -148,6 +170,26 @@ fun SocialShell(
         }
     }
 
+    LaunchedEffect(idleTimeoutMinutes, idleTimeoutOverrideMs, idleCheckIntervalMs) {
+        val timeoutMs = idleTimeoutOverrideMs
+            ?: if (idleTimeoutMinutes > 0) idleTimeoutMinutes * 60_000L else null
+        if (timeoutMs != null && onLock != null) {
+            lastActivity = TimeSource.Monotonic.markNow()
+            while (true) {
+                delay(idleCheckIntervalMs.coerceAtLeast(20L))
+                if (lastActivity.elapsedNow().inWholeMilliseconds >= timeoutMs) {
+                    val label = if (idleTimeoutMinutes > 0) {
+                        "Locked after $idleTimeoutMinutes min of inactivity."
+                    } else {
+                        "Account locked due to inactivity."
+                    }
+                    onLock(label)
+                    break
+                }
+            }
+        }
+    }
+
     fun showToast(msg: String) {
         scope.launch { snackbar.showSnackbar(msg) }
     }
@@ -179,7 +221,22 @@ fun SocialShell(
         }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .onPreviewKeyEvent {
+                lastActivity = TimeSource.Monotonic.markNow()
+                false
+            }
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Initial)
+                        lastActivity = TimeSource.Monotonic.markNow()
+                    }
+                }
+            },
+    ) {
         val wide = maxWidth >= 840.dp
         val mobileAvatarSlot: (@Composable () -> Unit)? = if (wide) null else accountAvatarButton
 
@@ -227,6 +284,10 @@ fun SocialShell(
                     backend = backend,
                     wide = wide,
                     profile = profile,
+                    idleTimeoutMinutes = idleTimeoutMinutes,
+                    onIdleTimeoutChange = onIdleTimeoutChange,
+                    onLock = onLock?.let { lockFn -> { lockFn(null) } },
+                    onForgetDevice = onForgetDevice,
                     onRefreshProfile = ::refreshProfile,
                     onOpenAccountSheet = { showAccountSheet = true },
                     onSignOut = ::doSignOut,
@@ -309,13 +370,16 @@ fun SocialShell(
     if (showAccountSheet) {
         val addr = profile?.address?.takeIf { it.isNotBlank() } ?: "Signed in"
         val dom = profile?.domain.orEmpty()
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { showAccountSheet = false },
+            sheetState = sheetState,
             containerColor = SocialColors.CardBg,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(bottom = 24.dp),
             ) {
                 ListItem(
@@ -341,7 +405,7 @@ fun SocialShell(
                         FilterChip(
                             selected = uiSettings.accent == color,
                             onClick = {
-                                uiSettings.accent = color
+                                if (onAccentChange != null) onAccentChange(label, color) else uiSettings.accent = color
                                 showAccountSheet = false
                             },
                             label = { Text(label) },
@@ -356,8 +420,61 @@ fun SocialShell(
                         )
                     }
                 }
+                if (store != null && onSwitchAccount != null) {
+                    val others = store.listAccounts().filter { it.slotId != activeSlotId }
+                    if (others.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        HorizontalDivider(color = SocialColors.Divider)
+                        Text(
+                            text = "Switch account",
+                            color = SocialColors.TextMuted,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                        for (other in others) {
+                            ListItem(
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                leadingContent = { Avatar(other.address, size = 32.dp) },
+                                headlineContent = { Text(other.address) },
+                                supportingContent = {
+                                    Text(
+                                        if (other.needsPassphrase) "Passphrase required" else "Ready to switch",
+                                        color = SocialColors.TextMuted,
+                                        fontSize = 12.sp,
+                                    )
+                                },
+                                modifier = Modifier.clickable {
+                                    showAccountSheet = false
+                                    onSwitchAccount(other.slotId)
+                                },
+                            )
+                        }
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider(color = SocialColors.Divider)
+                if (onAddAccount != null) {
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        leadingContent = { Icon(Icons.Outlined.PersonAdd, null) },
+                        headlineContent = { Text("Add account") },
+                        modifier = Modifier.clickable {
+                            showAccountSheet = false
+                            onAddAccount()
+                        },
+                    )
+                }
+                if (onLock != null) {
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        leadingContent = { Icon(Icons.Outlined.Lock, null) },
+                        headlineContent = { Text("Lock account") },
+                        modifier = Modifier.clickable {
+                            showAccountSheet = false
+                            onLock(null)
+                        },
+                    )
+                }
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { Icon(Icons.Outlined.Settings, null) },

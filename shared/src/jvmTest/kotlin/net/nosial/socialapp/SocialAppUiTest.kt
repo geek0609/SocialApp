@@ -6,6 +6,7 @@ import net.nosial.socialapp.model.AnswerQuestion
 import net.nosial.socialapp.platform.DeviceKeychain
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.foundation.layout.Box
@@ -42,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import net.nosial.socialapp.model.*
+import net.nosial.socialapp.platform.AccountPrefs
+import net.nosial.socialapp.platform.AccountStore
 import net.nosial.socialapp.platform.DeviceSession
 import net.nosial.socialapp.platform.PickedFile
 import net.nosial.socialapp.platform.PlatformEnv
@@ -78,6 +81,8 @@ private class FakeKeychain(private val available: Boolean = true) : DeviceKeycha
 private class FakeBackend(
     private val resumedAccount: SocialAccount = FakeAccount(initialSessionId = "sess-resumed"),
     private val question: ServerQuestion? = null,
+    private val onResumeAccount: ((String) -> SocialAccount)? = null,
+    private val onSignInAccount: (() -> SocialAccount)? = null,
 ) : SocialBackend {
     val answers = mutableListOf<String?>()
 
@@ -87,7 +92,7 @@ private class FakeBackend(
         directory: String,
         dnsMocks: String,
         answer: AnswerQuestion,
-    ): SocialAccount = FakeAccount()
+    ): SocialAccount = onSignInAccount?.invoke() ?: FakeAccount()
 
     override suspend fun prepareRegistration(
         address: String,
@@ -116,7 +121,7 @@ private class FakeBackend(
         password: String,
         directory: String,
         dnsMocks: String,
-    ): SocialAccount = resumedAccount
+    ): SocialAccount = onResumeAccount?.invoke(directory) ?: resumedAccount
 
     override suspend fun probeHttps(address: String, directory: String, dnsMocks: String): Boolean = true
 
@@ -131,7 +136,10 @@ private class FakeAccount(
     initialGeneration: Long = 1L,
     private val onMessages: (suspend (String) -> List<ChatMessage>)? = null,
     private val botKeyBytes: ByteArray = "bot-secret-key".encodeToByteArray(),
+    private val accountAddress: String = "ashwin@nosial.net",
 ) : SocialAccount {
+    var disconnectCalls = 0
+    var signOutCalls = 0
     var currentSessionId: String = initialSessionId
     var currentGeneration: Long = initialGeneration
     var saveSessionCalls: Int = 0
@@ -232,11 +240,11 @@ private class FakeAccount(
     override fun connectionGeneration(): Long = currentGeneration
 
     override fun profile(): AccountProfile = AccountProfile(
-        address = "ashwin@nosial.net",
-        domain = "nosial.net",
+        address = accountAddress,
+        domain = accountAddress.substringAfter('@', "nosial.net"),
         totalSent = 4096,
         totalReceived = 8192,
-        parts = listOf(TrafficPart("nosial.net", "Quic", 4096, 8192)),
+        parts = listOf(TrafficPart(accountAddress.substringAfter('@', "nosial.net"), "Quic", 4096, 8192)),
     )
 
     override suspend fun verifyPortableFile(bytes: ByteArray, password: String): PortablePreview =
@@ -324,8 +332,11 @@ private class FakeAccount(
     override suspend fun deleteBot(address: String) {}
 
     override suspend fun setDiscoverable(discoverable: Boolean) {}
-    override suspend fun disconnect() {}
+    override suspend fun disconnect() {
+        disconnectCalls++
+    }
     override suspend fun signOut() {
+        signOutCalls++
         if (failSignOut) error("Network unreachable")
     }
 }
@@ -1138,6 +1149,120 @@ class SocialAppUiTest {
             onAllNodesWithText("Continue")[0].performClick()
             waitUntil(timeoutMillis = 5_000) { done }
             assertEquals(listOf(null, "hunter2"), backend.answers)
+        }
+    }
+
+    @Test
+    fun multiAccountSwitchAndLockPreservesBothSessions() {
+        val root = Files.createTempDirectory("socialapp-switch-").toFile()
+        try {
+            val keychains = mutableMapOf<String, FakeKeychain>()
+            val store = AccountStore(root.path) { dir -> keychains.getOrPut(dir) { FakeKeychain() } }
+            val aliceSlot = store.registerAccount("alice@coffee.com")
+            val bobSlot = store.registerAccount("bob@teapot.com")
+            store.setActiveSlot(aliceSlot.slotId)
+            val aliceKey = store.sessionFor(aliceSlot.slotId).newKey()!!
+            val bobKey = store.sessionFor(bobSlot.slotId).newKey()!!
+            store.sessionFor(aliceSlot.slotId).save("alice".encodeToByteArray(), aliceKey, inKeychain = true)
+            store.sessionFor(bobSlot.slotId).save("bob".encodeToByteArray(), bobKey, inKeychain = true)
+
+            val aliceAccount = FakeAccount(accountAddress = "alice@coffee.com")
+            val bobAccount = FakeAccount(accountAddress = "bob@teapot.com")
+            val backend = FakeBackend(
+                onResumeAccount = { dir ->
+                    if (dir == bobSlot.directory) bobAccount else aliceAccount
+                },
+            )
+
+            runComposeUiTest {
+                setContent {
+                    SocialAppRoot(
+                        backend = backend,
+                        store = store,
+                        useCustomFont = false,
+                    )
+                }
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("profile_avatar_button").fetchSemanticsNodes().isNotEmpty() }
+                onNodeWithTag("profile_avatar_button").performClick()
+                onNodeWithText("alice@coffee.com").assertIsDisplayed()
+                onNodeWithText("bob@teapot.com").performClick()
+                waitUntil(timeoutMillis = 5_000) { aliceAccount.disconnectCalls >= 1 }
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("profile_avatar_button").fetchSemanticsNodes().isNotEmpty() }
+                onNodeWithTag("profile_avatar_button").performClick()
+                onNodeWithText("bob@teapot.com").assertIsDisplayed()
+                onNodeWithText("Lock account").performScrollTo().performClick()
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("unlock_submit_button").fetchSemanticsNodes().isNotEmpty() }
+                assertEquals(0, aliceAccount.signOutCalls)
+                assertEquals(0, bobAccount.signOutCalls)
+                assertEquals(1, bobAccount.disconnectCalls)
+                assertEquals(2, store.listAccounts().size)
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun idleTimeoutAutoLocksAccountWithoutSigningOut() {
+        val root = Files.createTempDirectory("socialapp-idle-").toFile()
+        try {
+            val store = AccountStore(root.path) { FakeKeychain() }
+            val slot = store.registerAccount("alice@coffee.com")
+            val key = store.sessionFor(slot.slotId).newKey()!!
+            store.sessionFor(slot.slotId).save("alice".encodeToByteArray(), key, inKeychain = true)
+            store.savePrefs(slot.slotId, AccountPrefs(idleTimeoutMinutes = 5))
+            val account = FakeAccount(accountAddress = "alice@coffee.com")
+            runComposeUiTest {
+                setContent {
+                    SocialAppRoot(
+                        backend = FakeBackend(resumedAccount = account),
+                        initialAccount = account,
+                        store = store,
+                        idleCheckIntervalMs = 20L,
+                        idleTimeoutOverrideMs = 80L,
+                        useCustomFont = false,
+                    )
+                }
+                waitUntil(timeoutMillis = 5_000) {
+                    onAllNodesWithText("Locked after 5 min of inactivity.").fetchSemanticsNodes().isNotEmpty()
+                }
+                assertEquals(0, account.signOutCalls)
+                assertEquals(1, account.disconnectCalls)
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun signInWithRememberUncheckedDoesNotSaveSession() {
+        val root = Files.createTempDirectory("socialapp-noremember-").toFile()
+        try {
+            val store = AccountStore(root.path) { FakeKeychain() }
+            val account = FakeAccount(accountAddress = "temp@coffee.com")
+            var authenticated = false
+            runComposeUiTest {
+                setContent {
+                    SocialAppTheme(useCustomFont = false) {
+                        AccessScreen(
+                            backend = FakeBackend(onSignInAccount = { account }),
+                            session = DeviceSession(root.path, FakeKeychain()),
+                            store = store,
+                            initialError = null,
+                            onPickFile = { _, _ -> PickedFile("temp.sbkey", byteArrayOf(1, 2, 3)) },
+                            onAuthenticated = { _, _ -> authenticated = true },
+                            onSlotAuthenticated = { _, _, _, _ -> authenticated = true },
+                        )
+                    }
+                }
+                onNodeWithText("Choose .sbkey file").performClick()
+                onNodeWithText("Remember this account on this device").performClick()
+                onAllNodesWithText("Sign in").onLast().performClick()
+                waitUntil(timeoutMillis = 5_000) { authenticated }
+                assertTrue(store.listAccounts().isEmpty())
+            }
+        } finally {
+            root.deleteRecursively()
         }
     }
 }

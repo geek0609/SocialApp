@@ -1,5 +1,6 @@
 package net.nosial.socialapp.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +23,9 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Download
@@ -34,7 +37,11 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -58,6 +65,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -75,10 +83,13 @@ import net.nosial.socialapp.model.RegistrationResult
 import net.nosial.socialapp.model.ServerQuestion
 import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.model.SocialBackend
+import net.nosial.socialapp.platform.AccountStore
 import net.nosial.socialapp.platform.DeviceSession
 import net.nosial.socialapp.platform.KeepResult
 import net.nosial.socialapp.platform.MIN_PASSPHRASE
+import net.nosial.socialapp.platform.PickedFile
 import net.nosial.socialapp.platform.PlatformEnv
+import net.nosial.socialapp.platform.SavedAccountSlot
 import net.nosial.socialapp.platform.keep
 import net.nosial.socialapp.theme.LocalAppUiSettings
 import net.nosial.socialapp.theme.SocialColors
@@ -137,7 +148,12 @@ fun AccessScreen(
     session: DeviceSession,
     initialError: String?,
     openSaved: Boolean = true,
+    store: AccountStore? = null,
+    preferredSlotId: String? = null,
+    startInSignIn: Boolean = false,
+    onPickFile: suspend (String, (String) -> Unit) -> PickedFile? = { title, onError -> pickFile(title, onError) },
     onAuthenticated: (SocialAccount, String?) -> Unit,
+    onSlotAuthenticated: ((SocialAccount, String?, DeviceSession, String?) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -145,9 +161,30 @@ fun AccessScreen(
     val clipboard = LocalClipboardManager.current
     val accent = LocalAppUiSettings.current.accent
 
-    var hasSavedSession by remember(session) { mutableStateOf(session.exists()) }
-    val unlockNeedsPassphrase = remember(session) { session.needsPassphrase() }
-    var mode by remember { mutableStateOf(if (hasSavedSession) AccessMode.Unlock else AccessMode.SignIn) }
+    var savedSlots by remember(store) { mutableStateOf(store?.listAccounts().orEmpty()) }
+    var selectedSlotId by remember(store, preferredSlotId) {
+        mutableStateOf(
+            if (store == null) {
+                null
+            } else {
+                preferredSlotId?.takeIf { id -> savedSlots.any { it.slotId == id } }
+                    ?: store.activeSlotId()?.takeIf { id -> savedSlots.any { it.slotId == id } }
+                    ?: savedSlots.firstOrNull()?.slotId
+            },
+        )
+    }
+    val selectedSlot: SavedAccountSlot? = savedSlots.firstOrNull { it.slotId == selectedSlotId }
+    val activeSession: DeviceSession = remember(store, selectedSlotId, session) {
+        if (store != null && selectedSlotId != null) store.sessionFor(selectedSlotId!!) else session
+    }
+
+    var singleHasSaved by remember(session) { mutableStateOf(session.exists()) }
+    val hasSavedSession = if (store != null) savedSlots.isNotEmpty() else singleHasSaved
+    val unlockNeedsPassphrase = remember(activeSession, savedSlots) { activeSession.needsPassphrase() }
+    var mode by remember {
+        mutableStateOf(if (!startInSignIn && hasSavedSession) AccessMode.Unlock else AccessMode.SignIn)
+    }
+    var rememberSession by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var error by remember(initialError) { mutableStateOf(initialError) }
 
@@ -192,11 +229,27 @@ fun AccessScreen(
         onDispose { question?.answer?.complete(null) }
     }
 
+    fun finishAuth(account: SocialAccount, slotId: String?, slotSession: DeviceSession, notice: String?) {
+        if (onSlotAuthenticated != null) {
+            onSlotAuthenticated(account, slotId, slotSession, notice)
+        } else {
+            onAuthenticated(account, notice)
+        }
+    }
+
     /** Saves the session on this device, or returns why it isn't saved. */
-    suspend fun saveNewSession(account: SocialAccount, passphrase: String): String? {
+    suspend fun saveNewSession(
+        account: SocialAccount,
+        passphrase: String,
+        targetSession: DeviceSession,
+        allowOverwriteExisting: Boolean,
+    ): String? {
+        if (!rememberSession) return "Signed in without saving this session on this device."
         val hint = "Use More › Settings to save it."
-        if (session.exists()) return "Another saved session was kept, so this sign-in isn’t saved. $hint"
-        val kept = runCatching { session.keep(account, passphrase) }
+        if (!allowOverwriteExisting && targetSession.exists()) {
+            return "Another saved session was kept, so this sign-in isn’t saved. $hint"
+        }
+        val kept = runCatching { targetSession.keep(account, passphrase) }
             .getOrElse { return "Could not save this sign-in on the device. $hint" }
         return when (kept) {
             KeepResult.Saved -> null
@@ -211,21 +264,39 @@ fun AccessScreen(
             busy = true
             error = null
             try {
-                val typed = session.needsPassphrase()
+                val slot = selectedSlot
+                val targetSession = activeSession
+                val targetDir = slot?.directory ?: PlatformEnv.appDataDir()
+                val typed = targetSession.needsPassphrase()
                 val (bytes, secret) = withContext(Dispatchers.Default) {
-                    session.read() to if (typed) unlockPass.text.toString() else session.savedKey()
+                    targetSession.read() to if (typed) unlockPass.text.toString() else targetSession.savedKey()
                 }
                 val acct = backend.resumeSession(
                     bytes = bytes,
                     password = secret,
-                    directory = PlatformEnv.appDataDir(),
+                    directory = targetDir,
                     dnsMocks = dnsMocksPath.trim(),
                 )
-                session.markUnlocked(bytes, secret)
-                withContext(Dispatchers.Default) {
-                    runCatching { session.syncIfRenewed(acct) }
+                if (store != null && slot != null && slot.legacy) {
+                    val (migratedSlot, reopened) = store.migrateLegacy(
+                        legacyAccount = acct,
+                        secret = secret,
+                        inKeychain = !typed,
+                        dnsMocks = dnsMocksPath.trim(),
+                        backend = backend,
+                    )
+                    val migratedSession = store.sessionFor(migratedSlot.slotId)
+                    finishAuth(reopened, migratedSlot.slotId, migratedSession, "Account migrated to isolated storage.")
+                } else {
+                    targetSession.markUnlocked(bytes, secret)
+                    withContext(Dispatchers.Default) {
+                        runCatching { targetSession.syncIfRenewed(acct) }
+                    }
+                    if (store != null && slot != null) {
+                        store.setActiveSlot(slot.slotId)
+                    }
+                    finishAuth(acct, slot?.slotId, targetSession, null)
                 }
-                onAuthenticated(acct, null)
             } catch (e: Throwable) {
                 error = e.message ?: "Could not open the saved session."
             } finally {
@@ -234,20 +305,24 @@ fun AccessScreen(
         }
     }
 
-    LaunchedEffect(session) {
-        if (openSaved && hasSavedSession && !unlockNeedsPassphrase) doUnlock()
+    LaunchedEffect(activeSession, selectedSlotId, startInSignIn) {
+        if (!startInSignIn && openSaved && hasSavedSession && !unlockNeedsPassphrase) doUnlock()
     }
 
-    LaunchedEffect(mode) {
+    LaunchedEffect(mode, rememberSession) {
         if (mode == AccessMode.Register && regNeedsPassphrase == null) {
-            regNeedsPassphrase = withContext(Dispatchers.Default) { !session.exists() && session.newKey() == null }
+            val probeSession = store?.let { DeviceSession(it.rootPath()) } ?: session
+            regNeedsPassphrase = withContext(Dispatchers.Default) {
+                (store != null || !session.exists()) && probeSession.newKey() == null
+            }
         }
     }
 
-    fun regReady() = !busy && regAddress.contains("@") && when (regNeedsPassphrase) {
-        null -> false
-        false -> true
-        true -> regPass.text.length >= MIN_PASSPHRASE && regPassAgain.matches(regPass)
+    fun regReady() = !busy && regAddress.contains("@") && when {
+        !rememberSession -> true
+        regNeedsPassphrase == null -> false
+        regNeedsPassphrase == false -> true
+        else -> regPass.text.length >= MIN_PASSPHRASE && regPassAgain.matches(regPass)
     }
 
     fun doSignIn() {
@@ -259,14 +334,31 @@ fun AccessScreen(
             error = null
             cancelled = false
             try {
+                val peekedAddress = withContext(Dispatchers.Default) {
+                    runCatching { backend.peekIdentityAddress(bytes, password) }.getOrNull()
+                }
+                val targetDir = if (store != null && !peekedAddress.isNullOrBlank()) {
+                    store.directoryFor(peekedAddress)
+                } else {
+                    PlatformEnv.appDataDir()
+                }
                 val acct = backend.signIn(
                     key = bytes,
                     password = password,
-                    directory = PlatformEnv.appDataDir(),
+                    directory = targetDir,
                     dnsMocks = dnsMocksPath.trim(),
                     answer = ::ask,
                 )
-                onAuthenticated(acct, saveNewSession(acct, password))
+                val finalAddress = acct.profile().address.ifBlank { peekedAddress.orEmpty() }
+                if (store != null && finalAddress.isNotBlank()) {
+                    val slot = store.registerAccount(finalAddress)
+                    val slotSession = store.sessionFor(slot.slotId)
+                    val notice = saveNewSession(acct, password, slotSession, allowOverwriteExisting = true)
+                    finishAuth(acct, slot.slotId, slotSession, notice)
+                } else {
+                    val notice = saveNewSession(acct, password, session, allowOverwriteExisting = false)
+                    finishAuth(acct, null, session, notice)
+                }
             } catch (e: Throwable) {
                 error = if (cancelled) "Sign-in was cancelled." else e.message ?: "Sign-in failed."
             } finally {
@@ -281,9 +373,10 @@ fun AccessScreen(
             busy = true
             error = null
             try {
+                val targetDir = store?.directoryFor(regAddress.trim()) ?: PlatformEnv.appDataDir()
                 val res = backend.prepareRegistration(
                     address = regAddress.trim(),
-                    directory = PlatformEnv.appDataDir(),
+                    directory = targetDir,
                     dnsMocks = dnsMocksPath.trim(),
                 )
                 pendingReg = res
@@ -307,14 +400,25 @@ fun AccessScreen(
             error = null
             cancelled = false
             try {
+                val addr = regAddress.trim()
+                val targetDir = store?.directoryFor(addr) ?: PlatformEnv.appDataDir()
                 val acct = backend.completeRegistration(
                     key = reg.key,
                     recovery = reg.recovery,
-                    directory = PlatformEnv.appDataDir(),
+                    directory = targetDir,
                     dnsMocks = dnsMocksPath.trim(),
                     answer = ::ask,
                 )
-                onAuthenticated(acct, saveNewSession(acct, regPass.text.toString()))
+                val finalAddress = acct.profile().address.ifBlank { addr }
+                if (store != null && finalAddress.isNotBlank()) {
+                    val slot = store.registerAccount(finalAddress)
+                    val slotSession = store.sessionFor(slot.slotId)
+                    val notice = saveNewSession(acct, regPass.text.toString(), slotSession, allowOverwriteExisting = true)
+                    finishAuth(acct, slot.slotId, slotSession, notice)
+                } else {
+                    val notice = saveNewSession(acct, regPass.text.toString(), session, allowOverwriteExisting = false)
+                    finishAuth(acct, null, session, notice)
+                }
             } catch (e: Throwable) {
                 error = if (cancelled) "Registration was cancelled." else e.message ?: "Registration failed."
             } finally {
@@ -401,7 +505,71 @@ fun AccessScreen(
                     ) {
                         when (mode) {
                             AccessMode.Unlock -> {
-                                Text("Saved session", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                                Text(
+                                    if (savedSlots.size > 1) "Saved accounts" else "Saved session",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 16.sp,
+                                )
+                                if (store != null && savedSlots.isNotEmpty()) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        for (slot in savedSlots) {
+                                            val isSelected = slot.slotId == selectedSlotId
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = if (isSelected) SocialColors.SurfaceBg else Color.Transparent,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                ListItem(
+                                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                                    leadingContent = { Avatar(slot.address, size = 32.dp, isSelf = isSelected) },
+                                                    headlineContent = { Text(slot.address, fontWeight = FontWeight.Medium) },
+                                                    supportingContent = {
+                                                        Text(
+                                                            when {
+                                                                slot.legacy -> "Will migrate to isolated storage on unlock"
+                                                                slot.needsPassphrase -> "Passphrase required"
+                                                                else -> "Protected by device keychain"
+                                                            },
+                                                            color = SocialColors.TextMuted,
+                                                            fontSize = 12.sp,
+                                                        )
+                                                    },
+                                                    trailingContent = {
+                                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                                            if (isSelected) {
+                                                                Icon(Icons.Outlined.Check, null, tint = SocialColors.Verified)
+                                                            }
+                                                            IconButton(
+                                                                enabled = !busy,
+                                                                onClick = {
+                                                                    runCatching { store.forgetAccount(slot.slotId, eraseLocalData = false) }
+                                                                        .onSuccess {
+                                                                            val remaining = store.listAccounts()
+                                                                            savedSlots = remaining
+                                                                            selectedSlotId = remaining.firstOrNull()?.slotId
+                                                                            unlockPass.clearText()
+                                                                            error = null
+                                                                            if (remaining.isEmpty()) mode = AccessMode.SignIn
+                                                                            showToast("Removed ${slot.address}")
+                                                                        }
+                                                                        .onFailure { error = "Could not remove the saved session." }
+                                                                },
+                                                            ) {
+                                                                Icon(Icons.Outlined.DeleteOutline, "Forget ${slot.address}", tint = SocialColors.Danger)
+                                                            }
+                                                        }
+                                                    },
+                                                    modifier = Modifier.clickable(enabled = !busy) {
+                                                        selectedSlotId = slot.slotId
+                                                        unlockPass.clearText()
+                                                        error = null
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+                                    HorizontalDivider(color = SocialColors.Divider)
+                                }
                                 Text(
                                     when {
                                         unlockNeedsPassphrase -> "Enter your device passphrase to open your account."
@@ -427,12 +595,26 @@ fun AccessScreen(
                                     TextButton(
                                         enabled = !busy,
                                         onClick = {
-                                            runCatching { session.forget() }
+                                            runCatching {
+                                                val slot = selectedSlot
+                                                if (store != null && slot != null) {
+                                                    store.forgetAccount(slot.slotId, eraseLocalData = false)
+                                                } else {
+                                                    activeSession.forget()
+                                                }
+                                            }
                                                 .onSuccess {
-                                                    hasSavedSession = false
+                                                    if (store != null) {
+                                                        val remaining = store.listAccounts()
+                                                        savedSlots = remaining
+                                                        selectedSlotId = remaining.firstOrNull()?.slotId
+                                                        if (remaining.isEmpty()) mode = AccessMode.SignIn
+                                                    } else {
+                                                        singleHasSaved = false
+                                                        mode = AccessMode.SignIn
+                                                    }
                                                     unlockPass.clearText()
                                                     error = null
-                                                    mode = AccessMode.SignIn
                                                     showToast("Removed saved session")
                                                 }
                                                 .onFailure { error = "Could not remove the saved session." }
@@ -463,7 +645,7 @@ fun AccessScreen(
                                     enabled = !busy,
                                     onClick = {
                                         scope.launch {
-                                            val picked = pickFile("Select .sbkey identity file") { error = it }
+                                            val picked = onPickFile("Select .sbkey identity file") { error = it }
                                             if (picked != null) {
                                                 keyBytes = picked.bytes
                                                 keyName = picked.name
@@ -483,6 +665,22 @@ fun AccessScreen(
                                     enabled = !busy,
                                     onDone = ::doSignIn,
                                 )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .toggleable(
+                                            value = rememberSession,
+                                            enabled = !busy,
+                                            role = Role.Checkbox,
+                                            onValueChange = { rememberSession = it },
+                                        )
+                                        .padding(vertical = 4.dp),
+                                ) {
+                                    Checkbox(checked = rememberSession, onCheckedChange = null, enabled = !busy)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text("Remember this account on this device", fontSize = 14.sp)
+                                }
                                 Button(
                                     enabled = !busy && keyBytes != null,
                                     onClick = { doSignIn() },
@@ -509,7 +707,23 @@ fun AccessScreen(
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth(),
                                     )
-                                    if (regNeedsPassphrase == true) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .toggleable(
+                                                value = rememberSession,
+                                                enabled = !busy,
+                                                role = Role.Checkbox,
+                                                onValueChange = { rememberSession = it },
+                                            )
+                                            .padding(vertical = 4.dp),
+                                    ) {
+                                        Checkbox(checked = rememberSession, onCheckedChange = null, enabled = !busy)
+                                        Spacer(Modifier.width(10.dp))
+                                        Text("Remember this account on this device", fontSize = 14.sp)
+                                    }
+                                    if (rememberSession && regNeedsPassphrase == true) {
                                         Text(
                                             "This device has no system keychain, so a passphrase protects your account on it. The app asks for it each time it opens.",
                                             color = SocialColors.TextMuted,

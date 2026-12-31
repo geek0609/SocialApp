@@ -22,6 +22,15 @@ private class AndroidKeychain(directory: String) : DeviceKeychain {
     @Synchronized
     override fun key(create: Boolean): String? = read() ?: if (create) make() else null
 
+    @Synchronized
+    override fun delete() {
+        runCatching {
+            val ks = KeyStore.getInstance(STORE).apply { load(null) }
+            if (ks.containsAlias(alias)) ks.deleteEntry(alias)
+        }
+        file.delete()
+    }
+
     private fun read(): String? {
         if (!file.isFile) return null
         val wrapping = KeyStore.getInstance(STORE).apply { load(null) }.getKey(alias, null) as? SecretKey ?: return null

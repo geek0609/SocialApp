@@ -3,6 +3,7 @@ package net.nosial.socialapp
 import kotlinx.coroutines.runBlocking
 import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.model.UniffiSocialBackend
+import net.nosial.socialapp.platform.AccountStore
 import net.nosial.socialapp.platform.DeviceKeychain
 import net.nosial.socialapp.platform.DeviceSession
 import org.junit.Assume.assumeTrue
@@ -77,6 +78,101 @@ class LiveBridgeE2eTest {
             assertTrue(peer.messages(received.id).any { it.text == "Still connected" })
             peer.signOut()
             phone.signOut()
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun twoAccountsSurviveRestartAndLegacyMigration() = runBlocking {
+        val mocks = testServers()
+        val backend = UniffiSocialBackend
+        val root = Files.createTempDirectory("socialapp-multi-live-").toFile()
+        try {
+            val stamp = System.currentTimeMillis()
+            val aliceAddr = "multi_a_$stamp@coffee.com"
+            val bobAddr = "multi_b_$stamp@coffee.com"
+            val store = AccountStore(root.path) { NoKeychain }
+
+            // Register Alice in the legacy root directory first to exercise verified one-time migration
+            val legacyPass = "legacy-migration-passphrase"
+            val aliceReg = backend.prepareRegistration(aliceAddr, root.path, mocks)
+            val aliceLegacy = backend.completeRegistration(aliceReg.key, aliceReg.recovery, root.path, mocks)
+            assertEquals(aliceAddr, backend.peekIdentityAddress(aliceReg.key, ""))
+            val legacySession = store.sessionFor(AccountStore.LEGACY_SLOT)
+            legacySession.save(aliceLegacy.saveSession(legacyPass), legacyPass, inKeychain = false)
+
+            // Register Bob directly in his own isolated slot
+            val bobPass = "bob-isolated-passphrase"
+            val bobDir = store.directoryFor(bobAddr)
+            val bobReg = backend.prepareRegistration(bobAddr, bobDir, mocks)
+            val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, mocks)
+            bob.setDiscoverable(true)
+            val bobSlot = store.registerAccount(bobAddr)
+            store.sessionFor(bobSlot.slotId).save(bob.saveSession(bobPass), bobPass, inKeychain = false)
+
+            // Migrate Alice's legacy session into her isolated per-account directory and verify reopen
+            val (aliceSlot, aliceMigrated) = store.migrateLegacy(
+                legacyAccount = aliceLegacy,
+                secret = legacyPass,
+                inKeychain = false,
+                dnsMocks = mocks,
+                backend = backend,
+            )
+            assertEquals(aliceAddr, aliceSlot.address)
+            assertNotEquals(aliceSlot.directory, bobSlot.directory)
+            assertTrue(!File(root, "session.sbkey").exists())
+
+            // Alice starts a chat with Bob so Alice has local history while a third account C has none
+            val charlieAddr = "multi_c_$stamp@coffee.com"
+            val charlieDir = store.directoryFor(charlieAddr)
+            val charlieReg = backend.prepareRegistration(charlieAddr, charlieDir, mocks)
+            val charlie = backend.completeRegistration(charlieReg.key, charlieReg.recovery, charlieDir, mocks)
+            val charlieSlot = store.registerAccount(charlieAddr)
+            val charliePass = "charlie-isolated-passphrase"
+            store.sessionFor(charlieSlot.slotId).save(charlie.saveSession(charliePass), charliePass, inKeychain = false)
+
+            val chat = aliceMigrated.startChat(bobAddr)
+            aliceMigrated.sendText(chat.id, "Isolated message from Alice")
+
+            // Persist latest sessions and disconnect all three (simulating app restart)
+            store.sessionFor(aliceSlot.slotId).save(aliceMigrated.saveSession(legacyPass), legacyPass, inKeychain = false)
+            store.sessionFor(bobSlot.slotId).save(bob.saveSession(bobPass), bobPass, inKeychain = false)
+            store.sessionFor(charlieSlot.slotId).save(charlie.saveSession(charliePass), charliePass, inKeychain = false)
+            aliceMigrated.disconnect()
+            bob.disconnect()
+            charlie.disconnect()
+
+            // Fresh AccountStore after restart
+            val restarted = AccountStore(root.path) { NoKeychain }
+            val listed = restarted.listAccounts().map { it.address }.toSet()
+            assertEquals(setOf(aliceAddr, bobAddr, charlieAddr), listed)
+
+            val aliceReopened = backend.resumeSession(
+                restarted.sessionFor(aliceSlot.slotId).read(),
+                legacyPass,
+                aliceSlot.directory,
+                mocks,
+            )
+            val charlieReopened = backend.resumeSession(
+                restarted.sessionFor(charlieSlot.slotId).read(),
+                charliePass,
+                charlieSlot.directory,
+                mocks,
+            )
+            val aliceChat = aliceReopened.refreshChats().single { it.peer == bobAddr }
+            assertTrue(aliceReopened.messages(aliceChat.id).any { it.text == "Isolated message from Alice" })
+            assertTrue(charlieReopened.refreshChats().isEmpty())
+
+            aliceReopened.signOut()
+            charlieReopened.signOut()
+            val bobReopened = backend.resumeSession(
+                restarted.sessionFor(bobSlot.slotId).read(),
+                bobPass,
+                bobSlot.directory,
+                mocks,
+            )
+            bobReopened.signOut()
         } finally {
             root.deleteRecursively()
         }

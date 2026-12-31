@@ -26,6 +26,8 @@ actual class DeviceSession actual constructor(directory: String, private val key
     /** Counts the changes to this session, so that an export that began before one is not written after it. */
     private var changes = 0L
 
+    actual fun directoryPath(): String = directory.absolutePath
+
     actual fun exists(): Boolean = file.isFile
 
     actual fun needsPassphrase(): Boolean = !keychainFile.isFile
@@ -106,6 +108,12 @@ actual class DeviceSession actual constructor(directory: String, private val key
             close()
             // A separate sign-in can replace the device file while this session is open.
             if (bytes != null && holds(bytes)) delete(file)
+        }
+    }
+
+    actual fun deleteKey() {
+        exclusively {
+            keychain.delete()
         }
     }
 
