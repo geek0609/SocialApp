@@ -55,14 +55,14 @@ android {
     }
 
     buildTypes {
+        debug { applicationIdSuffix = ".debug" }
         release {
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            // Without the release key the APK can be tried out, but it cannot update a released one
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 

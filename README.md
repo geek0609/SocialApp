@@ -37,9 +37,9 @@ Gradle invokes `cargo-ndk` during `:androidApp:preBuild` to compile `libsocialap
 ./gradlew :androidApp:assembleRelease
 ```
 
-The release APK is written to `androidApp/build/outputs/apk/release/androidApp-release.apk`.
+CI builds an unsigned release and publishes a separate debug APK (`net.nosial.socialapp.debug`) for testing. To install that build locally, run `./gradlew :androidApp:installDebug`.
 
-Set `SOCIALAPP_KEYSTORE` (path) and `SOCIALAPP_KEYSTORE_PASSWORD` to sign it with the release key (alias `socialapp`, or `SOCIALAPP_KEY_ALIAS`). Without them it is signed with the local debug key and cannot update a released install. CI reads the `ANDROID_KEYSTORE` (base64) and `ANDROID_KEYSTORE_PASSWORD` secrets.
+Without signing credentials, the release output is `androidApp/build/outputs/apk/release/androidApp-release-unsigned.apk`. For a signed build on a trusted machine, set `SOCIALAPP_KEYSTORE` and `SOCIALAPP_KEYSTORE_PASSWORD` (alias `socialapp`, overridden by `SOCIALAPP_KEY_ALIAS`). Verify the signer against the known release certificate before distribution.
 
 ### Tests
 
