@@ -130,6 +130,8 @@ fun BoardsTab(
 
     var showBoardsSheet by remember { mutableStateOf(false) }
     var showCreateBoard by remember { mutableStateOf(false) }
+    var manageBoardAddress by remember { mutableStateOf<String?>(null) }
+    var editingPost by remember { mutableStateOf<BoardPost?>(null) }
     var newPostTarget by remember { mutableStateOf<SpaceSummary?>(null) }
     var showNewPostDialog by remember { mutableStateOf(false) }
     var exportPost by remember { mutableStateOf<BoardPost?>(null) }
@@ -478,7 +480,38 @@ fun BoardsTab(
                                         )
                                     }
                                     Spacer(Modifier.height(14.dp))
-                                    VotePill(score = post.score, onVote = { v -> vote(post, v) })
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        VotePill(score = post.score, onVote = { v -> vote(post, v) })
+                                        TextButton(onClick = { editingPost = post }) { Text("Edit") }
+                                        TextButton(onClick = {
+                                            scope.launch {
+                                                attempt { account.moderateBoardItem(post.board, post.id, if (post.pinned) "unpin" else "pin") }
+                                                    .onSuccess { onToast(if (post.pinned) "Unpinned" else "Pinned"); openPost(post) }
+                                                    .onFailure { onToast("Pin failed: ${it.message}") }
+                                            }
+                                        }) { Text(if (post.pinned) "Unpin" else "Pin") }
+                                        TextButton(onClick = {
+                                            scope.launch {
+                                                attempt { account.moderateBoardItem(post.board, post.id, if (post.locked) "unlock" else "lock") }
+                                                    .onSuccess { onToast(if (post.locked) "Unlocked" else "Locked"); openPost(post) }
+                                                    .onFailure { onToast("Lock failed: ${it.message}") }
+                                            }
+                                        }) { Text(if (post.locked) "Unlock" else "Lock") }
+                                        TextButton(onClick = {
+                                            scope.launch {
+                                                attempt { account.deleteBoardItem(post.board, post.id) }
+                                                    .onSuccess {
+                                                        onToast("Deleted post")
+                                                        activePost = null
+                                                        activeBoard?.let { openBoard(it) } ?: loadTimeline()
+                                                    }
+                                                    .onFailure { onToast("Delete failed: ${it.message}") }
+                                            }
+                                        }) { Text("Delete", color = SocialColors.Danger) }
+                                    }
                                 }
                                 HorizontalDivider(color = SocialColors.Divider)
                                 Text(
@@ -634,6 +667,7 @@ fun BoardsTab(
                             },
                             title = { Text(board.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             actions = {
+                                TextButton(onClick = { manageBoardAddress = board.address }) { Text("Manage") }
                                 Box(modifier = Modifier.padding(end = 8.dp)) {
                                     if (joined) {
                                         OutlinedButton(onClick = { toggleFollow(board) }) { Text("Joined") }
@@ -784,18 +818,18 @@ fun BoardsTab(
     }
 
     if (showCreateBoard) {
-        CreateSpaceDialog(
+        CreateSpaceOptionsDialog(
             title = "Create board",
             handleLabel = "Board handle",
             handleHint = "cycling",
             nameHint = "Cycling",
             onDismiss = { showCreateBoard = false },
-            onCreate = { h, t, d ->
+            onCreate = { domain, h, t, d, privateSpace ->
                 showCreateBoard = false
                 scope.launch {
                     runCatching {
-                        val created = account.createBoard(h, t, d)
-                        account.followBoard(created.address, true)
+                        val created = account.createBoardWithOptions(domain, h, t, d, privateSpace)
+                        if (!privateSpace) account.followBoard(created.address, true)
                         created
                     }.onSuccess { created ->
                         loadTimeline()
@@ -804,6 +838,50 @@ fun BoardsTab(
                     }.onFailure { e -> onToast("Could not create board: ${e.message}") }
                 }
             },
+        )
+    }
+
+    manageBoardAddress?.let { addr ->
+        SpaceManagementDialog(
+            account = account,
+            address = addr,
+            isGroup = false,
+            onDeleted = {
+                activePost = null
+                activeBoard = null
+                loadTimeline()
+            },
+            onDismiss = { manageBoardAddress = null },
+            onToast = onToast,
+        )
+    }
+
+    editingPost?.let { target ->
+        var editTitle by remember(target) { mutableStateOf(target.title) }
+        var editBody by remember(target) { mutableStateOf(target.text) }
+        AlertDialog(
+            onDismissRequest = { editingPost = null },
+            title = { Text("Edit post") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(editTitle, { editTitle = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(editBody, { editBody = it }, label = { Text("Body") }, minLines = 3, maxLines = 6, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    editingPost = null
+                    scope.launch {
+                        attempt { account.editBoardItem(target.board, target.id, editTitle, editBody) }
+                            .onSuccess {
+                                onToast("Post updated")
+                                openPost(target.copy(title = editTitle, text = editBody))
+                            }
+                            .onFailure { onToast("Edit failed: ${it.message}") }
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editingPost = null }) { Text("Cancel") } },
         )
     }
 

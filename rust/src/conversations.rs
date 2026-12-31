@@ -263,6 +263,14 @@ impl Account {
         let inner = self.inner.clone();
         on_rt(async move {
             let space = SpaceAddress::parse(&id)?;
+            if space.is_private() {
+                let rows = inner.client.chats().read_private(&space).await?.messages;
+                let messages = rows
+                    .into_iter()
+                    .filter_map(|row| map_message(row, inner.client.address(), &inner.file_refs))
+                    .collect();
+                return Ok(HistoryPage { messages, before: 0 });
+            }
             let mut rows = inner
                 .client
                 .chats()

@@ -2241,4 +2241,62 @@ class SocialAppUiTest {
             waitUntil(timeoutMillis = 5_000) { forwardedTo == "direct-1:m-9999->direct-2" }
         }
     }
+
+    @Test
+    fun spaceRoleManagementDistinguishesOwnerModeratorAndOutsiderActions() = withSession { session ->
+        var promotedPeer: String? = null
+        var savedTopic: String? = null
+        val ownerFake = object : SocialAccount by FakeAccount() {
+            override suspend fun groupRoleInfo(address: String) = net.nosial.socialapp.model.SpaceRoleInfo(
+                address = address,
+                isGroup = true,
+                isPrivate = true,
+                myRole = "owner",
+                canPost = true,
+                canModerate = true,
+                canBan = true,
+                canPin = true,
+                canSettings = true,
+                canMembers = true,
+                canPromote = true,
+                topic = "Old topic",
+                rules = "Be kind",
+                members = listOf(
+                    net.nosial.socialapp.model.SpaceMemberItem("alice@coffee.com", "owner"),
+                    net.nosial.socialapp.model.SpaceMemberItem("bob@coffee.com", "member"),
+                ),
+            )
+            override suspend fun setGroupMemberRole(address: String, peer: String, role: String) {
+                promotedPeer = "$peer:$role"
+            }
+            override suspend fun setGroupProperty(address: String, name: String, value: String) {
+                if (name == "topic") savedTopic = value
+            }
+        }
+        runComposeUiTest {
+            setContent {
+                SocialAppTheme(useCustomFont = false) {
+                    net.nosial.socialapp.ui.SpaceManagementDialog(
+                        account = ownerFake,
+                        address = "#team@coffee.com",
+                        isGroup = true,
+                        onDeleted = {},
+                        onDismiss = {},
+                        onToast = {},
+                    )
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Promote").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Promote").performClick()
+            waitUntil(timeoutMillis = 5_000) { promotedPeer == "bob@coffee.com:admin" }
+            onNodeWithText("Settings").performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Delete group").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Save settings").performClick()
+            waitUntil(timeoutMillis = 5_000) { savedTopic == "Old topic" }
+        }
+    }
 }

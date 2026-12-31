@@ -42,6 +42,7 @@ mod contacts;
 mod profile;
 mod conversations;
 mod letter;
+mod spaces;
 uniffi::setup_scaffolding!();
 
 /// Files pass through memory whole, and rSocialbox holds at most this much of one.
@@ -3355,8 +3356,21 @@ impl AccountInner {
             let (client, chat, slots) = (self.client.clone(), sub.chat.clone(), slots.clone());
             lookups.spawn(async move {
                 let _slot = slots.acquire_owned().await;
-                let info = client.chats().resolve(&chat).await.ok();
-                let title = info.and_then(|i| i.settings.and_then(|s| s.title().map(str::to_owned)));
+                let title = if chat.is_private() {
+                    client
+                        .chats()
+                        .read_private(&chat)
+                        .await
+                        .ok()
+                        .and_then(|v| v.state.settings.and_then(|s| s.title().map(str::to_owned)))
+                } else {
+                    client
+                        .chats()
+                        .resolve(&chat)
+                        .await
+                        .ok()
+                        .and_then(|i| i.settings.and_then(|s| s.title().map(str::to_owned)))
+                };
                 (index, title)
             });
         }
@@ -3410,11 +3424,14 @@ impl AccountInner {
             }
             kept
         } else {
-            let mut page = chats
-                .list_history(&SpaceAddress::parse(&id)?, None, 100)
-                .await?;
-            page.sort_by_key(|r| r.seq);
-            page
+            let space = SpaceAddress::parse(&id)?;
+            if space.is_private() {
+                chats.read_private(&space).await?.messages
+            } else {
+                let mut page = chats.list_history(&space, None, 100).await?;
+                page.sort_by_key(|r| r.seq);
+                page
+            }
         };
         let me = self.client.address();
         Ok(views
@@ -4748,17 +4765,22 @@ impl AccountInner {
         sort: String,
         page: i64,
     ) -> CoreResult<Vec<BoardPost>> {
-        let sort = match sort.as_str() {
-            "Top" => BoardSort::Top,
-            "Hot" => BoardSort::Hot,
-            _ => BoardSort::New,
+        let space = SpaceAddress::parse(&address)?;
+        let items = if space.is_private() {
+            let all = self.client.boards().read_private(&space).await?.items;
+            all.into_iter().filter(|p| p.depth == 0).collect()
+        } else {
+            let sort = match sort.as_str() {
+                "Top" => BoardSort::Top,
+                "Hot" => BoardSort::Hot,
+                _ => BoardSort::New,
+            };
+            self.client
+                .boards()
+                .list_posts(&space, sort, page)
+                .await?
+                .items
         };
-        let items = self
-            .client
-            .boards()
-            .list_posts(&SpaceAddress::parse(&address)?, sort, page)
-            .await?
-            .items;
         Ok(items
             .into_iter()
             .filter(|p| !p.removed && !p.deleted)
@@ -4767,11 +4789,24 @@ impl AccountInner {
     }
 
     pub async fn post_comments(&self, address: String, post_id: String) -> CoreResult<Vec<BoardPost>> {
-        let items = self
-            .client
-            .boards()
-            .list_comments(&SpaceAddress::parse(&address)?, &Uuid::parse_str(&post_id)?)
-            .await?;
+        let space = SpaceAddress::parse(&address)?;
+        let post_uuid = Uuid::parse_str(&post_id)?;
+        let items = if space.is_private() {
+            self.client
+                .boards()
+                .read_private(&space)
+                .await?
+                .items
+                .into_iter()
+                .filter(|p| {
+                    p.depth > 0
+                        && (p.item.root_uuid == Some(post_uuid)
+                            || p.item.parent_uuid == Some(post_uuid))
+                })
+                .collect()
+        } else {
+            self.client.boards().list_comments(&space, &post_uuid).await?
+        };
         Ok(items
             .into_iter()
             .filter(|p| !p.removed && !p.deleted)
@@ -4792,24 +4827,47 @@ impl AccountInner {
             if title.trim().is_empty() {
                 return Err(err("Add a title first"));
             }
-            boards
-                .post(
-                    &space,
-                    title.trim(),
-                    (!text.trim().is_empty()).then_some(text.as_str()),
-                    vec![],
-                )
-                .await?;
+            if space.is_private() {
+                boards
+                    .post_private(
+                        &space,
+                        title.trim(),
+                        (!text.trim().is_empty()).then_some(text.as_str()),
+                        vec![],
+                    )
+                    .await?;
+            } else {
+                boards
+                    .post(
+                        &space,
+                        title.trim(),
+                        (!text.trim().is_empty()).then_some(text.as_str()),
+                        vec![],
+                    )
+                    .await?;
+            }
         } else {
             if text.trim().is_empty() {
                 return Err(err("Empty comment"));
             }
-            let item = boards
-                .get_items(&space, &[Uuid::parse_str(parent_id.trim())?])
-                .await?
-                .pop()
-                .ok_or_else(|| err("Post missing"))?;
-            boards.comment(&space, &item, &text).await?;
+            let target_uuid = Uuid::parse_str(parent_id.trim())?;
+            if space.is_private() {
+                let item = boards
+                    .read_private(&space)
+                    .await?
+                    .items
+                    .into_iter()
+                    .find(|i| i.item.item_uuid == target_uuid)
+                    .ok_or_else(|| err("Post missing"))?;
+                boards.comment_private(&space, &item, &text).await?;
+            } else {
+                let item = boards
+                    .get_items(&space, &[target_uuid])
+                    .await?
+                    .pop()
+                    .ok_or_else(|| err("Post missing"))?;
+                boards.comment(&space, &item, &text).await?;
+            }
         }
         Ok(())
     }
@@ -4820,15 +4878,22 @@ impl AccountInner {
         item_id: String,
         value: i32,
     ) -> CoreResult<BoardPost> {
-        let updated = self
-            .client
-            .boards()
-            .vote(
-                &SpaceAddress::parse(&address)?,
-                Uuid::parse_str(&item_id)?,
-                value,
-            )
-            .await?;
+        let space = SpaceAddress::parse(&address)?;
+        let uuid = Uuid::parse_str(&item_id)?;
+        if space.is_private() {
+            self.client.boards().vote_private(&space, uuid, value).await?;
+            let item = self
+                .client
+                .boards()
+                .read_private(&space)
+                .await?
+                .items
+                .into_iter()
+                .find(|i| i.item.item_uuid == uuid)
+                .ok_or_else(|| err("Item not found"))?;
+            return Ok(map_post(item, &self.file_refs));
+        }
+        let updated = self.client.boards().vote(&space, uuid, value).await?;
         Ok(map_post(updated, &self.file_refs))
     }
 

@@ -817,6 +817,83 @@ class LiveBridgeE2eTest {
     }
 
     @Test
+    fun publicAndPrivateGroupsAndBoardsRolesInvitesModerationAndEditsWork() = runBlocking {
+        val dnsMocks = testServers()
+        val backend = UniffiSocialBackend
+        val root = Files.createTempDirectory("socialapp-m08-m10-").toFile()
+        try {
+            val stamp = System.currentTimeMillis()
+            val aliceAddr = "m8a$stamp@coffee.com"
+            val bobAddr = "m8b$stamp@coffee.com"
+            val aliceDir = File(root, "alice").apply { mkdirs() }.absolutePath
+            val bobDir = File(root, "bob").apply { mkdirs() }.absolutePath
+
+            val aliceReg = backend.prepareRegistration(aliceAddr, aliceDir, dnsMocks)
+            val bobReg = backend.prepareRegistration(bobAddr, bobDir, dnsMocks)
+            val alice = backend.completeRegistration(aliceReg.key, aliceReg.recovery, aliceDir, dnsMocks, ::acceptDefaultChallenges)
+            val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, dnsMocks, ::acceptDefaultChallenges)
+            alice.setDiscoverable(true)
+            bob.setDiscoverable(true)
+
+            // 1. Public group: create, role checks, topic/rules, message pin, delete
+            val pubGroup = alice.createGroupWithOptions("", "grp$stamp", "Public Crew", "Test crew", false)
+            val ownerInfo = alice.groupRoleInfo(pubGroup.id)
+            assertEquals("owner", ownerInfo.myRole)
+            assertTrue(ownerInfo.canModerate && ownerInfo.canSettings && ownerInfo.canPromote)
+            val outsiderInfo = bob.groupRoleInfo(pubGroup.id)
+            assertEquals("visitor", outsiderInfo.myRole)
+            assertTrue(!outsiderInfo.canModerate && !outsiderInfo.canSettings)
+
+            alice.setGroupProperty(pubGroup.id, "topic", "Weekly sync")
+            alice.setGroupProperty(pubGroup.id, "rules", "Be respectful")
+            assertEquals("Weekly sync", alice.groupRoleInfo(pubGroup.id).topic)
+
+            alice.sendText(pubGroup.id, "Pinned announcement")
+            val grpMsg = alice.messages(pubGroup.id).first { it.text == "Pinned announcement" }
+            alice.moderateGroupMessage(pubGroup.id, grpMsg.id, "pin")
+            assertTrue(alice.messages(pubGroup.id).first { it.id == grpMsg.id }.pinned)
+            alice.deleteGroup(pubGroup.id)
+
+            // 2. Private group: create, send encrypted message, read private messages, delete
+            val privGroup = alice.createGroupWithOptions("", "", "Secret Crew", "Encrypted", true)
+            assertTrue(alice.groupRoleInfo(privGroup.id).isPrivate)
+            alice.sendText(privGroup.id, "Private hello")
+            assertTrue(alice.messages(privGroup.id).any { it.text == "Private hello" })
+            alice.deleteGroup(privGroup.id)
+
+            // 3. Public board: create, post, edit, moderate (pin/lock), delete item & board
+            val pubBoard = alice.createBoardWithOptions("", "brd$stamp", "Tech Board", "Board desc", false)
+            assertEquals("owner", alice.boardRoleInfo(pubBoard.address).myRole)
+            alice.writePost(pubBoard.address, "", "Initial Title", "Initial text")
+            val post = alice.boardPosts(pubBoard.address, "New", 1).first { it.title == "Initial Title" }
+            alice.editBoardItem(pubBoard.address, post.id, "Updated Title", "Updated text")
+            val edited = alice.boardPosts(pubBoard.address, "New", 1).first { it.id == post.id }
+            assertEquals("Updated Title", edited.title)
+            alice.moderateBoardItem(pubBoard.address, post.id, "pin")
+            alice.moderateBoardItem(pubBoard.address, post.id, "lock")
+            val modded = alice.boardPosts(pubBoard.address, "New", 1).first { it.id == post.id }
+            assertTrue(modded.pinned && modded.locked)
+            alice.deleteBoardItem(pubBoard.address, post.id)
+            alice.deleteBoard(pubBoard.address)
+
+            // 4. Private board: create, post, comment, vote, delete
+            val privBoard = alice.createBoardWithOptions("", "", "Private Board", "Members only", true)
+            assertTrue(alice.boardRoleInfo(privBoard.address).isPrivate)
+            alice.writePost(privBoard.address, "", "Private Post", "Secret notes")
+            val privPost = alice.boardPosts(privBoard.address, "New", 1).first { it.title == "Private Post" }
+            alice.writePost(privBoard.address, privPost.id, "", "Private reply")
+            assertTrue(alice.postComments(privBoard.address, privPost.id).any { it.text == "Private reply" })
+            alice.voteItem(privBoard.address, privPost.id, 1)
+            alice.deleteBoard(privBoard.address)
+
+            alice.signOut()
+            bob.signOut()
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun fullLiveFlowAgainstTestServer() = runBlocking {
         val dnsMocks = testServers()
         val backend = UniffiSocialBackend

@@ -486,7 +486,55 @@ data class MailRuleItem(
 data class MailContactRuleItem(val address: String, val blockedCategories: List<String> = emptyList(), val folderId: String = "")
 data class MailRouteItem(val category: String, val folderId: String)
 
+data class SpaceMemberItem(val address: String, val role: String, val banned: Boolean = false, val muted: Boolean = false)
+data class SpaceJoinRequestItem(val address: String, val note: String = "", val created: Long = 0L)
+data class SpaceRoleInfo(
+    val address: String,
+    val isGroup: Boolean,
+    val isPrivate: Boolean,
+    val myRole: String,
+    val canPost: Boolean,
+    val canModerate: Boolean,
+    val canBan: Boolean,
+    val canPin: Boolean,
+    val canSettings: Boolean,
+    val canMembers: Boolean,
+    val canPromote: Boolean,
+    val joinMode: String = "open",
+    val postingMode: String = "members",
+    val topic: String = "",
+    val rules: String = "",
+    val cleanupMs: Long = 0L,
+    val members: List<SpaceMemberItem> = emptyList(),
+    val joinRequests: List<SpaceJoinRequestItem> = emptyList(),
+)
+
 interface SocialAccount {
+    suspend fun createGroupWithOptions(domain: String, slug: String, title: String, description: String, privateSpace: Boolean): Conversation =
+        if (!privateSpace && domain.isBlank()) createGroup(slug, title, description) else error("Private/cross-server group creation unavailable")
+    suspend fun deleteGroup(address: String): Unit = error("Group deletion unavailable")
+    suspend fun groupRoleInfo(address: String): SpaceRoleInfo = error("Group roles unavailable")
+    suspend fun inviteToGroup(address: String, peer: String, role: String = "member"): Unit = error("Invitations unavailable")
+    suspend fun requestJoinGroup(address: String, note: String = ""): Unit = error("Join requests unavailable")
+    suspend fun answerGroupJoinRequest(address: String, peer: String, approve: Boolean): Unit = error("Join requests unavailable")
+    suspend fun setGroupMemberRole(address: String, peer: String, role: String): Unit = error("Role management unavailable")
+    suspend fun moderateGroupMember(address: String, peer: String, action: String): Unit = error("Moderation unavailable")
+    suspend fun moderateGroupMessage(address: String, messageId: String, action: String): Unit = error("Moderation unavailable")
+    suspend fun setGroupProperty(address: String, name: String, value: String): Unit = error("Group settings unavailable")
+    suspend fun setGroupPicture(address: String, bytes: ByteArray?): Unit = error("Group picture unavailable")
+    suspend fun createBoardWithOptions(domain: String, slug: String, title: String, description: String, privateSpace: Boolean): SpaceSummary =
+        if (!privateSpace && domain.isBlank()) createBoard(slug, title, description) else error("Private/cross-server board creation unavailable")
+    suspend fun deleteBoard(address: String): Unit = error("Board deletion unavailable")
+    suspend fun boardRoleInfo(address: String): SpaceRoleInfo = error("Board roles unavailable")
+    suspend fun inviteToBoard(address: String, peer: String, role: String = "member"): Unit = error("Board invitations unavailable")
+    suspend fun requestJoinBoard(address: String, member: String, note: String = ""): Unit = error("Board join requests unavailable")
+    suspend fun setBoardMemberRole(address: String, peer: String, role: String): Unit = error("Board roles unavailable")
+    suspend fun moderateBoardMember(address: String, peer: String, action: String): Unit = error("Board moderation unavailable")
+    suspend fun moderateBoardItem(address: String, itemId: String, action: String): Unit = error("Board moderation unavailable")
+    suspend fun editBoardItem(address: String, itemId: String, title: String, text: String): Unit = error("Board editing unavailable")
+    suspend fun deleteBoardItem(address: String, itemId: String): Unit = error("Board deletion unavailable")
+    suspend fun setBoardProperty(address: String, name: String, value: String): Unit = error("Board settings unavailable")
+    suspend fun setBoardPicture(address: String, bytes: ByteArray?): Unit = error("Board picture unavailable")
     suspend fun letterDrafts(): List<Letter> = emptyList()
     suspend fun saveLetter(letter: Letter): String = error("Drafts unavailable")
     suspend fun deleteLetter(id: String): Unit = error("Drafts unavailable")

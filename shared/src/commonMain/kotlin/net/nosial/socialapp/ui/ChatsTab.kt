@@ -219,6 +219,7 @@ fun ChatsTab(
     var forwardTargetMsg by remember { mutableStateOf<ChatMessage?>(null) }
     var sharedFilesDialog by remember { mutableStateOf<List<ChatAttachment>?>(null) }
     var peerHistoryDialog by remember { mutableStateOf<List<Conversation>?>(null) }
+    var manageGroupAddress by remember { mutableStateOf<String?>(null) }
     var lastTypingMark by remember { mutableStateOf<kotlin.time.TimeMark?>(null) }
 
     suspend fun loadMessagesFor(chat: Conversation?, showLoading: Boolean = false) {
@@ -875,6 +876,12 @@ fun ChatsTab(
                                                 .onFailure { onToast("Could not load shared files.") }
                                         }
                                     })
+                                    if (chat.isGroup) {
+                                        DropdownMenuItem(text = { Text("Manage group") }, onClick = {
+                                            overflowOpen = false
+                                            manageGroupAddress = chat.id
+                                        })
+                                    }
                                     DropdownMenuItem(
                                         text = { Text("Details") },
                                         onClick = {
@@ -1270,17 +1277,17 @@ fun ChatsTab(
     }
 
     if (showCreateGroupDialog) {
-        CreateSpaceDialog(
+        CreateSpaceOptionsDialog(
             title = "New group",
             handleLabel = "Group handle",
             handleHint = "weekend-rides",
             nameHint = "Weekend rides",
             onDismiss = { showCreateGroupDialog = false },
-            onCreate = { slug, name, desc ->
+            onCreate = { domain, slug, name, desc, privateSpace ->
                 showCreateGroupDialog = false
                 scope.launch {
                     busy = true
-                    runCatching { account.createGroup(slug, name, desc) }
+                    runCatching { account.createGroupWithOptions(domain, slug, name, desc, privateSpace) }
                         .onSuccess { row ->
                             busy = false
                             selectChat(row)
@@ -1292,6 +1299,20 @@ fun ChatsTab(
                         }
                 }
             },
+        )
+    }
+
+    manageGroupAddress?.let { addr ->
+        SpaceManagementDialog(
+            account = account,
+            address = addr,
+            isGroup = true,
+            onDeleted = {
+                selectChat(null)
+                scope.launch { refreshAll() }
+            },
+            onDismiss = { manageGroupAddress = null },
+            onToast = onToast,
         )
     }
 
@@ -1358,6 +1379,35 @@ fun ChatsTab(
                         onToast("Copied to clipboard")
                     },
                 )
+                if (chat != null && chat.isGroup) {
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        leadingContent = { Icon(Icons.Outlined.PushPin, null) },
+                        headlineContent = { Text(if (msg.pinned) "Unpin message" else "Pin message") },
+                        modifier = Modifier.clickable {
+                            sheetMessage = null
+                            val action = if (msg.pinned) "unpin" else "pin"
+                            scope.launch {
+                                attempt { account.moderateGroupMessage(chat.id, msg.id, action) }
+                                    .onSuccess { loadMessagesFor(chat); onToast(if (msg.pinned) "Unpinned" else "Pinned") }
+                                    .onFailure { onToast("Moderation failed: ${it.message}") }
+                            }
+                        },
+                    )
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        leadingContent = { Icon(Icons.Outlined.Delete, null, tint = SocialColors.Danger) },
+                        headlineContent = { Text("Remove message (moderator)", color = SocialColors.Danger) },
+                        modifier = Modifier.clickable {
+                            sheetMessage = null
+                            scope.launch {
+                                attempt { account.moderateGroupMessage(chat.id, msg.id, "remove") }
+                                    .onSuccess { loadMessagesFor(chat); onToast("Message removed") }
+                                    .onFailure { onToast("Remove failed: ${it.message}") }
+                            }
+                        },
+                    )
+                }
                 if (msg.mine) {
                     if (msg.text.isNotBlank()) {
                         ListItem(

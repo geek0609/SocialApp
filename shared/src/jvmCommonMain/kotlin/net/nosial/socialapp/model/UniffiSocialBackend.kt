@@ -553,6 +553,78 @@ private class UniffiSocialAccount(private val raw: Account) : SocialAccount {
         raw.startChat(address).toModel()
     }
 
+    private fun uniffi.socialapp_core.SpaceRoleInfo.toModel() = SpaceRoleInfo(
+        address = address,
+        isGroup = isGroup,
+        isPrivate = isPrivate,
+        myRole = myRole,
+        canPost = canPost,
+        canModerate = canModerate,
+        canBan = canBan,
+        canPin = canPin,
+        canSettings = canSettings,
+        canMembers = canMembers,
+        canPromote = canPromote,
+        joinMode = joinMode,
+        postingMode = postingMode,
+        topic = topic,
+        rules = rules,
+        cleanupMs = cleanupMs,
+        members = members.map { SpaceMemberItem(it.address, it.role, it.banned, it.muted) },
+        joinRequests = joinRequests.map { SpaceJoinRequestItem(it.address, it.note, it.created) },
+    )
+    override suspend fun createGroupWithOptions(domain: String, slug: String, title: String, description: String, privateSpace: Boolean) =
+        mapErrors { raw.createGroupWithOptions(domain, slug, title, description, privateSpace).toModel() }
+    override suspend fun deleteGroup(address: String) = mapErrors { raw.deleteGroup(address) }
+    override suspend fun groupRoleInfo(address: String) = mapErrors { raw.groupRoleInfo(address).toModel() }
+    override suspend fun inviteToGroup(address: String, peer: String, role: String) = mapErrors { raw.inviteToGroup(address, peer, role) }
+    override suspend fun requestJoinGroup(address: String, note: String) = mapErrors { raw.requestJoinGroup(address, note) }
+    override suspend fun answerGroupJoinRequest(address: String, peer: String, approve: Boolean) = mapErrors {
+        raw.answerGroupJoinRequest(address, peer, approve)
+    }
+    override suspend fun setGroupMemberRole(address: String, peer: String, role: String) = mapErrors {
+        raw.setGroupMemberRole(address, peer, role)
+    }
+    override suspend fun moderateGroupMember(address: String, peer: String, action: String) = mapErrors {
+        raw.moderateGroupMember(address, peer, action)
+    }
+    override suspend fun moderateGroupMessage(address: String, messageId: String, action: String) = mapErrors {
+        raw.moderateGroupMessage(address, messageId, action)
+    }
+    override suspend fun setGroupProperty(address: String, name: String, value: String) = mapErrors {
+        raw.setGroupProperty(address, name, value)
+    }
+    override suspend fun setGroupPicture(address: String, bytes: ByteArray?) = mapErrors {
+        raw.setGroupPicture(address, bytes)
+    }
+    override suspend fun createBoardWithOptions(domain: String, slug: String, title: String, description: String, privateSpace: Boolean) =
+        mapErrors { raw.createBoardWithOptions(domain, slug, title, description, privateSpace).toModel() }
+    override suspend fun deleteBoard(address: String) = mapErrors { raw.deleteBoard(address) }
+    override suspend fun boardRoleInfo(address: String) = mapErrors { raw.boardRoleInfo(address).toModel() }
+    override suspend fun inviteToBoard(address: String, peer: String, role: String) = mapErrors { raw.inviteToBoard(address, peer, role) }
+    override suspend fun requestJoinBoard(address: String, member: String, note: String) = mapErrors {
+        raw.requestJoinBoard(address, member, note)
+    }
+    override suspend fun setBoardMemberRole(address: String, peer: String, role: String) = mapErrors {
+        raw.setBoardMemberRole(address, peer, role)
+    }
+    override suspend fun moderateBoardMember(address: String, peer: String, action: String) = mapErrors {
+        raw.moderateBoardMember(address, peer, action)
+    }
+    override suspend fun moderateBoardItem(address: String, itemId: String, action: String) = mapErrors {
+        raw.moderateBoardItem(address, itemId, action)
+    }
+    override suspend fun editBoardItem(address: String, itemId: String, title: String, text: String) = mapErrors {
+        raw.editBoardItem(address, itemId, title, text)
+    }
+    override suspend fun deleteBoardItem(address: String, itemId: String) = mapErrors { raw.deleteBoardItem(address, itemId) }
+    override suspend fun setBoardProperty(address: String, name: String, value: String) = mapErrors {
+        raw.setBoardProperty(address, name, value)
+    }
+    override suspend fun setBoardPicture(address: String, bytes: ByteArray?) = mapErrors {
+        raw.setBoardPicture(address, bytes)
+    }
+
     private fun Letter.nativeLetter() = uniffi.socialapp_core.Letter(id, to, cc, bcc, subject, body, requestReceipt, files)
     private fun MailRuleItem.nativeRule() = uniffi.socialapp_core.MailRuleItem(
         id, name, position, enabled, matchAll, field, value, folderId, labels, flags, stop,
