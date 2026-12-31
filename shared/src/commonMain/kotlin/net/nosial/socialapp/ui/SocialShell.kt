@@ -89,6 +89,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.nosial.socialapp.model.AccountProfile
+import net.nosial.socialapp.model.AccountTransitionResult
 import net.nosial.socialapp.model.NotificationDeduplicator
 import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.model.SocialBackend
@@ -138,6 +139,7 @@ fun SocialShell(
     onAddAccount: (() -> Unit)? = null,
     onLock: ((String?) -> Unit)? = null,
     onForgetDevice: (() -> Unit)? = null,
+    onAccountTransitioned: ((AccountTransitionResult) -> Unit)? = null,
     onSignedOut: (String?) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -477,6 +479,7 @@ fun SocialShell(
                     onForgetDevice = onForgetDevice,
                     onRefreshProfile = ::refreshProfile,
                     onOpenAccountSheet = { showAccountSheet = true },
+                    onAccountTransitioned = onAccountTransitioned,
                     onSignOut = ::doSignOut,
                     onToast = ::showToast,
                 )

@@ -306,6 +306,33 @@ fun SocialAppRoot(
                             state.account = null
                         }
                     },
+                    onAccountTransitioned = { result ->
+                        val oldSlot = state.activeSlotId
+                        scope.launch {
+                            if (activeStore != null && result.newAddress.isNotBlank()) {
+                                val newSlot = withContext(Dispatchers.Default) {
+                                    val registered = activeStore.registerAccount(result.newAddress)
+                                    val newSess = activeStore.sessionFor(registered.slotId)
+                                    runCatching { newSess.syncIfRenewed(result.account) }
+                                    if (oldSlot != null && oldSlot != registered.slotId) {
+                                        val oldPrefs = activeStore.prefsFor(oldSlot)
+                                        activeStore.savePrefs(registered.slotId, oldPrefs)
+                                        runCatching { activeStore.forgetAccount(oldSlot, eraseLocalData = false) }
+                                    }
+                                    registered
+                                }
+                                state.activeSlotId = newSlot.slotId
+                                state.preferredSlotId = newSlot.slotId
+                                state.session = activeStore.sessionFor(newSlot.slotId)
+                            } else {
+                                withContext(Dispatchers.Default) {
+                                    runCatching { state.session.syncIfRenewed(result.account) }
+                                }
+                            }
+                            state.notice = "Account active at ${result.newAddress}."
+                            state.account = result.account
+                        }
+                    },
                     onSignedOut = { warning ->
                         val slot = state.activeSlotId
                         if (activeStore != null && slot != null) {

@@ -3,6 +3,7 @@ package net.nosial.socialapp.model
 import uniffi.socialapp_core.Account
 import uniffi.socialapp_core.ConnectionPrefs as CoreConnectionPrefs
 import uniffi.socialapp_core.CoreException
+import uniffi.socialapp_core.PendingDeviceLink
 import uniffi.socialapp_core.Questions
 import uniffi.socialapp_core.completeRegistration as coreCompleteRegistration
 import uniffi.socialapp_core.inspectPortableFile as coreInspectPortableFile
@@ -15,6 +16,7 @@ import uniffi.socialapp_core.probeServer as coreProbeServer
 import uniffi.socialapp_core.resumeSession as coreResumeSession
 import uniffi.socialapp_core.sealIdentity as coreSealIdentity
 import uniffi.socialapp_core.signIn as coreSignIn
+import uniffi.socialapp_core.startDeviceLink as coreStartDeviceLink
 
 actual fun defaultBackend(): SocialBackend = UniffiSocialBackend
 
@@ -293,6 +295,46 @@ private fun uniffi.socialapp_core.NotificationStackItem.toModel(): NotificationS
     entries = entries.map { it.toModel() },
 )
 
+private fun uniffi.socialapp_core.PendingLinkInspection.toModel(): PendingLinkInspection = PendingLinkInspection(
+    code = code,
+    domain = domain,
+    safetyCode = safetyCode,
+    identityFingerprint = identityFingerprint,
+)
+
+private fun uniffi.socialapp_core.RecoveryPreview.toModel(): RecoveryPreview = RecoveryPreview(
+    address = address,
+    origin = origin,
+    currentSeq = currentSeq,
+    replacedAt = replacedAt,
+    undoable = undoable.map { UndoableChangeItem(it.seq, it.kind, it.address, it.time) },
+    activeSessions = activeSessions.map { DeviceInfo(it.fingerprint, it.added, it.current) },
+)
+
+private fun uniffi.socialapp_core.AccountTransitionResult.toModel(): AccountTransitionResult = AccountTransitionResult(
+    account = UniffiSocialAccount(account),
+    identityKey = identityKey,
+    newAddress = newAddress,
+    reconciledContacts = reconciledContacts.toInt(),
+    reconciledSessions = reconciledSessions.toInt(),
+)
+
+private class UniffiPendingLinkHandle(
+    private val raw: PendingDeviceLink,
+) : PendingLinkHandle {
+    override val code: String = raw.code()
+    override val safetyCode: String = raw.safetyCode()
+    override val createdAtMs: Long = raw.createdAt()
+
+    override suspend fun pollAndConnect(answer: AnswerQuestion): SocialAccount? = mapErrors {
+        raw.pollAndConnect(answer.toCore())?.let { UniffiSocialAccount(it) }
+    }
+
+    override suspend fun cancel() {
+        runCatching { raw.cancel() }
+    }
+}
+
 private fun AnswerQuestion.toCore(): Questions = object : Questions {
     override suspend fun answer(question: uniffi.socialapp_core.ServerQuestion): String? {
         val kind = when (question.kind) {
@@ -391,6 +433,15 @@ object UniffiSocialBackend : SocialBackend {
         prefs: ConnectionPrefs,
     ): SocialAccount = mapErrors {
         UniffiSocialAccount(coreOpenKeptHistory(key, password, directory, dnsMocks, prefs.toCore()))
+    }
+
+    override suspend fun startDeviceLink(
+        domain: String,
+        directory: String,
+        dnsMocks: String,
+        prefs: ConnectionPrefs,
+    ): PendingLinkHandle = mapErrors {
+        UniffiPendingLinkHandle(coreStartDeviceLink(domain, directory, dnsMocks, prefs.toCore()))
     }
 
     override suspend fun probeHttps(
@@ -698,6 +749,101 @@ private class UniffiSocialAccount(private val raw: Account) : SocialAccount {
 
     override suspend fun setPushEndpoint(endpoint: String?): Boolean = mapErrors {
         raw.setPushEndpoint(endpoint)
+    }
+
+    override suspend fun inspectLinkCode(code: String): PendingLinkInspection = mapErrors {
+        raw.inspectLinkCode(code).toModel()
+    }
+
+    override suspend fun approveLinkCode(code: String, key: ByteArray, password: String) = mapErrors {
+        raw.approveLinkCode(code, key, password)
+    }
+
+    override fun cancelLinkInspection(code: String) {
+        raw.cancelLinkInspection(code)
+    }
+
+    override suspend fun exportIdentityFile(key: ByteArray, password: String, exportPassword: String): ByteArray =
+        mapErrors { raw.exportIdentityFile(key, password, exportPassword) }
+
+    override suspend fun replaceRecoveryCodeWithKey(key: ByteArray, password: String): String =
+        mapErrors { raw.replaceRecoveryCodeWithKey(key, password) }
+
+    override suspend fun replaceRecoveryCodeWithOld(oldCode: String): String =
+        mapErrors { raw.replaceRecoveryCodeWithOld(oldCode) }
+
+    override suspend fun previewRecovery(code: String): RecoveryPreview = mapErrors {
+        raw.previewRecovery(code).toModel()
+    }
+
+    override suspend fun recoverSameServer(
+        code: String,
+        key: ByteArray,
+        password: String,
+        sealPassword: String,
+        overrideFrom: Long?,
+        revokeFingerprints: List<String>,
+        directory: String,
+        answer: AnswerQuestion,
+    ): AccountTransitionResult = mapErrors {
+        raw.recoverSameServer(
+            code,
+            key,
+            password,
+            sealPassword,
+            overrideFrom,
+            revokeFingerprints,
+            directory,
+            answer.toCore(),
+        ).toModel()
+    }
+
+    override suspend fun recoverToNewServer(
+        code: String,
+        key: ByteArray,
+        password: String,
+        sealPassword: String,
+        newAddress: String,
+        overrideFrom: Long?,
+        revokeFingerprints: List<String>,
+        directory: String,
+        answer: AnswerQuestion,
+    ): AccountTransitionResult = mapErrors {
+        raw.recoverToNewServer(
+            code,
+            key,
+            password,
+            sealPassword,
+            newAddress,
+            overrideFrom,
+            revokeFingerprints,
+            directory,
+            answer.toCore(),
+        ).toModel()
+    }
+
+    override suspend fun moveAccount(
+        key: ByteArray,
+        password: String,
+        sealPassword: String,
+        newAddress: String,
+        directory: String,
+        answer: AnswerQuestion,
+    ): AccountTransitionResult = mapErrors {
+        raw.moveAccount(key, password, sealPassword, newAddress, directory, answer.toCore()).toModel()
+    }
+
+    override suspend fun rotateAccountKey(
+        key: ByteArray,
+        password: String,
+        sealPassword: String,
+        newAccountPassword: String,
+    ): ByteArray = mapErrors {
+        raw.rotateAccountKey(key, password, sealPassword, newAccountPassword)
+    }
+
+    override suspend fun rotateRootSecret(): Long = mapErrors {
+        raw.rotateRootSecret()
     }
 
     override suspend fun disconnect() = mapErrors { raw.disconnect() }

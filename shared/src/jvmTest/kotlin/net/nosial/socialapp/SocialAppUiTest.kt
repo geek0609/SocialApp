@@ -139,6 +139,19 @@ private class FakeBackend(
 
     override suspend fun probeHttps(address: String, directory: String, dnsMocks: String): Boolean = true
 
+    var startDeviceLinkCalls = 0
+    var fakeLinkHandle: PendingLinkHandle? = null
+
+    override suspend fun startDeviceLink(
+        domain: String,
+        directory: String,
+        dnsMocks: String,
+        prefs: ConnectionPrefs,
+    ): PendingLinkHandle {
+        startDeviceLinkCalls++
+        return fakeLinkHandle ?: error("No fake link configured")
+    }
+
     override fun inspectPortableFile(bytes: ByteArray, password: String): PortablePreview =
         PortablePreview("chat", true, "Offline signatures valid", "Test", "1 message", "Hello")
 }
@@ -245,6 +258,92 @@ private class FakeAccount(
     val mutedChats: MutableSet<String> = mutableSetOf()
     val readChats: MutableList<String> = mutableListOf()
     val registeredPushEndpoints: MutableList<String?> = mutableListOf()
+    var inspectedLinkCodes: MutableList<String> = mutableListOf()
+    var approvedLinkCodes: MutableList<String> = mutableListOf()
+    var cancelledLinkCodes: MutableList<String> = mutableListOf()
+    var replacedRecoveryCalls = 0
+    var recoveredSameServerCalls = 0
+    var movedToAddress: String? = null
+    var rotatedRootSecretCalls = 0
+    var fakeTransitionTarget: SocialAccount? = null
+
+    override suspend fun inspectLinkCode(code: String): PendingLinkInspection {
+        inspectedLinkCodes += code
+        return PendingLinkInspection(
+            code = code,
+            domain = "coffee.com",
+            safetyCode = "1234-5678-9012",
+            identityFingerprint = "abcdef1234567890abcdef1234567890",
+        )
+    }
+
+    override suspend fun approveLinkCode(code: String, key: ByteArray, password: String) {
+        approvedLinkCodes += code
+    }
+
+    override fun cancelLinkInspection(code: String) {
+        cancelledLinkCodes += code
+    }
+
+    override suspend fun exportIdentityFile(key: ByteArray, password: String, exportPassword: String): ByteArray =
+        "pinned-identity".encodeToByteArray()
+
+    override suspend fun replaceRecoveryCodeWithOld(oldCode: String): String {
+        replacedRecoveryCalls++
+        return "AAAA BBBB CCCC DDDD EEEE FFFF GGGG HHHH IIII JJJJ KKKK LLLL MMMM"
+    }
+
+    override suspend fun previewRecovery(code: String): RecoveryPreview = RecoveryPreview(
+        address = accountAddress,
+        origin = accountAddress,
+        currentSeq = 7L,
+        replacedAt = 5L,
+        undoable = listOf(UndoableChangeItem(5L, "Recovery key changed", accountAddress, 1_798_500_000_000L)),
+        activeSessions = devicesList.toList(),
+    )
+
+    override suspend fun recoverSameServer(
+        code: String,
+        key: ByteArray,
+        password: String,
+        sealPassword: String,
+        overrideFrom: Long?,
+        revokeFingerprints: List<String>,
+        directory: String,
+        answer: AnswerQuestion,
+    ): AccountTransitionResult {
+        recoveredSameServerCalls++
+        return AccountTransitionResult(
+            account = fakeTransitionTarget ?: this,
+            identityKey = "recovered-key".encodeToByteArray(),
+            newAddress = accountAddress,
+            reconciledContacts = 2,
+            reconciledSessions = 1,
+        )
+    }
+
+    override suspend fun moveAccount(
+        key: ByteArray,
+        password: String,
+        sealPassword: String,
+        newAddress: String,
+        directory: String,
+        answer: AnswerQuestion,
+    ): AccountTransitionResult {
+        movedToAddress = newAddress
+        return AccountTransitionResult(
+            account = fakeTransitionTarget ?: this,
+            identityKey = "moved-key".encodeToByteArray(),
+            newAddress = newAddress,
+            reconciledContacts = 3,
+            reconciledSessions = 1,
+        )
+    }
+
+    override suspend fun rotateRootSecret(): Long {
+        rotatedRootSecretCalls++
+        return 9L
+    }
 
     override suspend fun syncNotifications(): List<NotificationStackItem> = notificationStacks.toList()
     override suspend fun listNotificationStacks(): List<NotificationStackItem> = notificationStacks.toList()
@@ -1650,6 +1749,115 @@ class SocialAppUiTest {
             waitUntil(timeoutMillis = 5_000) {
                 account.registeredPushEndpoints.size >= 2 && account.registeredPushEndpoints.last() == null
             }
+        }
+    }
+
+    @Test
+    fun deviceLinkingSafetyCodeRejectionRecoveryPreviewAndMoveWork() = withSession { session ->
+        val linkedTarget = FakeAccount(accountAddress = "linked@coffee.com")
+        var cancelledHandle = false
+        var pollReady = false
+        val handle = object : PendingLinkHandle {
+            override val code: String = "sblink:coffee.com:test-mailbox"
+            override val safetyCode: String = "1234-5678-9012"
+            override val createdAtMs: Long = System.currentTimeMillis()
+            override suspend fun pollAndConnect(answer: AnswerQuestion): SocialAccount? =
+                if (pollReady) linkedTarget else null
+            override suspend fun cancel() {
+                cancelledHandle = true
+            }
+        }
+        val backend = FakeBackend().apply { fakeLinkHandle = handle }
+        var authenticatedAccount: SocialAccount? = null
+
+        // 1. New device generates link code + safety code, cancels once, then links on approval
+        runComposeUiTest {
+            setContent {
+                SocialAppTheme(useCustomFont = false) {
+                    AccessScreen(
+                        backend = backend,
+                        session = session,
+                        initialError = null,
+                        onAuthenticated = { acct, _ -> authenticatedAccount = acct },
+                    )
+                }
+            }
+            onNodeWithText("Link").performClick()
+            onNodeWithTag("link_domain_field").performTextInput("coffee.com")
+            onNodeWithText("Generate link code").performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("1234-5678-9012").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Cancel").performClick()
+            waitUntil(timeoutMillis = 5_000) { cancelledHandle }
+
+            pollReady = true
+            onNodeWithText("Generate link code").performClick()
+            waitUntil(timeoutMillis = 5_000) { authenticatedAccount === linkedTarget }
+        }
+
+        // 2. Existing device inspects link code, rejects first (no access), approves second, replaces recovery code & previews/executes recovery
+        val existing = FakeAccount(accountAddress = "alice@coffee.com")
+        var savedBackupName: String? = null
+        var transitioned: AccountTransitionResult? = null
+        runComposeUiTest {
+            setContent {
+                SocialAppTheme(useCustomFont = false) {
+                    androidx.compose.foundation.layout.Column(Modifier.size(460.dp, 820.dp)) {
+                        net.nosial.socialapp.ui.RecoveryAndMoveSettings(
+                            account = existing,
+                            directory = session.directoryPath(),
+                            onAccountTransitioned = { transitioned = it },
+                            onPickFile = { _, _ -> PickedFile("alice.sbkey", "key-bytes".encodeToByteArray()) },
+                            onSaveFile = { name, _ -> savedBackupName = name; "/tmp/$name" },
+                            onToast = {},
+                        )
+                    }
+                }
+            }
+            onNodeWithTag("recovery_move_toggle").performClick()
+            waitForIdle()
+
+            // Inspect & Reject link code -> cancelled, NOT approved
+            onNodeWithText("Link a new device").performClick()
+            onNodeWithTag("approve_link_code_field").performTextInput("sblink:coffee.com:test-mailbox")
+            onNodeWithText("Inspect code").performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("1234-5678-9012").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Reject").performClick()
+            waitUntil(timeoutMillis = 5_000) { existing.cancelledLinkCodes == listOf("sblink:coffee.com:test-mailbox") }
+            assertTrue(existing.approvedLinkCodes.isEmpty())
+
+            // Inspect & Approve with identity key
+            onNodeWithText("Link a new device").performClick()
+            onNodeWithTag("approve_link_code_field").performTextInput("sblink:coffee.com:test-mailbox")
+            onNodeWithText("Inspect code").performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Choose .sbkey identity file").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Choose .sbkey identity file").performClick()
+            onNodeWithText("Approve device").performClick()
+            waitUntil(timeoutMillis = 5_000) { existing.approvedLinkCodes == listOf("sblink:coffee.com:test-mailbox") }
+
+            // Preview recovery -> run same-server recovery -> mandatory backup save before Continue
+            onNodeWithText("Recover account").performClick()
+            onNodeWithTag("recovery_preview_code_field").performTextInput("OLD CODE")
+            onNodeWithText("Preview recovery").performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Recovery preview (no changes made yet)").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Choose existing .sbkey").performScrollTo().performClick()
+            onNodeWithText("Recover here").performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Save your new identity key").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Continue").assertIsNotEnabled()
+            onNodeWithText("Save alice@coffee.com-recovered.sbkey").performClick()
+            waitUntil(timeoutMillis = 5_000) { savedBackupName == "alice@coffee.com-recovered.sbkey" }
+            onNodeWithText("Continue").assertIsEnabled().performClick()
+            waitUntil(timeoutMillis = 5_000) { transitioned != null }
+            assertEquals(1, existing.recoveredSameServerCalls)
         }
     }
 }

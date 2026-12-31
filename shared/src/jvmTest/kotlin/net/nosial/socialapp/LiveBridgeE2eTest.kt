@@ -373,6 +373,121 @@ class LiveBridgeE2eTest {
     }
 
     @Test
+    fun deviceLinkingRecoveryAndCrossServerMoveWork() = runBlocking {
+        val dnsMocks = testServers()
+        val backend = UniffiSocialBackend
+        val root = Files.createTempDirectory("socialapp-m04-link-move-").toFile()
+        try {
+            val stamp = System.currentTimeMillis()
+            val aliceAddr = "m04a$stamp@coffee.com"
+            val bobAddr = "m04b$stamp@coffee.com"
+            val movedAddr = "m04m$stamp@teapot.com"
+            val aliceDir1 = File(root, "alice-dev1").apply { mkdirs() }.absolutePath
+            val aliceDir2 = File(root, "alice-dev2").apply { mkdirs() }.absolutePath
+            val aliceDirMoved = File(root, "alice-moved").apply { mkdirs() }.absolutePath
+            val bobDir = File(root, "bob").apply { mkdirs() }.absolutePath
+
+            val aliceReg = backend.prepareRegistration(aliceAddr, aliceDir1, dnsMocks)
+            val bobReg = backend.prepareRegistration(bobAddr, bobDir, dnsMocks)
+            val alice1 = backend.completeRegistration(aliceReg.key, aliceReg.recovery, aliceDir1, dnsMocks, ::acceptDefaultChallenges)
+            val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, dnsMocks, ::acceptDefaultChallenges)
+            alice1.setDiscoverable(true)
+            bob.setDiscoverable(true)
+
+            // Exchange contacts so Alice holds Bob in her address book across recovery and key rotation
+            bob.requestContact(aliceAddr)
+            val aliceContactReq = alice1.mailbox("All").first { alice1.openMail(it.id).kind == "contact_request" }
+            alice1.answerInvite(aliceContactReq.id, true)
+            alice1.setContactTrust(bobAddr, true)
+
+            // 1. Rejected link code grants no access
+            val rejectedLink = backend.startDeviceLink("coffee.com", aliceDir2, dnsMocks)
+            val rejectedInspect = alice1.inspectLinkCode(rejectedLink.code)
+            assertEquals(rejectedLink.safetyCode, rejectedInspect.safetyCode)
+            alice1.cancelLinkInspection(rejectedLink.code)
+            assertEquals(null, rejectedLink.pollAndConnect(::acceptDefaultChallenges))
+            rejectedLink.cancel()
+
+            // 2. Approved link code joins second device with matching safety code
+            val link = backend.startDeviceLink("coffee.com", aliceDir2, dnsMocks)
+            val inspect = alice1.inspectLinkCode(link.code)
+            assertEquals(link.safetyCode, inspect.safetyCode)
+            assertEquals("coffee.com", inspect.domain)
+            alice1.approveLinkCode(link.code, aliceReg.key, "")
+            val alice2 = link.pollAndConnect(::acceptDefaultChallenges)
+                ?: error("Expected approved link to connect second device")
+            assertEquals(aliceAddr, alice2.profile().address)
+            assertEquals(2, alice1.devices().size)
+
+            // 3. Identity export & recovery code replacement + preview
+            val pinnedBytes = alice1.exportIdentityFile(aliceReg.key, "", "")
+            assertTrue(pinnedBytes.isNotEmpty())
+            val freshRecovery = alice1.replaceRecoveryCodeWithOld(aliceReg.recovery)
+            assertTrue(freshRecovery.split(' ').size == 13)
+            val preview = alice1.previewRecovery(freshRecovery)
+            assertEquals(aliceAddr, preview.address)
+            assertEquals(null, preview.replacedAt)
+            assertEquals(2, preview.activeSessions.size)
+
+            // 4. Same-server recovery revoking device 2 and rotating identity key
+            val dev2Fp = alice1.devices().first { !it.current }.fingerprint
+            val recovered = alice1.recoverSameServer(
+                code = freshRecovery,
+                key = aliceReg.key,
+                password = "",
+                sealPassword = "",
+                overrideFrom = null,
+                revokeFingerprints = listOf(dev2Fp),
+                directory = aliceDir1,
+                answer = ::acceptDefaultChallenges,
+            )
+            assertEquals(aliceAddr, recovered.newAddress)
+            assertTrue(recovered.identityKey.isNotEmpty())
+            assertEquals(1, recovered.account.devices().size)
+            alice2.disconnect()
+
+            // 5. Same-server move rejected cleanly & invite-only cross-server move refused cleanly, keeping account intact
+            val sameServerErr = runCatching {
+                recovered.account.moveAccount(
+                    key = recovered.identityKey,
+                    password = "",
+                    sealPassword = "",
+                    newAddress = "m04m$stamp@coffee.com",
+                    directory = aliceDirMoved,
+                    answer = ::acceptDefaultChallenges,
+                )
+            }.exceptionOrNull()
+            assertTrue(sameServerErr?.message?.contains("different server", ignoreCase = true) == true)
+
+            val inviteOnlyError = runCatching {
+                recovered.account.moveAccount(
+                    key = recovered.identityKey,
+                    password = "",
+                    sealPassword = "",
+                    newAddress = movedAddr,
+                    directory = aliceDirMoved,
+                    answer = ::acceptDefaultChallenges,
+                )
+            }.exceptionOrNull()
+            assertTrue(inviteOnlyError != null, "Expected invite-only server to refuse move without invitation")
+            assertEquals(aliceAddr, recovered.account.profile().address)
+
+            // 6. Verify root secret rotation & account key rotation succeed and contacts remain intact
+            val rotatedSeq = recovered.account.rotateRootSecret()
+            assertTrue(rotatedSeq > 0L)
+            val rotatedKey = recovered.account.rotateAccountKey(recovered.identityKey, "", "", "")
+            assertTrue(rotatedKey.isNotEmpty())
+            val contacts = recovered.account.contacts()
+            assertTrue(contacts.any { it.address == bobAddr })
+
+            recovered.account.signOut()
+            bob.signOut()
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun fullLiveFlowAgainstTestServer() = runBlocking {
         val dnsMocks = testServers()
         val backend = UniffiSocialBackend

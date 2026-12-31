@@ -350,6 +350,45 @@ data class NotificationStackItem(
     val entries: List<NotificationItem>,
 )
 
+data class PendingLinkInspection(
+    val code: String,
+    val domain: String,
+    val safetyCode: String,
+    val identityFingerprint: String,
+)
+
+data class UndoableChangeItem(
+    val seq: Long,
+    val kind: String,
+    val address: String,
+    val time: Long,
+)
+
+data class RecoveryPreview(
+    val address: String,
+    val origin: String,
+    val currentSeq: Long,
+    val replacedAt: Long?,
+    val undoable: List<UndoableChangeItem>,
+    val activeSessions: List<DeviceInfo>,
+)
+
+data class AccountTransitionResult(
+    val account: SocialAccount,
+    val identityKey: ByteArray,
+    val newAddress: String,
+    val reconciledContacts: Int,
+    val reconciledSessions: Int,
+)
+
+interface PendingLinkHandle {
+    val code: String
+    val safetyCode: String
+    val createdAtMs: Long
+    suspend fun pollAndConnect(answer: AnswerQuestion = { null }): SocialAccount?
+    suspend fun cancel()
+}
+
 interface SocialAccount {
     suspend fun waitUpdates(afterSeq: Long, timeoutMs: Int = 20_000): List<AccountDelta> = emptyList()
     suspend fun syncStatus(): SyncStatus = SyncStatus(
@@ -474,6 +513,55 @@ interface SocialAccount {
     suspend fun actOnNotification(id: String, actionId: String) {}
     suspend fun setPushEndpoint(endpoint: String?): Boolean = true
 
+    suspend fun inspectLinkCode(code: String): PendingLinkInspection = error("Device linking unavailable")
+    suspend fun approveLinkCode(code: String, key: ByteArray, password: String) {
+        error("Device linking unavailable")
+    }
+    fun cancelLinkInspection(code: String) {}
+    suspend fun exportIdentityFile(key: ByteArray, password: String, exportPassword: String): ByteArray =
+        error("Identity export unavailable")
+    suspend fun replaceRecoveryCodeWithKey(key: ByteArray, password: String): String =
+        error("Recovery key replacement unavailable")
+    suspend fun replaceRecoveryCodeWithOld(oldCode: String): String =
+        error("Recovery key replacement unavailable")
+    suspend fun previewRecovery(code: String): RecoveryPreview = error("Recovery preview unavailable")
+    suspend fun recoverSameServer(
+        code: String,
+        key: ByteArray,
+        password: String,
+        sealPassword: String,
+        overrideFrom: Long?,
+        revokeFingerprints: List<String>,
+        directory: String,
+        answer: AnswerQuestion = { null },
+    ): AccountTransitionResult = error("Recovery unavailable")
+    suspend fun recoverToNewServer(
+        code: String,
+        key: ByteArray,
+        password: String,
+        sealPassword: String,
+        newAddress: String,
+        overrideFrom: Long?,
+        revokeFingerprints: List<String>,
+        directory: String,
+        answer: AnswerQuestion = { null },
+    ): AccountTransitionResult = error("Recovery unavailable")
+    suspend fun moveAccount(
+        key: ByteArray,
+        password: String,
+        sealPassword: String,
+        newAddress: String,
+        directory: String,
+        answer: AnswerQuestion = { null },
+    ): AccountTransitionResult = error("Account move unavailable")
+    suspend fun rotateAccountKey(
+        key: ByteArray,
+        password: String,
+        sealPassword: String,
+        newAccountPassword: String = "",
+    ): ByteArray = error("Key rotation unavailable")
+    suspend fun rotateRootSecret(): Long = 0L
+
     suspend fun disconnect()
     suspend fun signOut()
 }
@@ -566,6 +654,13 @@ interface SocialBackend {
         dnsMocks: String = "",
         prefs: ConnectionPrefs = ConnectionPrefs(),
     ): SocialAccount = error("Offline history is unavailable")
+
+    suspend fun startDeviceLink(
+        domain: String,
+        directory: String,
+        dnsMocks: String = "",
+        prefs: ConnectionPrefs = ConnectionPrefs(),
+    ): PendingLinkHandle = error("Device linking unavailable")
 
     suspend fun probeHttps(
         address: String,

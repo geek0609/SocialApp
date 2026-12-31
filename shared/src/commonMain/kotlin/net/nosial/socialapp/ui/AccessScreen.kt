@@ -77,9 +77,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.nosial.socialapp.model.ConnectionPrefs
+import net.nosial.socialapp.model.PendingLinkHandle
 import net.nosial.socialapp.model.QuestionKind
 import net.nosial.socialapp.model.RegistrationResult
 import net.nosial.socialapp.model.ServerProbeInfo
@@ -97,7 +99,7 @@ import net.nosial.socialapp.platform.keep
 import net.nosial.socialapp.theme.LocalAppUiSettings
 import net.nosial.socialapp.theme.SocialColors
 
-private enum class AccessMode { Unlock, SignIn, Register }
+private enum class AccessMode { Unlock, SignIn, Register, LinkDevice }
 
 private class PendingQuestion(val asked: ServerQuestion) {
     val answer = CompletableDeferred<String?>()
@@ -252,6 +254,9 @@ fun AccessScreen(
     val signInPass = remember { TextFieldState() }
 
     var regAddress by remember { mutableStateOf("") }
+    var linkDomain by remember { mutableStateOf("") }
+    var pendingLink by remember { mutableStateOf<PendingLinkHandle?>(null) }
+    var linkStatusText by remember { mutableStateOf("") }
     val regPass = remember { TextFieldState() }
     val regPassAgain = remember { TextFieldState() }
     var regNeedsPassphrase by remember(session) { mutableStateOf<Boolean?>(null) }
@@ -297,7 +302,12 @@ fun AccessScreen(
     }
 
     DisposableEffect(Unit) {
-        onDispose { question?.answer?.complete(null) }
+        onDispose {
+            question?.answer?.complete(null)
+            pendingLink?.let { handle ->
+                scope.launch { handle.cancel() }
+            }
+        }
     }
 
     fun finishAuth(account: SocialAccount, slotId: String?, slotSession: DeviceSession, notice: String?) {
@@ -555,6 +565,70 @@ fun AccessScreen(
         }
     }
 
+    LaunchedEffect(pendingLink) {
+        val handle = pendingLink ?: return@LaunchedEffect
+        val deadlineMs = handle.createdAtMs + 5L * 60L * 1000L
+        while (pendingLink === handle) {
+            val remainingMs = deadlineMs - System.currentTimeMillis()
+            if (remainingMs <= 0L) {
+                handle.cancel()
+                if (pendingLink === handle) {
+                    pendingLink = null
+                    error = "Link code expired. Generate a new code to try again."
+                }
+                break
+            }
+            val secs = (remainingMs / 1000L).coerceAtLeast(1L)
+            linkStatusText = "Waiting for approval on existing device… (${secs / 60}m ${secs % 60}s left)"
+            val linked = runCatching { handle.pollAndConnect(::ask) }
+            linked.onSuccess { acct ->
+                if (acct != null) {
+                    pendingLink = null
+                    val finalAddress = runCatching { acct.profile().address }.getOrDefault("")
+                    if (store != null && finalAddress.isNotBlank()) {
+                        val slot = store.registerAccount(finalAddress)
+                        val slotSession = store.sessionFor(slot.slotId)
+                        val notice = saveNewSession(acct, "", slotSession, allowOverwriteExisting = true)
+                        finishAuth(acct, slot.slotId, slotSession, notice)
+                    } else {
+                        val notice = saveNewSession(acct, "", session, allowOverwriteExisting = false)
+                        finishAuth(acct, null, session, notice)
+                    }
+                    return@LaunchedEffect
+                }
+            }.onFailure { e ->
+                if (pendingLink === handle) {
+                    pendingLink = null
+                    error = e.message ?: "Device linking failed."
+                }
+                return@LaunchedEffect
+            }
+            delay(2_000)
+        }
+    }
+
+    fun doStartDeviceLink() {
+        val dom = linkDomain.trim().substringAfter('@')
+        if (busy || dom.isEmpty()) return
+        scope.launch {
+            busy = true
+            error = null
+            try {
+                val targetDir = store?.rootPath() ?: PlatformEnv.appDataDir()
+                pendingLink = backend.startDeviceLink(
+                    domain = dom,
+                    directory = targetDir,
+                    dnsMocks = dnsMocksPath.trim(),
+                    prefs = currentConnectionPrefs(null),
+                )
+            } catch (e: Throwable) {
+                error = e.message ?: "Could not start device linking."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     Scaffold(
         containerColor = SocialColors.SurfaceBg,
         snackbarHost = { SnackbarHost(snackbar) },
@@ -600,6 +674,7 @@ fun AccessScreen(
                 val modes = buildList {
                     if (hasSavedSession) add(AccessMode.Unlock to if (unlockNeedsPassphrase) "Unlock" else "Saved")
                     add(AccessMode.SignIn to "Sign in")
+                    add(AccessMode.LinkDevice to "Link")
                     add(AccessMode.Register to "Create account")
                 }
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
@@ -1042,6 +1117,117 @@ fun AccessScreen(
                                                 Spacer(Modifier.width(8.dp))
                                             }
                                             Text("Complete registration")
+                                        }
+                                    }
+                                }
+                            }
+
+                            AccessMode.LinkDevice -> {
+                                val active = pendingLink
+                                if (active == null) {
+                                    Text("Link from an existing device", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                                    Text(
+                                        "Enter your server domain to generate a link code and safety code, then approve it from an already signed-in device.",
+                                        color = SocialColors.TextMuted,
+                                        fontSize = 13.sp,
+                                    )
+                                    OutlinedTextField(
+                                        value = linkDomain,
+                                        enabled = !busy,
+                                        onValueChange = { linkDomain = it; error = null },
+                                        label = { Text("Server domain") },
+                                        placeholder = { Text("nosial.net") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth().testTag("link_domain_field"),
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .toggleable(
+                                                value = rememberSession,
+                                                enabled = !busy,
+                                                role = Role.Checkbox,
+                                                onValueChange = { rememberSession = it },
+                                            )
+                                            .padding(vertical = 4.dp),
+                                    ) {
+                                        Checkbox(checked = rememberSession, onCheckedChange = null, enabled = !busy)
+                                        Spacer(Modifier.width(10.dp))
+                                        Text("Remember this account on this device", fontSize = 14.sp)
+                                    }
+                                    Button(
+                                        enabled = !busy && linkDomain.trim().isNotEmpty(),
+                                        onClick = { doStartDeviceLink() },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        if (busy) {
+                                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                            Spacer(Modifier.width(8.dp))
+                                        }
+                                        Text("Generate link code")
+                                    }
+                                } else {
+                                    Text("Approve on your existing device", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                                    Text(
+                                        "Paste the link code into More › Settings › Device linking on your existing device and verify both devices show the same safety code.",
+                                        color = SocialColors.TextMuted,
+                                        fontSize = 13.sp,
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = SocialColors.SurfaceBg,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text("Safety code", color = SocialColors.TextMuted, fontSize = 12.sp)
+                                            SelectionContainer {
+                                                Text(
+                                                    active.safetyCode,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 17.sp,
+                                                    modifier = Modifier.testTag("new_device_safety_code"),
+                                                )
+                                            }
+                                            HorizontalDivider(color = SocialColors.Divider)
+                                            Text("Link code", color = SocialColors.TextMuted, fontSize = 12.sp)
+                                            SelectionContainer {
+                                                Text(
+                                                    active.code,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 12.sp,
+                                                    modifier = Modifier.testTag("new_device_link_code"),
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                        Text(linkStatusText.ifBlank { "Waiting for approval…" }, color = SocialColors.TextMuted, fontSize = 12.5.sp)
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                clipboard.setText(AnnotatedString(active.code))
+                                                showToast("Copied link code")
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Icon(Icons.Outlined.ContentCopy, null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Copy code")
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    pendingLink = null
+                                                    active.cancel()
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Text("Cancel", color = SocialColors.Danger)
                                         }
                                     }
                                 }

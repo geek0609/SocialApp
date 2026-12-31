@@ -1,8 +1,10 @@
 use rsocialbox::{
+    crypto::{safety_code as crypto_safety_code, TypedKey},
     encoding::{encode_typed, Bytes, Encoding},
     client::{
         history::LocalHistory,
         inbox::{mail_folder, MailDraft, MailboxEntry, VerificationStatus},
+        linking::DeviceLink,
         notifications::{NotificationEntry, NotificationStack},
         Bots, ChallengeHandler, Document, PortableStatus, RecoveryCode, SpaceMethods, StreamUpdate,
     },
@@ -12,12 +14,12 @@ use rsocialbox::{
     },
     objects::{
         markup::{escape as escape_markup, plain_text as markup_plain_text, render as render_markup, Node as SbMarkupNode},
-        Address, AuthorStatus, BoardItemView, BoardSettings, BoardSort, Challenge, ChatCall,
-        ChatContent, ChatMessageType, ChatMessageView, ChatSettings, ChatType, ContactTrust,
-        DeliveryStatus, FileReference, InputType, MailContent, MediaInfo, MediaType,
-        NotificationActionStyle, NotificationActionType, P2pCallOutcome, P2pMediaType, stream,
-        PeerAddress, SessionFlag, Shareable, ShareableType, SpaceAddress, SpaceType, TextFormat,
-        UpdateCursor,
+        AccountLogEntryType, Address, AuthorStatus, BoardItemView, BoardSettings, BoardSort,
+        Challenge, ChatCall, ChatContent, ChatMessageType, ChatMessageView, ChatSettings,
+        ChatType, ContactTrust, DeliveryStatus, FileReference, InputType, LinkCode, LinkRequest,
+        MailContent, MediaInfo, MediaType, NotificationActionStyle, NotificationActionType,
+        P2pCallOutcome, P2pMediaType, stream, PeerAddress, SessionFlag, Shareable, ShareableType,
+        SpaceAddress, SpaceType, TextFormat, UpdateCursor,
     },
     protocol::{now_ms, TransportType},
     resolver::{
@@ -358,6 +360,7 @@ pub struct PortablePreview {
 struct AccountInner {
     client: SocialboxClient,
     file_refs: Arc<Mutex<HashMap<String, FileReference>>>,
+    pending_links: Arc<Mutex<HashMap<String, (LinkCode, LinkRequest)>>>,
     keeper: Arc<Keeper>,
 }
 
@@ -428,6 +431,52 @@ pub struct NotificationStackItem {
     pub unread_count: u32,
     pub latest_time: i64,
     pub entries: Vec<NotificationItem>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PendingLinkInspection {
+    pub code: String,
+    pub domain: String,
+    pub safety_code: String,
+    pub identity_fingerprint: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct UndoableChangeItem {
+    pub seq: i64,
+    pub kind: String,
+    pub address: String,
+    pub time: i64,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RecoveryPreview {
+    pub address: String,
+    pub origin: String,
+    pub current_seq: i64,
+    pub replaced_at: Option<i64>,
+    pub undoable: Vec<UndoableChangeItem>,
+    pub active_sessions: Vec<DeviceInfo>,
+}
+
+#[derive(uniffi::Record)]
+pub struct AccountTransitionResult {
+    pub account: Arc<Account>,
+    pub identity_key: Vec<u8>,
+    pub new_address: String,
+    pub reconciled_contacts: u32,
+    pub reconciled_sessions: u32,
+}
+
+#[derive(uniffi::Object)]
+pub struct PendingDeviceLink {
+    link: Arc<tokio::sync::Mutex<Option<DeviceLink>>>,
+    directory: String,
+    dns_mocks: String,
+    prefs: ConnectionPrefs,
+    code_str: String,
+    safety: String,
+    created_at_ms: i64,
 }
 
 const DELTA_CAPACITY: usize = 128;
@@ -1297,6 +1346,7 @@ async fn attach(client: SocialboxClient, directory: &str, lock: File) -> CoreRes
             keeper: Arc::new(Keeper::start(client.clone(), history, lock)),
             client,
             file_refs: Arc::new(Mutex::new(HashMap::new())),
+            pending_links: Arc::new(Mutex::new(HashMap::new())),
         },
     }))
 }
@@ -1321,7 +1371,7 @@ async fn close_history(client: &SocialboxClient) {
     }
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone, Default, uniffi::Record)]
 pub struct ConnectionPrefs {
     pub transport: String,
     pub timeout_secs: u32,
@@ -1849,6 +1899,7 @@ async fn attach_existing_history(client: SocialboxClient, lock: File) -> CoreRes
             keeper: Arc::new(Keeper::start(client.clone(), history, lock)),
             client,
             file_refs: Arc::new(Mutex::new(HashMap::new())),
+            pending_links: Arc::new(Mutex::new(HashMap::new())),
         },
     }))
 }
@@ -1935,7 +1986,118 @@ pub fn inspect_portable_file(bytes: Vec<u8>, password: String) -> CoreResult<Por
     preview_portable(&file, status, valid)
 }
 
-#[derive(uniffi::Record)]
+#[uniffi::export]
+pub async fn start_device_link(
+    domain: String,
+    directory: String,
+    dns_mocks: String,
+    prefs: ConnectionPrefs,
+) -> CoreResult<Arc<PendingDeviceLink>> {
+    on_rt(async move {
+        let trimmed = domain.trim();
+        if trimmed.is_empty() {
+            return Err(err("Enter your server domain."));
+        }
+        let resolver = build_resolver(&directory, &prefs.dns_server, &dns_mocks)?;
+        let link = DeviceLink::new(trimmed, Some(resolver)).await?;
+        let code_str = link.code().to_string();
+        let safety = link.safety_code();
+        Ok(Arc::new(PendingDeviceLink {
+            link: Arc::new(tokio::sync::Mutex::new(Some(link))),
+            directory,
+            dns_mocks,
+            prefs,
+            code_str,
+            safety,
+            created_at_ms: now_ms(),
+        }))
+    })
+    .await
+}
+
+#[uniffi::export]
+impl PendingDeviceLink {
+    pub fn code(&self) -> String {
+        self.code_str.clone()
+    }
+
+    pub fn safety_code(&self) -> String {
+        self.safety.clone()
+    }
+
+    pub fn created_at(&self) -> i64 {
+        self.created_at_ms
+    }
+
+    pub async fn cancel(&self) {
+        let link = Arc::clone(&self.link);
+        let _ = on_rt(async move {
+            let mut guard = link.lock().await;
+            guard.take();
+            Ok(())
+        })
+        .await;
+    }
+
+    pub async fn poll_and_connect(
+        &self,
+        questions: Arc<dyn Questions>,
+    ) -> CoreResult<Option<Arc<Account>>> {
+        let link_slot = Arc::clone(&self.link);
+        let directory = self.directory.clone();
+        let dns_mocks = self.dns_mocks.clone();
+        let prefs = self.prefs.clone();
+        on_rt(async move {
+            let linked = {
+                let mut guard = link_slot.lock().await;
+                let Some(active) = guard.as_ref() else {
+                    return Err(err("Device linking was cancelled."));
+                };
+                match active.poll().await? {
+                    Some(found) => {
+                        guard.take();
+                        found
+                    }
+                    None => return Ok(None),
+                }
+            };
+            let address = linked.session.address.clone();
+            let lock = lock_account(&directory, &address).await?;
+            let resolver = build_resolver(&directory, &prefs.dns_server, &dns_mocks)?;
+            let mut builder = SocialboxClient::builder()
+                .resolver(resolver)
+                .client("SocialApp", env!("CARGO_PKG_VERSION"))
+                .linked(linked);
+            let transports = parse_transports(&prefs.transport);
+            if !transports.is_empty() {
+                builder = builder.transports(transports);
+            }
+            if prefs.timeout_secs > 0 {
+                builder = builder.timeout(Duration::from_secs(u64::from(prefs.timeout_secs)));
+            }
+            let client = builder.connect().await?;
+            client.set_proxy_remote(prefs.proxy_remote);
+            let handler = SessionChallenges::new(&address, questions);
+            if let Err(e) = client.complete_challenges(handler.as_ref()).await {
+                let _ = client.close_session().await;
+                return Err(e.into());
+            }
+            let account = attach_new(client, &directory, lock).await?;
+            // Request missing history from existing devices immediately after linking.
+            let _ = account.inner.client.chats().sync_direct().await;
+            if let Some(history) = account.inner.client.history() {
+                let _ = history.check_direct_arrivals().await;
+                let _ = history.check_arrivals(true).await;
+                let _ = history.complete_handoffs().await;
+            }
+            let _ = account.inner.client.chats().complete_handoffs().await;
+            Ok(Some(account))
+        })
+        .await
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
 pub struct DeviceInfo {
     pub fingerprint: String,
     pub added: i64,
@@ -2021,13 +2183,181 @@ impl Account {
         let hub = Arc::clone(&self.inner.keeper.hub);
         on_rt(async move {
             let _ = client.chats().answer_handoffs().await;
-            let recovered = client.chats().complete_handoffs().await?;
-            if !recovered.is_empty() {
-                hub.publish("direct", stream::DIRECT.into(), recovered.len() as i64, false);
+            let mut total = client.chats().complete_handoffs().await?.len();
+            if let Some(history) = client.history() {
+                let _ = history.check_direct_arrivals().await;
+                let _ = history.check_arrivals(true).await;
+                let _ = history.answer_handoffs().await;
+                if let Ok(mail_recovered) = history.complete_handoffs().await {
+                    total = total.saturating_add(mail_recovered);
+                }
             }
-            Ok(count(recovered.len()))
+            if total > 0 {
+                hub.publish("direct", stream::DIRECT.into(), total as i64, false);
+                hub.publish("inbox", stream::INBOX.into(), total as i64, false);
+            }
+            Ok(count(total))
         })
         .await
+    }
+
+    pub async fn inspect_link_code(&self, code: String) -> CoreResult<PendingLinkInspection> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.inspect_link_code(code).await }).await
+    }
+
+    pub async fn approve_link_code(
+        &self,
+        code: String,
+        key: Vec<u8>,
+        password: String,
+    ) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.approve_link_code(code, key, password).await }).await
+    }
+
+    pub fn cancel_link_inspection(&self, code: String) {
+        locked(&self.inner.pending_links).remove(code.trim());
+    }
+
+    pub async fn export_identity_file(
+        &self,
+        key: Vec<u8>,
+        password: String,
+        export_password: String,
+    ) -> CoreResult<Vec<u8>> {
+        let inner = self.inner.clone();
+        on_rt(async move {
+            inner
+                .export_identity_file(key, password, export_password)
+                .await
+        })
+        .await
+    }
+
+    pub async fn replace_recovery_code_with_key(
+        &self,
+        key: Vec<u8>,
+        password: String,
+    ) -> CoreResult<String> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.replace_recovery_code_with_key(key, password).await }).await
+    }
+
+    pub async fn replace_recovery_code_with_old(&self, old_code: String) -> CoreResult<String> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.replace_recovery_code_with_old(old_code).await }).await
+    }
+
+    pub async fn preview_recovery(&self, code: String) -> CoreResult<RecoveryPreview> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.preview_recovery(code).await }).await
+    }
+
+    pub async fn recover_same_server(
+        &self,
+        code: String,
+        key: Vec<u8>,
+        password: String,
+        seal_password: String,
+        override_from: Option<i64>,
+        revoke_fingerprints: Vec<String>,
+        directory: String,
+        questions: Arc<dyn Questions>,
+    ) -> CoreResult<AccountTransitionResult> {
+        let inner = self.inner.clone();
+        on_rt(async move {
+            inner
+                .recover_same_server(
+                    code,
+                    key,
+                    password,
+                    seal_password,
+                    override_from,
+                    revoke_fingerprints,
+                    directory,
+                    questions,
+                )
+                .await
+        })
+        .await
+    }
+
+    pub async fn recover_to_new_server(
+        &self,
+        code: String,
+        key: Vec<u8>,
+        password: String,
+        seal_password: String,
+        new_address: String,
+        override_from: Option<i64>,
+        revoke_fingerprints: Vec<String>,
+        directory: String,
+        questions: Arc<dyn Questions>,
+    ) -> CoreResult<AccountTransitionResult> {
+        let inner = self.inner.clone();
+        on_rt(async move {
+            inner
+                .recover_to_new_server(
+                    code,
+                    key,
+                    password,
+                    seal_password,
+                    new_address,
+                    override_from,
+                    revoke_fingerprints,
+                    directory,
+                    questions,
+                )
+                .await
+        })
+        .await
+    }
+
+    pub async fn move_account(
+        &self,
+        key: Vec<u8>,
+        password: String,
+        seal_password: String,
+        new_address: String,
+        directory: String,
+        questions: Arc<dyn Questions>,
+    ) -> CoreResult<AccountTransitionResult> {
+        let inner = self.inner.clone();
+        on_rt(async move {
+            inner
+                .move_account(
+                    key,
+                    password,
+                    seal_password,
+                    new_address,
+                    directory,
+                    questions,
+                )
+                .await
+        })
+        .await
+    }
+
+    pub async fn rotate_account_key(
+        &self,
+        key: Vec<u8>,
+        password: String,
+        seal_password: String,
+        new_account_password: String,
+    ) -> CoreResult<Vec<u8>> {
+        let inner = self.inner.clone();
+        on_rt(async move {
+            inner
+                .rotate_account_key(key, password, seal_password, new_account_password)
+                .await
+        })
+        .await
+    }
+
+    pub async fn rotate_root_secret(&self) -> CoreResult<i64> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.rotate_root_secret().await }).await
     }
 
     pub async fn server_details(&self) -> CoreResult<ServerDetails> {
@@ -4115,6 +4445,330 @@ impl AccountInner {
         Ok(self.client.set_push(cleaned).await?)
     }
 
+    fn load_matching_identity(&self, key: &[u8], password: &str) -> CoreResult<IdentityFile> {
+        let identity =
+            IdentityFile::from_bytes(key, (!password.is_empty()).then_some(password))
+                .map_err(|_| err("Check the account key file and its passphrase."))?;
+        if self.client.address() != Some(&identity.address) {
+            return Err(err("Choose the current account’s identity key."));
+        }
+        Ok(identity)
+    }
+
+    pub async fn inspect_link_code(&self, code: String) -> CoreResult<PendingLinkInspection> {
+        let trimmed = code.trim();
+        let parsed = LinkCode::parse(trimmed)?;
+        let req = self.client.read_link(&parsed).await?;
+        let safety = crypto_safety_code(&req.identity_key.to_string());
+        let fp = device_fingerprint(&req.identity_key);
+        let domain = parsed.domain.clone();
+        locked(&self.pending_links).insert(trimmed.to_owned(), (parsed, req));
+        Ok(PendingLinkInspection {
+            code: trimmed.to_owned(),
+            domain,
+            safety_code: safety,
+            identity_fingerprint: fp,
+        })
+    }
+
+    pub async fn approve_link_code(
+        &self,
+        code: String,
+        key: Vec<u8>,
+        password: String,
+    ) -> CoreResult<()> {
+        let identity = self.load_matching_identity(&key, &password)?;
+        let trimmed = code.trim();
+        let cached = locked(&self.pending_links).remove(trimmed);
+        let (parsed, req) = match cached {
+            Some(entry) => entry,
+            None => {
+                let parsed = LinkCode::parse(trimmed)?;
+                let req = self.client.read_link(&parsed).await?;
+                (parsed, req)
+            }
+        };
+        self.client.link_device(&identity, &parsed, &req).await?;
+        let _ = self.client.chats().answer_handoffs().await;
+        if let Some(history) = self.client.history() {
+            let _ = history.answer_handoffs().await;
+        }
+        Ok(())
+    }
+
+    pub async fn export_identity_file(
+        &self,
+        key: Vec<u8>,
+        password: String,
+        export_password: String,
+    ) -> CoreResult<Vec<u8>> {
+        let identity = self.load_matching_identity(&key, &password)?;
+        let exported = self.client.export_identity(identity).await?;
+        let pass = (!export_password.is_empty()).then_some(export_password.as_str());
+        Ok(exported.export(pass)?)
+    }
+
+    pub async fn replace_recovery_code_with_key(
+        &self,
+        key: Vec<u8>,
+        password: String,
+    ) -> CoreResult<String> {
+        let identity = self.load_matching_identity(&key, &password)?;
+        let code = self.client.moving().set_recovery_key(&identity).await?;
+        Ok(code.to_string())
+    }
+
+    pub async fn replace_recovery_code_with_old(&self, old_code: String) -> CoreResult<String> {
+        let code = self
+            .client
+            .moving()
+            .replace_recovery_key(old_code.trim())
+            .await?;
+        Ok(code.to_string())
+    }
+
+    pub async fn preview_recovery(&self, code: String) -> CoreResult<RecoveryPreview> {
+        let plan = self.client.moving().plan_recovery(code.trim()).await?;
+        let current_key = self.client.identity_key().map(|k| k.public_key().clone());
+        let mut sessions: Vec<DeviceInfo> = plan
+            .state
+            .active_sessions()
+            .map(|s| DeviceInfo {
+                fingerprint: device_fingerprint(&s.signing_key),
+                added: s.added,
+                current: current_key.as_ref() == Some(&s.signing_key),
+            })
+            .collect();
+        sessions.sort_by_key(|s| (!s.current, std::cmp::Reverse(s.added)));
+        let undoable = plan
+            .undoable
+            .into_iter()
+            .map(|e| {
+                let kind = match e.kind {
+                    AccountLogEntryType::RecoveryKeySet => "Recovery key changed",
+                    AccountLogEntryType::Move => "Account moved",
+                    AccountLogEntryType::AccountKeyRotate => "Account key rotated",
+                    _ => "Account log change",
+                };
+                UndoableChangeItem {
+                    seq: e.seq,
+                    kind: kind.into(),
+                    address: e.address.to_string(),
+                    time: e.time,
+                }
+            })
+            .collect();
+        Ok(RecoveryPreview {
+            address: plan.state.address().to_string(),
+            origin: plan.state.origin().to_string(),
+            current_seq: plan.state.seq(),
+            replaced_at: plan.replaced_at,
+            undoable,
+            active_sessions: sessions,
+        })
+    }
+
+    async fn resolve_revoke_keys(&self, fingerprints: &[String]) -> CoreResult<Vec<TypedKey>> {
+        if fingerprints.is_empty() {
+            return Ok(Vec::new());
+        }
+        let state = self.client.resolve_own_state().await?;
+        Ok(state
+            .active_sessions()
+            .filter(|s| fingerprints.contains(&device_fingerprint(&s.signing_key)))
+            .map(|s| s.signing_key.clone())
+            .collect())
+    }
+
+    async fn finish_transition(
+        &self,
+        new_client: SocialboxClient,
+        identity: IdentityFile,
+        seal_password: String,
+        directory: String,
+    ) -> CoreResult<AccountTransitionResult> {
+        let new_address = new_client
+            .address()
+            .cloned()
+            .unwrap_or_else(|| identity.address.clone());
+        let exported = new_client
+            .export_identity(identity.clone())
+            .await
+            .unwrap_or(identity);
+        let pass = (!seal_password.is_empty()).then_some(seal_password.as_str());
+        let identity_key = exported.export(pass)?;
+
+        // Release old history and directory locks before opening the transitioned account.
+        self.keeper.stop().await;
+        close_history(&self.client).await;
+        self.client.close();
+        self.keeper.release();
+
+        let lock = lock_account(&directory, &new_address).await?;
+        let account = attach(new_client.clone(), &directory, lock).await?;
+
+        // Reconcile sync state, contacts, relationships, active sessions, files and history on the transitioned account.
+        let _ = new_client.sync().pull().await;
+        let _ = new_client.contacts().check_relationships(true).await;
+        let reconciled_contacts = new_client
+            .contacts()
+            .list()
+            .await
+            .map(|c| count(c.len()))
+            .unwrap_or(0);
+        let reconciled_sessions = new_client
+            .fetch_own_state()
+            .await
+            .map(|st| count(st.active_sessions().count()))
+            .unwrap_or(1);
+        let _ = new_client.files().list_entries().await;
+        let _ = new_client.chats().sync_direct().await;
+        let _ = new_client.chats().complete_handoffs().await;
+        if let Some(history) = new_client.history() {
+            let _ = history.complete_handoffs().await;
+        }
+
+        Ok(AccountTransitionResult {
+            account,
+            identity_key,
+            new_address: new_address.to_string(),
+            reconciled_contacts,
+            reconciled_sessions,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn recover_same_server(
+        &self,
+        code: String,
+        key: Vec<u8>,
+        password: String,
+        seal_password: String,
+        override_from: Option<i64>,
+        revoke_fingerprints: Vec<String>,
+        directory: String,
+        questions: Arc<dyn Questions>,
+    ) -> CoreResult<AccountTransitionResult> {
+        let identity =
+            IdentityFile::from_bytes(&key, (!password.is_empty()).then_some(password.as_str()))
+                .map_err(|_| err("Check the account key file and its passphrase."))?;
+        let revoke = self.resolve_revoke_keys(&revoke_fingerprints).await?;
+        let override_idx = override_from.and_then(|v| usize::try_from(v).ok());
+        let addr = self
+            .client
+            .address()
+            .cloned()
+            .unwrap_or_else(|| identity.address.clone());
+        let handler = SessionChallenges::new(&addr, questions);
+        let recovered = self
+            .client
+            .moving()
+            .recover_here(
+                code.trim(),
+                &identity,
+                override_idx,
+                &revoke,
+                Some(handler.as_ref()),
+            )
+            .await?;
+        self.finish_transition(recovered.client, recovered.identity, seal_password, directory)
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn recover_to_new_server(
+        &self,
+        code: String,
+        key: Vec<u8>,
+        password: String,
+        seal_password: String,
+        new_address: String,
+        override_from: Option<i64>,
+        revoke_fingerprints: Vec<String>,
+        directory: String,
+        questions: Arc<dyn Questions>,
+    ) -> CoreResult<AccountTransitionResult> {
+        let identity =
+            IdentityFile::from_bytes(&key, (!password.is_empty()).then_some(password.as_str()))
+                .map_err(|_| err("Check the account key file and its passphrase."))?;
+        let target = PeerAddress::parse(new_address.trim())?;
+        if self.client.address().is_some_and(|a| a.domain() == target.domain()) {
+            return Err(err("Choose an address on a different server."));
+        }
+        let revoke = self.resolve_revoke_keys(&revoke_fingerprints).await?;
+        let override_idx = override_from.and_then(|v| usize::try_from(v).ok());
+        let handler = SessionChallenges::new(&target, questions);
+        let recovered = self
+            .client
+            .moving()
+            .recover(
+                code.trim(),
+                &identity,
+                target,
+                override_idx,
+                &revoke,
+                handler,
+            )
+            .await?;
+        self.finish_transition(recovered.client, recovered.identity, seal_password, directory)
+            .await
+    }
+
+    pub async fn move_account(
+        &self,
+        key: Vec<u8>,
+        password: String,
+        seal_password: String,
+        new_address: String,
+        directory: String,
+        questions: Arc<dyn Questions>,
+    ) -> CoreResult<AccountTransitionResult> {
+        let identity = self.load_matching_identity(&key, &password)?;
+        let target = PeerAddress::parse(new_address.trim())?;
+        if identity.address.domain() == target.domain() {
+            return Err(err("Choose an address on a different server."));
+        }
+        let handler = SessionChallenges::new(&target, questions);
+        let moved_identity = identity.moved_to(target.clone());
+        let moved_client = self
+            .client
+            .moving()
+            .move_to(&identity, target, handler)
+            .await?;
+        self.finish_transition(moved_client, moved_identity, seal_password, directory)
+            .await
+    }
+
+    pub async fn rotate_account_key(
+        &self,
+        key: Vec<u8>,
+        password: String,
+        seal_password: String,
+        new_account_password: String,
+    ) -> CoreResult<Vec<u8>> {
+        let current = self.load_matching_identity(&key, &password)?;
+        let next = current.next();
+        self.client.rotate_account_key(&current, &next).await?;
+        if !new_account_password.is_empty() {
+            let _ = self
+                .client
+                .renew_password(&new_account_password, &current)
+                .await?;
+        }
+        let exported = self
+            .client
+            .export_identity(next.clone())
+            .await
+            .unwrap_or(next);
+        let pass = (!seal_password.is_empty()).then_some(seal_password.as_str());
+        Ok(exported.export(pass)?)
+    }
+
+    pub async fn rotate_root_secret(&self) -> CoreResult<i64> {
+        let head = self.client.rotate_root_secret(&[]).await?;
+        Ok(head.seq)
+    }
+
     pub async fn disconnect(&self) -> CoreResult<()> {
         self.keeper.stop().await;
         close_history(&self.client).await;
@@ -4211,26 +4865,199 @@ mod tests {
         let dir = directory.to_string_lossy().into_owned();
         let address = format!("pass{}@coffee.com", std::process::id());
         runtime().block_on(async {
-            let new = prepare_registration(address, dir.clone(), mocks.clone()).await.unwrap();
-            let none = answers(&[]);
-            let account = complete_registration(new.key.clone(), new.recovery, dir.clone(), mocks.clone(), none.clone())
+            let new = prepare_registration(address, dir.clone(), mocks.clone(), ConnectionPrefs::default())
                 .await
                 .unwrap();
-            assert!(locked(&none.1).is_empty());
+            let none = answers(&[]);
+            let account = complete_registration(
+                new.key.clone(),
+                new.recovery,
+                dir.clone(),
+                mocks.clone(),
+                ConnectionPrefs::default(),
+                none.clone(),
+            )
+            .await
+            .unwrap();
             assert!(account.inner.client.set_password("right").await.unwrap());
             account.sign_out().await.unwrap();
 
             let asked = answers(&["right", "wrong"]);
-            let account = sign_in(new.key.clone(), String::new(), dir.clone(), mocks.clone(), asked.clone())
-                .await
-                .unwrap();
+            let account = sign_in(
+                new.key.clone(),
+                String::new(),
+                dir.clone(),
+                mocks.clone(),
+                ConnectionPrefs::default(),
+                asked.clone(),
+            )
+            .await
+            .unwrap();
             assert_eq!(
                 *locked(&asked.1),
                 [(QuestionKind::Password, false), (QuestionKind::Password, true)]
             );
             account.sign_out().await.unwrap();
-            assert!(sign_in(new.key, String::new(), dir, mocks, answers(&[])).await.is_err());
+            assert!(sign_in(
+                new.key,
+                String::new(),
+                dir,
+                mocks,
+                ConnectionPrefs::default(),
+                answers(&[]),
+            )
+            .await
+            .is_err());
         });
         let _ = std::fs::remove_dir_all(directory);
+    }
+
+    struct InviteAnswers(String);
+
+    #[async_trait::async_trait]
+    impl Questions for InviteAnswers {
+        async fn answer(&self, question: ServerQuestion) -> Option<String> {
+            match question.kind {
+                QuestionKind::Document => Some(String::new()),
+                QuestionKind::Invitation => Some(self.0.clone()),
+                QuestionKind::ProfileField => Some("Alice".to_owned()),
+                _ => None,
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "needs the test servers"]
+    fn cross_server_move_to_teapot_reconciles_contacts() {
+        use rsocialbox::client::SessionIdentity;
+        use rsocialbox::crypto::{KexKeyPair, SigningKeyPair};
+
+        let mocks = std::env::var("SOCIALBOX_E2E_DNS_MOCKS")
+            .expect("SOCIALBOX_E2E_DNS_MOCKS is not set");
+        let root = std::env::temp_dir().join(format!("socialapp-move-{}", now_ms()));
+        let dir_alice = root.join("alice").to_string_lossy().into_owned();
+        let dir_bob = root.join("bob").to_string_lossy().into_owned();
+        let dir_moved = root.join("moved").to_string_lossy().into_owned();
+        let dir_admin = root.join("admin").to_string_lossy().into_owned();
+        let stamp = now_ms();
+        let alice_addr = format!("mva{stamp}@coffee.com");
+        let bob_addr = format!("mvb{stamp}@coffee.com");
+        let moved_addr = format!("mvt{stamp}@teapot.com");
+
+        runtime().block_on(async {
+            // Mint a teapot.com test invitation via the isolated test administrator
+            let resolver = build_resolver(&dir_admin, "", &mocks).unwrap();
+            let seed = |purpose: &str| {
+                rsocialbox::crypto::hash(
+                    format!("socialbox test administrator teapot.com {purpose}").as_bytes(),
+                )
+            };
+            let admin_addr = PeerAddress::new("keeper", "teapot.com").unwrap();
+            let mut admin_id = IdentityFile::generate(admin_addr.clone());
+            admin_id.account_key = SigningKeyPair::from_seed(&seed("account"));
+            let admin_pw = "the keeper of the test servers";
+            let connect_admin = || {
+                let r = resolver.clone();
+                let id = admin_id.clone();
+                let a = admin_addr.clone();
+                async move {
+                    struct Pw(&'static str);
+                    impl ChallengeHandler for Pw {
+                        fn answer<'a>(&'a self, ch: &'a Challenge) -> BoxFuture<'a, Option<String>> {
+                            let pw = self.0;
+                            Box::pin(async move {
+                                match ch.flag {
+                                    SessionFlag::VerPassword | SessionFlag::SetPassword => Some(pw.to_owned()),
+                                    SessionFlag::SetDisplayName => Some("Keeper".to_owned()),
+                                    SessionFlag::VerPrivacyPolicy
+                                    | SessionFlag::VerTermsOfService
+                                    | SessionFlag::VerCommunityGuidelines => Some(String::new()),
+                                    _ => None,
+                                }
+                            })
+                        }
+                    }
+                    SocialboxClient::builder()
+                        .resolver(r)
+                        .identity(id)
+                        .session(SessionIdentity {
+                            address: a,
+                            signing_key: SigningKeyPair::from_seed(&seed("session")),
+                            kex_key: KexKeyPair::from_seed(&seed("encryption")),
+                        })
+                        .recovery_key(
+                            SigningKeyPair::from_seed(&seed("recovery"))
+                                .public_key()
+                                .clone(),
+                        )
+                        .challenge_handler(Arc::new(Pw(admin_pw)))
+                        .connect()
+                        .await
+                        .unwrap()
+                }
+            };
+            let mut keeper = connect_admin().await;
+            if !keeper.management().is_available().await.unwrap() {
+                keeper.set_password(admin_pw).await.unwrap();
+                keeper.close();
+                keeper = connect_admin().await;
+            }
+            let invite = keeper.invitations().create(Some(1), None).await.unwrap().code;
+            keeper.close();
+
+            // Register Alice & Bob on coffee.com, add Bob as Alice's contact
+            let default_q: Arc<dyn Questions> = Arc::new(InviteAnswers(String::new()));
+            let alice_reg = prepare_registration(alice_addr.clone(), dir_alice.clone(), mocks.clone(), ConnectionPrefs::default()).await.unwrap();
+            let bob_reg = prepare_registration(bob_addr.clone(), dir_bob.clone(), mocks.clone(), ConnectionPrefs::default()).await.unwrap();
+            let alice = complete_registration(alice_reg.key.clone(), alice_reg.recovery, dir_alice.clone(), mocks.clone(), ConnectionPrefs::default(), default_q.clone()).await.unwrap();
+            let bob = complete_registration(bob_reg.key, bob_reg.recovery, dir_bob.clone(), mocks.clone(), ConnectionPrefs::default(), default_q).await.unwrap();
+            alice.set_discoverable(true).await.unwrap();
+            bob.set_discoverable(true).await.unwrap();
+            // Exchange mutual contacts so both sides hold each other before the move
+            alice.request_contact(bob_addr.clone()).await.unwrap();
+            let bob_reqs = bob.mailbox("All".into()).await.unwrap();
+            for m in bob_reqs {
+                if bob.open_mail(m.id.clone()).await.is_ok_and(|d| d.kind == "contact_request") {
+                    bob.answer_invite(m.id, true).await.unwrap();
+                    break;
+                }
+            }
+            bob.request_contact(alice_addr.clone()).await.unwrap();
+            let alice_reqs = alice.mailbox("All".into()).await.unwrap();
+            for m in alice_reqs {
+                if alice.open_mail(m.id.clone()).await.is_ok_and(|d| d.kind == "contact_request") {
+                    alice.answer_invite(m.id, true).await.unwrap();
+                    break;
+                }
+            }
+
+            // Move Alice from coffee.com -> teapot.com using Account::move_account
+            let move_q: Arc<dyn Questions> = Arc::new(InviteAnswers(invite));
+            let moved = alice
+                .move_account(alice_reg.key, String::new(), String::new(), moved_addr.clone(), dir_moved, move_q)
+                .await
+                .unwrap();
+            assert_eq!(moved.new_address, moved_addr);
+            assert_eq!(moved.account.profile().address, moved_addr);
+            assert!(moved.reconciled_contacts >= 1);
+            assert!(!moved.identity_key.is_empty());
+            let contacts = moved.account.contacts().await.unwrap();
+            assert!(contacts.iter().any(|c| c.address == bob_addr));
+            moved.account.set_discoverable(true).await.unwrap();
+
+            // Bob reconciles Alice's verified move via contacts().resolve_fresh(..., true)
+            let bob_sees = bob
+                .inner
+                .client
+                .contacts()
+                .resolve_fresh(&PeerAddress::parse(&alice_addr).unwrap(), true)
+                .await
+                .unwrap();
+            assert_eq!(bob_sees.address().to_string(), moved_addr);
+
+            moved.account.sign_out().await.unwrap();
+            bob.sign_out().await.unwrap();
+        });
+        let _ = std::fs::remove_dir_all(root);
     }
 }

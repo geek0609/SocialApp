@@ -93,6 +93,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import net.nosial.socialapp.model.AccountProfile
+import net.nosial.socialapp.model.AccountTransitionResult
 import net.nosial.socialapp.model.BotSummary
 import net.nosial.socialapp.model.CreatedBot
 import net.nosial.socialapp.model.FileItem
@@ -129,6 +130,7 @@ fun MoreTab(
     onForgetDevice: (() -> Unit)? = null,
     onRefreshProfile: () -> Unit,
     onOpenAccountSheet: () -> Unit,
+    onAccountTransitioned: ((AccountTransitionResult) -> Unit)? = null,
     onSignOut: () -> Unit,
     onToast: (String) -> Unit,
     onSaveFile: suspend (suggestedName: String, bytes: ByteArray) -> String? = PlatformEnv::saveFile,
@@ -270,8 +272,10 @@ fun MoreTab(
                 onLock = onLock,
                 onForgetDevice = onForgetDevice,
                 onRefreshProfile = onRefreshProfile,
+                onAccountTransitioned = onAccountTransitioned,
                 onSignOut = onSignOut,
                 onBack = onBack,
+                onSaveFile = onSaveFile,
                 onToast = onToast,
             )
         }
@@ -759,8 +763,10 @@ private fun SettingsPane(
     onLock: (() -> Unit)?,
     onForgetDevice: (() -> Unit)?,
     onRefreshProfile: () -> Unit,
+    onAccountTransitioned: ((AccountTransitionResult) -> Unit)?,
     onSignOut: () -> Unit,
     onBack: (() -> Unit)?,
+    onSaveFile: suspend (suggestedName: String, bytes: ByteArray) -> String?,
     onToast: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -899,6 +905,14 @@ private fun SettingsPane(
             }
 
             DeviceSettings(account)
+
+            RecoveryAndMoveSettings(
+                account = account,
+                directory = session.directoryPath(),
+                onAccountTransitioned = onAccountTransitioned,
+                onSaveFile = onSaveFile,
+                onToast = onToast,
+            )
 
             NotificationSettingsCard(
                 account = account,
