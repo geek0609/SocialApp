@@ -1,21 +1,22 @@
 use rsocialbox::{
+    encoding::{encode_typed, Bytes, Encoding},
     client::{
         history::LocalHistory,
         inbox::{mail_folder, MailDraft, MailboxEntry, VerificationStatus},
         Bots, ChallengeHandler, PortableStatus, RecoveryCode, SpaceMethods,
     },
     files::{
-        portable::{ChatFile, PortableFile, PostFile},
+        portable::{ChatFile, EmbeddedFile, PortableFile, PostFile, SignedChatMessage},
         IdentityFile, SessionFile,
     },
     objects::{
         markup::{escape as escape_markup, plain_text as markup_plain_text, render as render_markup, Node as SbMarkupNode},
-        BoardItemView, BoardSettings, BoardSort, Challenge, ChatCall, ChatContent,
-        ChatMessageType, ChatMessageView, ChatSettings, ContactTrust, DeliveryStatus,
+        AuthorStatus, BoardItemView, BoardSettings, BoardSort, Challenge, ChatCall, ChatContent,
+        ChatMessageType, ChatMessageView, ChatSettings, ChatType, ContactTrust, DeliveryStatus,
         FileReference, InputType, MailContent, MediaInfo, MediaType, P2pCallOutcome, P2pMediaType,
-        stream, PeerAddress, Shareable, ShareableType, SpaceAddress, TextFormat, UpdateCursor,
+        stream, PeerAddress, SessionFlag, Shareable, ShareableType, SpaceAddress, TextFormat, UpdateCursor,
     },
-    protocol::TransportType,
+    protocol::{now_ms, TransportType},
     resolver::{
         DnsResolver, FileHostKeyStore, HostKeyStore, MemoryHostKeyStore, ServerResolver,
         SystemDnsResolver,
@@ -28,7 +29,8 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
-use tokio::task::JoinHandle;
+use tokio::sync::Semaphore;
+use tokio::task::{JoinHandle, JoinSet};
 use uuid::Uuid;
 
 uniffi::setup_scaffolding!();
@@ -37,6 +39,14 @@ uniffi::setup_scaffolding!();
 const MAX_FILE_SIZE: usize = 64 * 1024 * 1024;
 /// How many direct chat events are read back from the local history.
 const KEPT_DIRECT_EVENTS: usize = 5_000;
+/// How many messages of a direct or private chat rSocialbox keeps in memory.
+const CACHED_MESSAGES: usize = 10_000;
+/// The most messages a server lists at once.
+const HISTORY_PAGE: i64 = 500;
+/// Room for what wraps the attachments in an exported file.
+const EXPORT_MARGIN: usize = 1024 * 1024;
+/// How many groups are looked up at once while refreshing.
+const GROUPS_AT_ONCE: usize = 8;
 /// How long to wait for an account that is being closed to let go of its history.
 const LOCK_WAIT: Duration = Duration::from_secs(5);
 const HISTORY_RETRY: Duration = Duration::from_secs(30);
@@ -316,6 +326,21 @@ pub struct AccountProfile {
     pub parts: Vec<TrafficPart>,
 }
 
+/// A chat as a file, and what it lacks.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ChatExport {
+    pub data: Vec<u8>,
+    pub messages: u32,
+    /// When the oldest and the newest message were sent.
+    pub from: i64,
+    pub to: i64,
+    /// Whether there may be older messages than the file has.
+    pub older_missing: bool,
+    pub missing_files: u32,
+    /// Messages left out because their author could not be verified.
+    pub unproven: u32,
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct PortablePreview {
     pub kind: String,
@@ -510,6 +535,14 @@ fn remember_ref(
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn is_proven(view: &ChatMessageView) -> bool {
+    view.author.is_some_and(AuthorStatus::is_proven)
+}
+
+fn count(items: usize) -> u32 {
+    u32::try_from(items).unwrap_or(u32::MAX)
 }
 
 fn check_size(size: usize) -> CoreResult<()> {
@@ -925,13 +958,63 @@ async fn close_history(client: &SocialboxClient) {
     }
 }
 
-struct RegistrationChallenges {
-    display_name: String,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum QuestionKind {
+    /// The account's password.
+    Password,
+    /// A password for the account, which its server requires.
+    NewPassword,
+    /// A one-time code from the user's authenticator app.
+    Code,
 }
 
-impl ChallengeHandler for RegistrationChallenges {
+/// What a server asks the user before it lets a session in.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ServerQuestion {
+    pub kind: QuestionKind,
+    /// Whether the last answer was refused.
+    pub refused: bool,
+}
+
+#[uniffi::export(with_foreign)]
+#[async_trait::async_trait]
+pub trait Questions: Send + Sync {
+    /// The user's answer, or `None` when they cancel.
+    async fn answer(&self, question: ServerQuestion) -> Option<String>;
+}
+
+struct SessionChallenges {
+    display_name: String,
+    questions: Arc<dyn Questions>,
+    refused: Mutex<Option<SessionFlag>>,
+}
+
+impl SessionChallenges {
+    fn new(address: &PeerAddress, questions: Arc<dyn Questions>) -> Arc<Self> {
+        Arc::new(Self {
+            display_name: address.username().to_owned(),
+            questions,
+            refused: Mutex::new(None),
+        })
+    }
+}
+
+impl ChallengeHandler for SessionChallenges {
     fn answer<'a>(&'a self, challenge: &'a Challenge) -> BoxFuture<'a, Option<String>> {
         Box::pin(async move {
+            let kind = match challenge.flag {
+                SessionFlag::VerPassword => Some(QuestionKind::Password),
+                SessionFlag::SetPassword => Some(QuestionKind::NewPassword),
+                SessionFlag::VerOtp => Some(QuestionKind::Code),
+                _ => None,
+            };
+            if let Some(kind) = kind {
+                if challenge.optional {
+                    return None;
+                }
+                let refused = *locked(&self.refused) == Some(challenge.flag);
+                return self.questions.answer(ServerQuestion { kind, refused }).await;
+            }
             let input = challenge.input.as_ref()?;
             match input.kind {
                 InputType::None => Some(String::new()),
@@ -951,6 +1034,93 @@ impl ChallengeHandler for RegistrationChallenges {
             }
         })
     }
+
+    fn on_result(&self, challenge: &Challenge, accepted: bool) {
+        *locked(&self.refused) = (!accepted).then_some(challenge.flag);
+    }
+}
+
+/// The key that seals the session saved in `directory`, from the system keychain. `None` when there is none and
+/// `create` is off. Fails when the keychain can't be used. Android keeps this key itself.
+#[uniffi::export]
+pub fn device_key(directory: String, create: bool) -> CoreResult<Option<String>> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = (directory, create);
+        Err(err("The system keychain is not available."))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let failed = |e: keyring::Error| err(format!("The system keychain is not available: {e}"));
+        let entry = keyring::Entry::new("SocialApp", &format!("device-key:{directory}")).map_err(failed)?;
+        match entry.get_password() {
+            Ok(key) => Ok(Some(key)),
+            Err(keyring::Error::NoEntry) if create => {
+                let key: String = rsocialbox::crypto::random_bytes(32)
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect();
+                entry.set_password(&key).map_err(failed)?;
+                Ok(Some(key))
+            }
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(e) => Err(failed(e)),
+        }
+    }
+}
+
+/// The system's file dialog, for a file to open or, with a `save_as` name, to save. `None` when it is cancelled.
+/// `window` is the handle of the window it belongs to, or 0. Only on Windows, where Java's own dialog is the old one.
+#[uniffi::export]
+pub fn choose_file(title: String, save_as: Option<String>, window: i64) -> CoreResult<Option<String>> {
+    #[cfg(not(windows))]
+    {
+        let _ = (title, save_as, window);
+        Err(err("There is no file dialog here."))
+    }
+    #[cfg(windows)]
+    {
+        let mut dialog = rfd::FileDialog::new().set_title(title);
+        if let Some(owner) = std::num::NonZeroIsize::new(window as isize) {
+            dialog = dialog.set_parent(&Owner(owner));
+        }
+        let path = match save_as {
+            Some(name) => {
+                if let Some((_, extension)) = name.rsplit_once('.') {
+                    dialog = dialog.add_filter(format!("{extension} file"), &[extension]);
+                }
+                dialog.add_filter("All files", &["*"]).set_file_name(name).save_file()
+            }
+            None => dialog.pick_file(),
+        };
+        Ok(path.map(|p| p.to_string_lossy().into_owned()))
+    }
+}
+
+#[cfg(windows)]
+struct Owner(std::num::NonZeroIsize);
+
+#[cfg(windows)]
+impl raw_window_handle::HasWindowHandle for Owner {
+    fn window_handle(&self) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
+        let handle = raw_window_handle::Win32WindowHandle::new(self.0);
+        // SAFETY: the app's window stays open while its dialog blocks it
+        Ok(unsafe { raw_window_handle::WindowHandle::borrow_raw(handle.into()) })
+    }
+}
+
+#[cfg(windows)]
+impl raw_window_handle::HasDisplayHandle for Owner {
+    fn display_handle(&self) -> Result<raw_window_handle::DisplayHandle<'_>, raw_window_handle::HandleError> {
+        Ok(raw_window_handle::DisplayHandle::windows())
+    }
+}
+
+/// An identity file sealed under a passphrase, or open when it is empty.
+#[uniffi::export]
+pub fn seal_identity(key: Vec<u8>, password: String) -> CoreResult<Vec<u8>> {
+    let identity = IdentityFile::from_bytes(&key, None)?;
+    Ok(identity.export((!password.is_empty()).then_some(password.as_str()))?)
 }
 
 #[uniffi::export]
@@ -959,19 +1129,28 @@ pub async fn sign_in(
     password: String,
     directory: String,
     dns_mocks: String,
+    questions: Arc<dyn Questions>,
 ) -> CoreResult<Arc<Account>> {
     on_rt(async move {
         let identity =
             IdentityFile::from_bytes(&key, (!password.is_empty()).then_some(password.as_str()))
-                .map_err(|_| err("Check the identity file and passphrase."))?;
+                .map_err(|e| match e {
+                    rsocialbox::Error::Cryptography(_) if password.is_empty() => {
+                        err("This key file is locked. Enter its passphrase.")
+                    }
+                    rsocialbox::Error::Cryptography(_) => {
+                        err("This passphrase doesn’t open the key file. Use the one the file was saved with.")
+                    }
+                    _ => err("This is not an account key file, or it is damaged."),
+                })?;
         let lock = lock_account(&directory, &identity.address).await?;
-        let display_name = identity.address.username().to_owned();
+        let challenges = SessionChallenges::new(&identity.address, questions);
         let resolver = build_resolver(&directory, &dns_mocks)?;
         let client = SocialboxClient::builder()
             .resolver(resolver)
             .client("SocialApp", env!("CARGO_PKG_VERSION"))
             .identity(identity)
-            .challenge_handler(Arc::new(RegistrationChallenges { display_name }))
+            .challenge_handler(challenges)
             .connect()
             .await?;
         if !client.session_info().is_some_and(|s| s.authenticated) {
@@ -985,14 +1164,10 @@ pub async fn sign_in(
 #[uniffi::export]
 pub async fn prepare_registration(
     address: String,
-    password: String,
     directory: String,
     dns_mocks: String,
 ) -> CoreResult<Registration> {
     on_rt(async move {
-        if password.chars().count() < 12 {
-            return Err(err("Choose a passphrase with at least 12 characters."));
-        }
         let address = PeerAddress::parse(&address)?;
         let resolver = build_resolver(&directory, &dns_mocks)?;
         let probe = SocialboxClient::builder()
@@ -1005,7 +1180,7 @@ pub async fn prepare_registration(
         }
         let identity = IdentityFile::generate(address);
         Ok(Registration {
-            key: identity.export(Some(&password))?,
+            key: identity.export(None)?,
             recovery: RecoveryCode::generate().to_string(),
         })
     })
@@ -1015,16 +1190,15 @@ pub async fn prepare_registration(
 #[uniffi::export]
 pub async fn complete_registration(
     key: Vec<u8>,
-    password: String,
     recovery: String,
     directory: String,
     dns_mocks: String,
+    questions: Arc<dyn Questions>,
 ) -> CoreResult<Arc<Account>> {
     on_rt(async move {
-        let identity = IdentityFile::from_bytes(&key, Some(&password))
-            .map_err(|_| err("Check the identity file and passphrase."))?;
+        let identity = IdentityFile::from_bytes(&key, None)?;
         let lock = lock_account(&directory, &identity.address).await?;
-        let display_name = identity.address.username().to_owned();
+        let challenges = SessionChallenges::new(&identity.address, questions);
         let recovery_key = RecoveryCode::parse(&recovery)?.public_key();
         let resolver = build_resolver(&directory, &dns_mocks)?;
         let client = SocialboxClient::builder()
@@ -1032,7 +1206,7 @@ pub async fn complete_registration(
             .client("SocialApp", env!("CARGO_PKG_VERSION"))
             .identity(identity)
             .recovery_key(recovery_key)
-            .challenge_handler(Arc::new(RegistrationChallenges { display_name }))
+            .challenge_handler(challenges)
             .connect()
             .await?;
         if !client.session_info().is_some_and(|s| s.authenticated) {
@@ -1187,7 +1361,7 @@ impl Account {
         on_rt(async move { inner.react_message(id, message_id, emoji).await }).await
     }
 
-    pub async fn export_chat(&self, id: String, password: String) -> CoreResult<Vec<u8>> {
+    pub async fn export_chat(&self, id: String, password: String) -> CoreResult<ChatExport> {
         let inner = self.inner.clone();
         on_rt(async move { inner.export_chat(id, password).await }).await
     }
@@ -1475,14 +1649,27 @@ impl AccountInner {
                 }
             })
             .collect();
-        for sub in chats.list_subscriptions().await? {
+        let groups = chats.list_subscriptions().await?;
+        let mut titles = vec![None; groups.len()];
+        let slots = Arc::new(Semaphore::new(GROUPS_AT_ONCE));
+        let mut lookups = JoinSet::new();
+        for (index, sub) in groups.iter().enumerate() {
+            let (client, chat, slots) = (self.client.clone(), sub.chat.clone(), slots.clone());
+            lookups.spawn(async move {
+                let _slot = slots.acquire_owned().await;
+                let info = client.chats().resolve(&chat).await.ok();
+                let title = info.and_then(|i| i.settings.and_then(|s| s.title().map(str::to_owned)));
+                (index, title)
+            });
+        }
+        while let Some(done) = lookups.join_next().await {
+            if let Ok((index, title)) = done {
+                titles[index] = title;
+            }
+        }
+        for (sub, title) in groups.into_iter().zip(titles) {
             let addr = sub.chat.to_string();
-            let title = chats
-                .resolve(&sub.chat)
-                .await
-                .ok()
-                .and_then(|info| info.settings.and_then(|s| s.title().map(str::to_owned)))
-                .unwrap_or_else(|| addr.clone());
+            let title = title.unwrap_or_else(|| addr.clone());
             result.push(Conversation {
                 id: addr.clone(),
                 peer: addr,
@@ -1706,17 +1893,182 @@ impl AccountInner {
         Ok(())
     }
 
-    pub async fn export_chat(&self, id: String, password: String) -> CoreResult<Vec<u8>> {
+    pub async fn export_chat(&self, id: String, password: String) -> CoreResult<ChatExport> {
         let pass = (!password.is_empty()).then_some(password.as_str());
-        let file = if let Ok(uuid) = Uuid::parse_str(&id) {
-            self.client.archive().direct(&uuid, None, true).await?
-        } else {
-            self.client
-                .archive()
-                .chat(&SpaceAddress::parse(&id)?, None, true)
+        let chats = self.client.chats();
+        let archive = self.client.archive();
+        let (space, views, mut file, older_missing) = if let Ok(uuid) = Uuid::parse_str(&id) {
+            let synced = self.sync_direct().await.is_ok();
+            let views = chats
+                .direct(&uuid)
                 .await?
+                .ok_or_else(|| err("Unknown chat"))?
+                .messages;
+            let file = archive.direct(&uuid, None, false).await?;
+            let older = !synced || views.len() >= CACHED_MESSAGES || self.has_older_direct()?;
+            (None, views, file, older)
+        } else {
+            let space = SpaceAddress::parse(&id)?;
+            if space.is_private() {
+                let views = chats.read_private(&space).await?.messages;
+                let file = archive.chat(&space, None, false).await?;
+                let older = views.len() >= CACHED_MESSAGES;
+                (Some(space), views, file, older)
+            } else {
+                let views = self.whole_history(&space).await?;
+                let file = self.public_chat_file(&space, &views).await?;
+                (Some(space), views, file, false)
+            }
         };
-        Ok(PortableFile::Chat(file).to_bytes(pass)?)
+
+        let shown = |v: &&ChatMessageView| {
+            v.message.is_some() && v.content.is_some() && !v.deleted && !v.removed
+        };
+        let unproven = views.iter().filter(shown).filter(|v| !is_proven(v)).count();
+        let times = || {
+            views
+                .iter()
+                .filter(shown)
+                .filter(|v| is_proven(v))
+                .filter_map(|v| v.message.as_ref().map(|m| m.time))
+        };
+        let (from, to) = (times().min().unwrap_or(0), times().max().unwrap_or(0));
+
+        let mut references: Vec<FileReference> = Vec::new();
+        for reference in views
+            .iter()
+            .filter(shown)
+            .filter(|v| is_proven(v))
+            .flat_map(|v| v.content.iter().flat_map(|c| c.files()))
+        {
+            if !references.iter().any(|r| r.file_uuid == reference.file_uuid) {
+                references.push(reference.clone());
+            }
+        }
+        // The app opens files of up to MAX_FILE_SIZE, so what does not fit is left out and counted
+        let mut room = MAX_FILE_SIZE
+            .saturating_sub(PortableFile::Chat(file.clone()).to_bytes(None)?.len())
+            .saturating_sub(EXPORT_MARGIN);
+        let mut missing_files = 0;
+        for reference in references {
+            let fits = usize::try_from(reference.size).is_ok_and(|size| size <= room);
+            let data = if fits {
+                chats.download_file(space.as_ref(), &reference).await.ok()
+            } else {
+                None
+            };
+            match data {
+                Some(data) => {
+                    room = room.saturating_sub(data.len());
+                    file.files.push(EmbeddedFile {
+                        reference,
+                        data: Some(Bytes(data)),
+                    });
+                }
+                None => missing_files += 1,
+            }
+        }
+
+        let messages = count(file.messages.len());
+        let data = PortableFile::Chat(file).to_bytes(pass)?;
+        if data.len() > MAX_FILE_SIZE {
+            return Err(err("This chat is too large to export."));
+        }
+        Ok(ChatExport {
+            data,
+            messages,
+            from,
+            to,
+            older_missing,
+            missing_files,
+            unproven: count(unproven),
+        })
+    }
+
+    /// Whether the local history holds more direct events than are read back.
+    fn has_older_direct(&self) -> CoreResult<bool> {
+        let history = self
+            .client
+            .history()
+            .ok_or_else(|| err("The account is closed."))?;
+        if !history.has(stream::DIRECT)? {
+            return Ok(false);
+        }
+        let kept = history.with_archive(stream::DIRECT, |a| {
+            a.before(i64::MAX, KEPT_DIRECT_EVENTS + 1)
+        })?;
+        Ok(kept.len() > KEPT_DIRECT_EVENTS)
+    }
+
+    /// All messages of a public chat, oldest first.
+    async fn whole_history(&self, chat: &SpaceAddress) -> CoreResult<Vec<ChatMessageView>> {
+        let chats = self.client.chats();
+        let mut views = Vec::new();
+        let mut before = None;
+        loop {
+            let page = chats.list_history(chat, before, HISTORY_PAGE).await?;
+            let Some(oldest) = page.iter().map(|v| v.seq).min() else {
+                break;
+            };
+            if before.is_some_and(|b| oldest >= b) {
+                return Err(err("The server repeats the chat’s history, so it can’t be exported."));
+            }
+            before = Some(oldest);
+            views.extend(page);
+        }
+        views.sort_by_key(|v| v.seq);
+        Ok(views)
+    }
+
+    /// The messages of a public chat as a file. The archive only takes the newest 500.
+    async fn public_chat_file(
+        &self,
+        chat: &SpaceAddress,
+        views: &[ChatMessageView],
+    ) -> CoreResult<ChatFile> {
+        if views.iter().any(|v| v.author == Some(AuthorStatus::Unavailable)) {
+            return Err(err("The server of an author does not answer, so not everything can be exported now."));
+        }
+        let mut messages = Vec::new();
+        let mut authors: Vec<PeerAddress> = Vec::new();
+        for view in views {
+            let (Some(signed), Some(content)) = (&view.message, &view.content) else {
+                continue;
+            };
+            if view.deleted || view.removed || !is_proven(view) {
+                continue;
+            }
+            let message = Bytes(encode_typed(Encoding::Msgpack, signed)?);
+            let content = Some(Bytes(ChatContent::encode(Some(content))?));
+            messages.push(match &view.edit {
+                None => SignedChatMessage {
+                    message,
+                    content,
+                    edit: None,
+                    edit_content: None,
+                },
+                Some(edit) => SignedChatMessage {
+                    message,
+                    content: None,
+                    edit: Some(Bytes(encode_typed(Encoding::Msgpack, edit)?)),
+                    edit_content: content,
+                },
+            });
+            if !authors.contains(&signed.author) {
+                authors.push(signed.author.clone());
+            }
+        }
+        if messages.is_empty() {
+            return Err(err("No messages to export."));
+        }
+        Ok(ChatFile {
+            chat: chat.to_string(),
+            kind: ChatType::Public,
+            messages,
+            authors: self.client.author_proofs(&authors).await?,
+            files: Vec::new(),
+            exported: now_ms(),
+        })
     }
 
     pub async fn group_directory(
@@ -2563,4 +2915,55 @@ fn guess_mime(name: &str) -> String {
         _ => "application/octet-stream",
     }
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Answers(Mutex<Vec<&'static str>>, Mutex<Vec<(QuestionKind, bool)>>);
+
+    #[async_trait::async_trait]
+    impl Questions for Answers {
+        async fn answer(&self, question: ServerQuestion) -> Option<String> {
+            locked(&self.1).push((question.kind, question.refused));
+            locked(&self.0).pop().map(str::to_owned)
+        }
+    }
+
+    fn answers(last_first: &[&'static str]) -> Arc<Answers> {
+        Arc::new(Answers(Mutex::new(last_first.to_vec()), Mutex::default()))
+    }
+
+    /// Run it with `--ignored` and SOCIALBOX_E2E_DNS_MOCKS set.
+    #[test]
+    #[ignore = "needs the test servers"]
+    fn account_password_is_asked_for_until_it_is_right() {
+        let mocks = std::env::var("SOCIALBOX_E2E_DNS_MOCKS").expect("SOCIALBOX_E2E_DNS_MOCKS is not set");
+        let directory = std::env::temp_dir().join(format!("socialapp-password-{}", std::process::id()));
+        let dir = directory.to_string_lossy().into_owned();
+        let address = format!("pass{}@coffee.com", std::process::id());
+        runtime().block_on(async {
+            let new = prepare_registration(address, dir.clone(), mocks.clone()).await.unwrap();
+            let none = answers(&[]);
+            let account = complete_registration(new.key.clone(), new.recovery, dir.clone(), mocks.clone(), none.clone())
+                .await
+                .unwrap();
+            assert!(locked(&none.1).is_empty());
+            assert!(account.inner.client.set_password("right").await.unwrap());
+            account.sign_out().await.unwrap();
+
+            let asked = answers(&["right", "wrong"]);
+            let account = sign_in(new.key.clone(), String::new(), dir.clone(), mocks.clone(), asked.clone())
+                .await
+                .unwrap();
+            assert_eq!(
+                *locked(&asked.1),
+                [(QuestionKind::Password, false), (QuestionKind::Password, true)]
+            );
+            account.sign_out().await.unwrap();
+            assert!(sign_in(new.key, String::new(), dir, mocks, answers(&[])).await.is_err());
+        });
+        let _ = std::fs::remove_dir_all(directory);
+    }
 }

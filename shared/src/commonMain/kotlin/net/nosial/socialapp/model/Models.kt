@@ -209,6 +209,17 @@ data class AccountProfile(
     val parts: List<TrafficPart> = emptyList(),
 )
 
+/** A chat as a file, and what it lacks. */
+class ChatExport(
+    val data: ByteArray,
+    val messages: Int,
+    val from: Long,
+    val to: Long,
+    val olderMissing: Boolean = false,
+    val missingFiles: Int = 0,
+    val unproven: Int = 0,
+)
+
 data class PortablePreview(
     val kind: String,
     val verified: Boolean,
@@ -241,7 +252,7 @@ interface SocialAccount {
     suspend fun editMessage(id: String, messageId: String, text: String)
     suspend fun deleteMessage(id: String, messageId: String)
     suspend fun reactMessage(id: String, messageId: String, emoji: String)
-    suspend fun exportChat(id: String, password: String): ByteArray
+    suspend fun exportChat(id: String, password: String): ChatExport
     suspend fun groupDirectory(domain: String, query: String, page: Long): List<SpaceSummary>
     suspend fun joinGroup(address: String): Conversation
     suspend fun leaveGroup(address: String)
@@ -289,28 +300,40 @@ interface SocialAccount {
     suspend fun signOut()
 }
 
+enum class QuestionKind { Password, NewPassword, Code }
+
+/** What a server asks before it lets a session in; [refused] when the last answer was wrong. */
+data class ServerQuestion(val kind: QuestionKind, val refused: Boolean = false)
+
+/** The user's answer, or null when they cancel. */
+typealias AnswerQuestion = suspend (ServerQuestion) -> String?
+
 interface SocialBackend {
     suspend fun signIn(
         key: ByteArray,
         password: String,
         directory: String,
         dnsMocks: String = "",
+        answer: AnswerQuestion = { null },
     ): SocialAccount
 
+    /** Makes the account's key, unprotected; [sealKey] protects it for saving. */
     suspend fun prepareRegistration(
         address: String,
-        password: String,
         directory: String,
         dnsMocks: String = "",
     ): RegistrationResult
 
     suspend fun completeRegistration(
         key: ByteArray,
-        password: String,
         recovery: String,
         directory: String,
         dnsMocks: String = "",
+        answer: AnswerQuestion = { null },
     ): SocialAccount
+
+    /** The key sealed under a passphrase, or as it is when that is empty. */
+    fun sealKey(key: ByteArray, password: String): ByteArray
 
     suspend fun resumeSession(
         bytes: ByteArray,

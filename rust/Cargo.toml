@@ -18,6 +18,14 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 rsocialbox = { git = "https://github.com/geek0609/rSocialbox.git", rev = "7e907e34ccfa58b4c89d2c328713eb5ef792cd35" }
 uuid = "1"
 thiserror = "2"
+async-trait = "0.1"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+keyring = "4.2"
+
+[target.'cfg(windows)'.dependencies]
+rfd = { version = "0.18", default-features = false }
+raw-window-handle = "0.6"
 
 [target.'cfg(target_os = "android")'.dependencies]
 rustls-platform-verifier = "0.7"

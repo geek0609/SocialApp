@@ -3,6 +3,8 @@ package net.nosial.socialapp.platform
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.PointerIcon
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import net.nosial.socialapp.model.SocialAccount
 
 data class PickedFile(
@@ -19,8 +21,30 @@ const val MAX_IMAGE_SIDE = 3072
 /** Images with more pixels than this are not decoded. */
 internal const val MAX_IMAGE_PIXELS = 120_000_000L
 
-expect class DeviceSession(directory: String) {
+/** Keeps the key that seals the saved session, so that the user has nothing to type. */
+interface DeviceKeychain {
+    /** The kept key; null when there is none and [create] is off. Fails when the keychain can't be used. */
+    fun key(create: Boolean): String?
+}
+
+/** The system's keychain, with a key for the sessions in [directory]. */
+expect fun systemKeychain(directory: String): DeviceKeychain
+
+/** The shortest passphrase that may seal a session. */
+const val MIN_PASSPHRASE = 12
+
+/** The session saved on this device, sealed under the [DeviceKeychain]'s key or, where there is none, a passphrase. */
+expect class DeviceSession(directory: String, keychain: DeviceKeychain = systemKeychain(directory)) {
     fun exists(): Boolean
+
+    /** Whether the saved session opens with a passphrase instead of the keychain's key. */
+    fun needsPassphrase(): Boolean
+
+    /** The keychain's key for the saved session. */
+    fun savedKey(): String
+
+    /** The keychain's key for a session to save, or null when the keychain can't be used. */
+    fun newKey(): String?
     fun read(): ByteArray
     fun markUnlocked(bytes: ByteArray, password: String? = null)
     fun save(
@@ -28,10 +52,43 @@ expect class DeviceSession(directory: String) {
         password: String? = null,
         sessionId: String? = null,
         generation: Long? = null,
+        inKeychain: Boolean = false,
     )
+
+    /** Whether the saved session is the one that is open. */
+    fun isOpen(): Boolean
+
+    /** Exports and saves the session of [account], unless the saved session changes while it is exported. */
+    fun saveOpen(account: SocialAccount, password: String, inKeychain: Boolean): Boolean
+
+    /** Saves the open session again once it was renewed. */
     fun syncIfRenewed(account: SocialAccount): Boolean
     fun forget()
     fun forgetCurrent()
+}
+
+enum class KeepResult {
+    Saved,
+
+    /** There is no keychain, or it wasn't wanted, and the passphrase is shorter than [MIN_PASSPHRASE]. */
+    NeedsPassphrase,
+
+    /** The saved session was removed or replaced in the meantime, so nothing was written. */
+    Changed,
+}
+
+/** Saves the open session under the keychain's key, or under [passphrase] without [useKeychain] or a keychain. */
+suspend fun DeviceSession.keep(
+    account: SocialAccount,
+    passphrase: String = "",
+    useKeychain: Boolean = true,
+): KeepResult = withContext(Dispatchers.Default) {
+    val key = if (useKeychain) newKey() else null
+    when {
+        key == null && passphrase.length < MIN_PASSPHRASE -> KeepResult.NeedsPassphrase
+        saveOpen(account, key ?: passphrase, inKeychain = key != null) -> KeepResult.Saved
+        else -> KeepResult.Changed
+    }
 }
 
 @Composable

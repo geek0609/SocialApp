@@ -3,7 +3,9 @@ package net.nosial.socialapp
 import kotlinx.coroutines.runBlocking
 import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.model.UniffiSocialBackend
+import net.nosial.socialapp.platform.DeviceKeychain
 import net.nosial.socialapp.platform.DeviceSession
+import org.junit.Assume.assumeTrue
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
@@ -20,9 +22,20 @@ import kotlin.test.assertTrue
  * Socialbox test server when SOCIALBOX_E2E_DNS_MOCKS is set.
  */
 class LiveBridgeE2eTest {
+    private object NoKeychain : DeviceKeychain {
+        override fun key(create: Boolean): String? = null
+    }
+
+    /** The DNS overrides of the test servers; the test counts as skipped without them. */
+    private fun testServers(): String {
+        val mocks = System.getenv("SOCIALBOX_E2E_DNS_MOCKS").orEmpty()
+        assumeTrue("SOCIALBOX_E2E_DNS_MOCKS is not set", mocks.isNotBlank())
+        return mocks
+    }
+
     @Test
     fun fullLiveFlowAgainstTestServer() = runBlocking {
-        val dnsMocks = System.getenv("SOCIALBOX_E2E_DNS_MOCKS")?.takeIf { it.isNotBlank() } ?: return@runBlocking
+        val dnsMocks = testServers()
         val backend = UniffiSocialBackend
         val tempRoot = Files.createTempDirectory("socialapp-cmp-e2e-").toFile()
         try {
@@ -39,17 +52,17 @@ class LiveBridgeE2eTest {
             }
 
             // 2. Register Alice & Bob
-            val aliceReg = backend.prepareRegistration(aliceAddr, pass, aliceDir, dnsMocks)
-            val bobReg = backend.prepareRegistration(bobAddr, pass, bobDir, dnsMocks)
-            val alice = backend.completeRegistration(aliceReg.key, pass, aliceReg.recovery, aliceDir, dnsMocks)
-            val bob = backend.completeRegistration(bobReg.key, pass, bobReg.recovery, bobDir, dnsMocks)
+            val aliceReg = backend.prepareRegistration(aliceAddr, aliceDir, dnsMocks)
+            val bobReg = backend.prepareRegistration(bobAddr, bobDir, dnsMocks)
+            val alice = backend.completeRegistration(aliceReg.key, aliceReg.recovery, aliceDir, dnsMocks)
+            val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, dnsMocks)
             alice.setDiscoverable(true)
             bob.setDiscoverable(true)
 
             // 3. Save, resume across multiple renewals (updating session.sbkey each time), verify stale key expires
             val id1 = alice.sessionId()
             assertTrue(id1.isNotBlank())
-            val deviceSession = DeviceSession(aliceDir)
+            val deviceSession = DeviceSession(aliceDir, NoKeychain)
             val sealed1 = alice.saveSession(pass)
             deviceSession.save(sealed1, pass, id1, alice.connectionGeneration())
             alice.disconnect()
@@ -113,8 +126,11 @@ class LiveBridgeE2eTest {
             aliceResumed.editMessage(direct.id, textMsg.id, "Hello Bob (edited)!")
             aliceResumed.reactMessage(direct.id, textMsg.id, "👍")
             val exportedChat = aliceResumed.exportChat(direct.id, "")
-            val verifiedChat = aliceResumed.verifyPortableFile(exportedChat, "")
+            val verifiedChat = aliceResumed.verifyPortableFile(exportedChat.data, "")
             assertTrue(verifiedChat.verified)
+            assertEquals(3, exportedChat.messages)
+            assertTrue(exportedChat.from in 1..exportedChat.to)
+            assertEquals(listOf(false, 0, 0), exportedChat.run { listOf(olderMissing, missingFiles, unproven) })
 
             // 5. Group create + directory + join + messaging + details
             val groupSlug = "cmpgrp$stamp"
@@ -125,6 +141,13 @@ class LiveBridgeE2eTest {
             bob.sendText(group.id, "Group message from Bob")
             val groupMsgs = aliceResumed.messages(group.id)
             assertTrue(groupMsgs.any { it.text.contains("Group message from Bob") })
+            bob.sendChatFile(group.id, "group.png", "image/png", pngBytes, "A picture")
+            aliceResumed.sendText(group.id, "Last one")
+            val exportedGroup = aliceResumed.exportChat(group.id, "a passphrase")
+            assertTrue(aliceResumed.verifyPortableFile(exportedGroup.data, "a passphrase").verified)
+            assertEquals(3, exportedGroup.messages)
+            assertEquals(listOf(false, 0, 0), exportedGroup.run { listOf(olderMissing, missingFiles, unproven) })
+            assertEquals("CMP Lounge", aliceResumed.refreshChats().first { it.id == group.id }.title)
             val details = aliceResumed.groupDetails(group.id)
             assertTrue(details.membersCount >= 2)
 
@@ -189,7 +212,7 @@ class LiveBridgeE2eTest {
 
     @Test
     fun directMessagesSurviveUnlockAndSignIn() = runBlocking {
-        val dnsMocks = System.getenv("SOCIALBOX_E2E_DNS_MOCKS")?.takeIf { it.isNotBlank() } ?: return@runBlocking
+        val dnsMocks = testServers()
         val backend = UniffiSocialBackend
         val tempRoot = Files.createTempDirectory("socialapp-history-e2e-").toFile()
         try {
@@ -199,10 +222,10 @@ class LiveBridgeE2eTest {
             val bobAddr = "histb$stamp@coffee.com"
             val aliceDir = File(tempRoot, "alice").apply { mkdirs() }.absolutePath
             val bobDir = File(tempRoot, "bob").apply { mkdirs() }.absolutePath
-            val aliceReg = backend.prepareRegistration(aliceAddr, pass, aliceDir, dnsMocks)
-            val bobReg = backend.prepareRegistration(bobAddr, pass, bobDir, dnsMocks)
-            val alice = backend.completeRegistration(aliceReg.key, pass, aliceReg.recovery, aliceDir, dnsMocks)
-            val bob = backend.completeRegistration(bobReg.key, pass, bobReg.recovery, bobDir, dnsMocks)
+            val aliceReg = backend.prepareRegistration(aliceAddr, aliceDir, dnsMocks)
+            val bobReg = backend.prepareRegistration(bobAddr, bobDir, dnsMocks)
+            val alice = backend.completeRegistration(aliceReg.key, aliceReg.recovery, aliceDir, dnsMocks)
+            val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, dnsMocks)
             bob.setDiscoverable(true)
 
             suspend fun SocialAccount.texts(chat: String): List<String> {
@@ -232,7 +255,13 @@ class LiveBridgeE2eTest {
             unlocked.sendText(chat, "third from alice")
             unlocked.signOut()
 
-            val signedIn = backend.signIn(aliceReg.key, pass, aliceDir, dnsMocks)
+            val signedIn = run {
+                // The saved key file opens with its own passphrase only
+                val keyFile = backend.sealKey(aliceReg.key, pass)
+                val wrong = assertFails { backend.signIn(keyFile, "not-the-passphrase", aliceDir, dnsMocks) }
+                assertTrue(wrong.message.orEmpty().startsWith("This passphrase doesn’t open"), wrong.message)
+                backend.signIn(keyFile, pass, aliceDir, dnsMocks)
+            }
             assertEquals(expected + "third from alice", signedIn.texts(chat))
             assertTrue(bob.texts(bobChat).contains("third from alice"))
 

@@ -1,5 +1,7 @@
 package net.nosial.socialapp.theme
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.em
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -58,6 +60,9 @@ class AppUiSettings(
     initialMasterPaneWidthDp: Float = DEFAULT_MASTER_PANE_WIDTH_DP,
 ) {
     var accent by mutableStateOf(initialAccent)
+
+    /** Whether a detail view covers the whole narrow layout, which hides the navigation bar. */
+    var detailOpen by mutableStateOf(false)
     var masterPaneWidthDp by mutableFloatStateOf(initialMasterPaneWidthDp)
 
     fun resizeMasterPane(deltaDp: Float, maxAvailableDp: Float) {
@@ -128,15 +133,15 @@ fun SocialAppTheme(
         headlineLarge = base.headlineLarge.copy(fontFamily = fontFamily),
         headlineMedium = base.headlineMedium.copy(fontFamily = fontFamily),
         headlineSmall = base.headlineSmall.copy(fontFamily = fontFamily),
-        titleLarge = base.titleLarge.copy(fontFamily = fontFamily),
-        titleMedium = base.titleMedium.copy(fontFamily = fontFamily),
-        titleSmall = base.titleSmall.copy(fontFamily = fontFamily),
-        bodyLarge = base.bodyLarge.copy(fontFamily = fontFamily),
-        bodyMedium = base.bodyMedium.copy(fontFamily = fontFamily),
-        bodySmall = base.bodySmall.copy(fontFamily = fontFamily),
-        labelLarge = base.labelLarge.copy(fontFamily = fontFamily),
-        labelMedium = base.labelMedium.copy(fontFamily = fontFamily),
-        labelSmall = base.labelSmall.copy(fontFamily = fontFamily),
+        titleLarge = base.titleLarge.copy(fontFamily = fontFamily, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, lineHeight = 1.35.em),
+        titleMedium = base.titleMedium.copy(fontFamily = fontFamily, letterSpacing = 0.sp, lineHeight = 1.4.em),
+        titleSmall = base.titleSmall.copy(fontFamily = fontFamily, letterSpacing = 0.sp, lineHeight = 1.4.em),
+        bodyLarge = base.bodyLarge.copy(fontFamily = fontFamily, letterSpacing = 0.sp, lineHeight = 1.4.em),
+        bodyMedium = base.bodyMedium.copy(fontFamily = fontFamily, letterSpacing = 0.sp, lineHeight = 1.4.em),
+        bodySmall = base.bodySmall.copy(fontFamily = fontFamily, letterSpacing = 0.sp, lineHeight = 1.4.em),
+        labelLarge = base.labelLarge.copy(fontFamily = fontFamily, letterSpacing = 0.sp),
+        labelMedium = base.labelMedium.copy(fontFamily = fontFamily, letterSpacing = 0.sp),
+        labelSmall = base.labelSmall.copy(fontFamily = fontFamily, letterSpacing = 0.sp),
     )
 
     CompositionLocalProvider(LocalAppUiSettings provides settings) {

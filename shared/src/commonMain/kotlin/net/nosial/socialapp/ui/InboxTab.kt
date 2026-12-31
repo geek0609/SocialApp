@@ -25,8 +25,6 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.outlined.AllInbox
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.AttachFile
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
@@ -543,8 +541,6 @@ fun InboxTab(
                                         },
                                         modifier = Modifier.weight(1f),
                                     ) {
-                                        Icon(Icons.Outlined.Check, null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
                                         Text("Accept")
                                     }
                                     OutlinedButton(
@@ -561,8 +557,6 @@ fun InboxTab(
                                         },
                                         modifier = Modifier.weight(1f),
                                     ) {
-                                        Icon(Icons.Outlined.Close, null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
                                         Text("Decline")
                                     }
                                 }
@@ -680,6 +674,7 @@ fun InboxTab(
         TextPromptDialog(
             title = "Export mail",
             label = "Passphrase (optional)",
+            confirmFieldLabel = "Confirm passphrase",
             obscure = true,
             confirmLabel = "Export",
             onDismiss = { exportDetail = null },

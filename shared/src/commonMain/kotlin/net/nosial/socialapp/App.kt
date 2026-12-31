@@ -29,6 +29,9 @@ class AppState(
     var signOutWarning by mutableStateOf<String?>(null)
     var notice by mutableStateOf<String?>(null)
 
+    /** Whether to open the saved session right away; not after signing out, when it is another account's. */
+    var openSaved by mutableStateOf(true)
+
     /** Disconnects without ending the server session. */
     fun close() {
         val open = account ?: return
@@ -54,6 +57,7 @@ fun SocialAppRoot(
                 backend = backend,
                 session = state.session,
                 initialError = state.signOutWarning,
+                openSaved = state.openSaved,
                 onAuthenticated = { account, notice ->
                     state.signOutWarning = null
                     state.notice = notice
@@ -71,6 +75,7 @@ fun SocialAppRoot(
                 onSignedOut = { warning ->
                     state.signOutWarning = warning
                     state.notice = null
+                    state.openSaved = false
                     state.account = null
                 },
             )

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
@@ -62,6 +64,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -80,14 +83,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import net.nosial.socialapp.model.AccountProfile
 import net.nosial.socialapp.model.BotSummary
 import net.nosial.socialapp.model.CreatedBot
@@ -95,8 +97,11 @@ import net.nosial.socialapp.model.FileItem
 import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.model.SocialBackend
 import net.nosial.socialapp.platform.DeviceSession
+import net.nosial.socialapp.platform.KeepResult
+import net.nosial.socialapp.platform.MIN_PASSPHRASE
 import net.nosial.socialapp.platform.PlatformBackHandler
 import net.nosial.socialapp.platform.PlatformEnv
+import net.nosial.socialapp.platform.keep
 import net.nosial.socialapp.theme.LocalAppUiSettings
 import net.nosial.socialapp.theme.SocialColors
 
@@ -563,6 +568,7 @@ private fun BotsPane(
         var user by remember { mutableStateOf("") }
         var name by remember { mutableStateOf("") }
         val passphrase = remember { TextFieldState() }
+        val confirmation = remember { TextFieldState() }
         var creating by remember { mutableStateOf(false) }
         var createError by remember { mutableStateOf<String?>(null) }
         AlertDialog(
@@ -587,8 +593,9 @@ private fun BotsPane(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    PassphraseField(
+                    NewPassphraseFields(
                         state = passphrase,
+                        confirmation = confirmation,
                         label = "Key passphrase (optional)",
                         enabled = !creating,
                     )
@@ -599,7 +606,7 @@ private fun BotsPane(
             },
             confirmButton = {
                 Button(
-                    enabled = !creating && user.trim().isNotEmpty(),
+                    enabled = !creating && user.trim().isNotEmpty() && confirmation.matches(passphrase),
                     onClick = {
                         val u = user.trim()
                         val n = name.trim()
@@ -730,6 +737,26 @@ private fun SettingsPane(
 ) {
     val scope = rememberCoroutineScope()
     var showSaveSessionPrompt by remember { mutableStateOf(false) }
+    var confirmKeychain by remember { mutableStateOf(false) }
+    var saved by remember(session) { mutableStateOf(session.isOpen()) }
+    var asksPassphrase by remember(session) { mutableStateOf(session.needsPassphrase()) }
+
+    fun saveSession(passphrase: String = "", useKeychain: Boolean = true) {
+        scope.launch {
+            runCatching { session.keep(account, passphrase, useKeychain) }
+                .onSuccess { kept ->
+                    when (kept) {
+                        KeepResult.Saved -> onToast("Session saved on this device.")
+                        KeepResult.NeedsPassphrase ->
+                            if (saved) onToast("This device has no system keychain.") else showSaveSessionPrompt = true
+                        KeepResult.Changed -> onToast("The saved session changed meanwhile. Try again.")
+                    }
+                }
+                .onFailure { e -> onToast("Could not save session: ${e.message}") }
+            saved = session.isOpen()
+            asksPassphrase = session.needsPassphrase()
+        }
+    }
 
     val totalSent = profile?.totalSent ?: 0L
     val totalRecv = profile?.totalReceived ?: 0L
@@ -841,18 +868,38 @@ private fun SettingsPane(
                     },
                 )
                 HorizontalDivider(color = SocialColors.Divider)
-                ListItem(
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    leadingContent = { Icon(Icons.Outlined.Save, null) },
-                    headlineContent = { Text("Save session on this device") },
-                    supportingContent = {
-                        Text(
-                            "Encrypt your session with a passphrase to unlock without re-importing your .sbkey",
-                            color = SocialColors.TextMuted,
-                        )
-                    },
-                    modifier = Modifier.clickable { showSaveSessionPrompt = true },
-                )
+                if (saved) {
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        leadingContent = { Icon(Icons.Outlined.Lock, null) },
+                        headlineContent = { Text("Ask for a passphrase when the app opens") },
+                        supportingContent = {
+                            Text(
+                                if (asksPassphrase) "On" else "Off. Anyone using this device while it’s unlocked can open your account.",
+                                color = SocialColors.TextMuted,
+                            )
+                        },
+                        trailingContent = { Switch(checked = asksPassphrase, onCheckedChange = null) },
+                        modifier = Modifier.toggleable(
+                            value = asksPassphrase,
+                            role = Role.Switch,
+                            onValueChange = { ask -> if (ask) showSaveSessionPrompt = true else confirmKeychain = true },
+                        ),
+                    )
+                } else {
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        leadingContent = { Icon(Icons.Outlined.Save, null) },
+                        headlineContent = { Text("Save session on this device") },
+                        supportingContent = {
+                            Text(
+                                "Open the app without choosing your .sbkey file again",
+                                color = SocialColors.TextMuted,
+                            )
+                        },
+                        modifier = Modifier.clickable { saveSession() },
+                    )
+                }
                 HorizontalDivider(color = SocialColors.Divider)
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -860,7 +907,10 @@ private fun SettingsPane(
                     headlineContent = { Text("Clear saved session") },
                     modifier = Modifier.clickable {
                         runCatching { session.forget() }
-                            .onSuccess { onToast("Removed saved device session.") }
+                            .onSuccess {
+                                saved = false
+                                onToast("Removed saved device session.")
+                            }
                             .onFailure { onToast("Could not remove the saved session.") }
                     },
                 )
@@ -878,30 +928,36 @@ private fun SettingsPane(
     if (showSaveSessionPrompt) {
         TextPromptDialog(
             title = "Save encrypted session",
-            label = "Device passphrase (12+ characters)",
+            message = "The app asks for this passphrase each time it opens. It can’t be recovered; without it, sign in with your .sbkey file.",
+            label = "Device passphrase ($MIN_PASSPHRASE+ characters)",
+            confirmFieldLabel = "Confirm passphrase",
+            minLength = MIN_PASSPHRASE,
             obscure = true,
             confirmLabel = "Save session",
             onDismiss = { showSaveSessionPrompt = false },
             onConfirm = { pass ->
                 showSaveSessionPrompt = false
-                scope.launch {
-                    runCatching {
-                        withContext(Dispatchers.Default) {
-                            val bytes = account.saveSession(pass)
-                            session.save(
-                                bytes = bytes,
-                                password = pass,
-                                sessionId = account.sessionId(),
-                                generation = account.connectionGeneration(),
-                            )
-                        }
-                    }.onSuccess {
-                        onToast("Encrypted session saved on this device.")
-                    }.onFailure { e ->
-                        onToast("Could not save session: ${e.message}")
-                    }
-                }
+                saveSession(pass, useKeychain = false)
             },
+        )
+    }
+
+    if (confirmKeychain) {
+        AlertDialog(
+            onDismissRequest = { confirmKeychain = false },
+            title = { Text("Stop asking for a passphrase?") },
+            text = {
+                Text("The system keychain will keep the session’s key instead. Anyone using this device while it’s unlocked can open your account.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmKeychain = false
+                        saveSession()
+                    },
+                ) { Text("Stop asking") }
+            },
+            dismissButton = { TextButton(onClick = { confirmKeychain = false }) { Text("Cancel") } },
         )
     }
 }

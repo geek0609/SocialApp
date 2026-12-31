@@ -1,5 +1,7 @@
 package net.nosial.socialapp.ui
 
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -403,7 +405,7 @@ fun BoardsTab(
         when {
             post != null -> {
                 Scaffold(
-                    containerColor = SocialColors.SurfaceBg,
+                    containerColor = SocialColors.BarBg,
                     topBar = {
                         TopAppBar(
                             colors = TopAppBarDefaults.topAppBarColors(containerColor = SocialColors.BarBg),
@@ -423,7 +425,7 @@ fun BoardsTab(
                 ) { innerPadding ->
                     Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
                         if (loadingComments) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth().background(SocialColors.SurfaceBg)) {
                             item("post_header") {
                                 Column(modifier = Modifier.padding(16.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -454,14 +456,7 @@ fun BoardsTab(
                                         )
                                     }
                                     Spacer(Modifier.height(14.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        VotePill(score = post.score, onVote = { v -> vote(post, v) })
-                                        OutlinedButton(onClick = { exportPost = post }) {
-                                            Icon(Icons.Outlined.Download, null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text("Export")
-                                        }
-                                    }
+                                    VotePill(score = post.score, onVote = { v -> vote(post, v) })
                                 }
                                 HorizontalDivider(color = SocialColors.Divider)
                                 Text(
@@ -501,15 +496,9 @@ fun BoardsTab(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(start = 14.dp + indentDp, end = 14.dp, top = 6.dp, bottom = 4.dp),
+                                            .padding(start = 16.dp + indentDp, end = 16.dp, top = 8.dp, bottom = 8.dp)
+                                            .then(if (indentDp > 0.dp) Modifier.startLine(Color(0xFF383838), 2.dp).padding(start = 12.dp) else Modifier),
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .width(2.dp)
-                                                .height(if (isCollapsed) 26.dp else 72.dp)
-                                                .background(if (indentDp > 0.dp) Color(0xFF383838) else SocialColors.Divider),
-                                        )
-                                        Spacer(Modifier.width(10.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
@@ -548,14 +537,20 @@ fun BoardsTab(
                                                     },
                                                 )
                                                 Spacer(Modifier.height(6.dp))
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    TextButton(onClick = { replyingComment = c }) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                ) {
+                                                    VotePill(score = c.score, onVote = { v -> vote(c, v) })
+                                                    TextButton(
+                                                        onClick = { replyingComment = c },
+                                                        colors = ButtonDefaults.textButtonColors(contentColor = SocialColors.TextSecondary),
+                                                        contentPadding = PaddingValues(horizontal = 12.dp),
+                                                    ) {
                                                         Icon(Icons.AutoMirrored.Outlined.Reply, null, modifier = Modifier.size(16.dp))
-                                                        Spacer(Modifier.width(4.dp))
+                                                        Spacer(Modifier.width(6.dp))
                                                         Text("Reply")
                                                     }
-                                                    Spacer(Modifier.weight(1f))
-                                                    VotePill(score = c.score, onVote = { v -> vote(c, v) })
                                                 }
                                             }
                                         }
@@ -582,27 +577,21 @@ fun BoardsTab(
 
                         Surface(color = SocialColors.BarBg, modifier = Modifier.fillMaxWidth()) {
                             Row(
-                                modifier = Modifier.padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                verticalAlignment = Alignment.Bottom,
                             ) {
-                                OutlinedTextField(
+                                ComposerField(
                                     value = commentInput,
                                     onValueChange = { commentInput = it },
-                                    placeholder = { Text("Add a comment") },
-                                    shape = RoundedCornerShape(22.dp),
+                                    hint = "Add a comment",
                                     modifier = Modifier.weight(1f),
                                 )
-                                Spacer(Modifier.width(6.dp))
-                                IconButton(
+                                Spacer(Modifier.width(4.dp))
+                                SendButton(
                                     enabled = commentInput.trim().isNotEmpty() && !sendingComment,
+                                    description = "Send comment",
                                     onClick = { submitComment() },
-                                ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Rounded.Send,
-                                        contentDescription = "Send comment",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
+                                )
                             }
                         }
                     }
@@ -815,6 +804,7 @@ fun BoardsTab(
         TextPromptDialog(
             title = "Export post",
             label = "Passphrase (optional)",
+            confirmFieldLabel = "Confirm passphrase",
             obscure = true,
             confirmLabel = "Export",
             onDismiss = { exportPost = null },

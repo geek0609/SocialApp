@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.pointer.PointerIcon
+import com.sun.jna.Native
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.skia.FilterMipmap
@@ -12,9 +13,12 @@ import org.jetbrains.skia.Image
 import org.jetbrains.skia.MipmapMode
 import org.jetbrains.skia.Rect
 import org.jetbrains.skia.Surface
+import uniffi.socialapp_core.chooseFile
+import uniffi.socialapp_core.deviceKey
 import java.awt.Cursor
 import java.awt.FileDialog
 import java.awt.Frame
+import java.awt.Window
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -24,6 +28,10 @@ import javax.swing.SwingUtilities
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine
+
+actual fun systemKeychain(directory: String): DeviceKeychain = object : DeviceKeychain {
+    override fun key(create: Boolean): String? = deviceKey(directory, create)
+}
 
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) = Unit
@@ -54,19 +62,28 @@ actual object PlatformEnv {
     actual fun appDataDir(): String = dataRoot.absolutePath
 
     actual suspend fun pickFile(title: String): PickedFile? {
-        val file = showAwtFileDialog(title = title, mode = FileDialog.LOAD, defaultFile = null) ?: return null
+        val file = chooseFile(title = title, saveAs = null) ?: return null
         return withContext(Dispatchers.IO) {
             PickedFile(name = file.name, bytes = file.inputStream().use { it.readPicked() })
         }
     }
 
     actual suspend fun saveFile(suggestedName: String, bytes: ByteArray): String? {
-        val file = showAwtFileDialog(title = "Save file", mode = FileDialog.SAVE, defaultFile = suggestedName)
+        val file = chooseFile(title = "Save file", saveAs = suggestedName)
             ?: return null
         return withContext(Dispatchers.IO) {
             file.writeBytes(bytes)
             file.absolutePath
         }
+    }
+
+    private suspend fun chooseFile(title: String, saveAs: String?): File? {
+        if (!System.getProperty("os.name").startsWith("Windows")) {
+            return showAwtFileDialog(title, if (saveAs == null) FileDialog.LOAD else FileDialog.SAVE, saveAs)
+        }
+        val window = Window.getWindows().firstOrNull { it.isActive } ?: Window.getWindows().firstOrNull { it.isShowing }
+        val handle = window?.let { Native.getWindowID(it) } ?: 0L
+        return withContext(Dispatchers.IO) { chooseFile(title, saveAs, handle)?.let(::File) }
     }
 
     private suspend fun showAwtFileDialog(

@@ -2,11 +2,13 @@ package net.nosial.socialapp.model
 
 import uniffi.socialapp_core.Account
 import uniffi.socialapp_core.CoreException
+import uniffi.socialapp_core.Questions
 import uniffi.socialapp_core.completeRegistration as coreCompleteRegistration
 import uniffi.socialapp_core.inspectPortableFile as coreInspectPortableFile
 import uniffi.socialapp_core.prepareRegistration as corePrepareRegistration
 import uniffi.socialapp_core.probeHttps as coreProbeHttps
 import uniffi.socialapp_core.resumeSession as coreResumeSession
+import uniffi.socialapp_core.sealIdentity as coreSealIdentity
 import uniffi.socialapp_core.signIn as coreSignIn
 
 actual fun defaultBackend(): SocialBackend = UniffiSocialBackend
@@ -167,35 +169,48 @@ private fun uniffi.socialapp_core.PortablePreview.toModel(): PortablePreview = P
     body = body,
 )
 
+private fun AnswerQuestion.toCore(): Questions = object : Questions {
+    override suspend fun answer(question: uniffi.socialapp_core.ServerQuestion): String? {
+        val kind = when (question.kind) {
+            uniffi.socialapp_core.QuestionKind.PASSWORD -> QuestionKind.Password
+            uniffi.socialapp_core.QuestionKind.NEW_PASSWORD -> QuestionKind.NewPassword
+            uniffi.socialapp_core.QuestionKind.CODE -> QuestionKind.Code
+        }
+        return this@toCore(ServerQuestion(kind, question.refused))
+    }
+}
+
 object UniffiSocialBackend : SocialBackend {
     override suspend fun signIn(
         key: ByteArray,
         password: String,
         directory: String,
         dnsMocks: String,
+        answer: AnswerQuestion,
     ): SocialAccount = mapErrors {
-        UniffiSocialAccount(coreSignIn(key, password, directory, dnsMocks))
+        UniffiSocialAccount(coreSignIn(key, password, directory, dnsMocks, answer.toCore()))
     }
 
     override suspend fun prepareRegistration(
         address: String,
-        password: String,
         directory: String,
         dnsMocks: String,
     ): RegistrationResult = mapErrors {
-        val reg = corePrepareRegistration(address, password, directory, dnsMocks)
+        val reg = corePrepareRegistration(address, directory, dnsMocks)
         RegistrationResult(key = reg.key, recovery = reg.recovery)
     }
 
     override suspend fun completeRegistration(
         key: ByteArray,
-        password: String,
         recovery: String,
         directory: String,
         dnsMocks: String,
+        answer: AnswerQuestion,
     ): SocialAccount = mapErrors {
-        UniffiSocialAccount(coreCompleteRegistration(key, password, recovery, directory, dnsMocks))
+        UniffiSocialAccount(coreCompleteRegistration(key, recovery, directory, dnsMocks, answer.toCore()))
     }
+
+    override fun sealKey(key: ByteArray, password: String): ByteArray = mapErrors { coreSealIdentity(key, password) }
 
     override suspend fun resumeSession(
         bytes: ByteArray,
@@ -271,8 +286,18 @@ private class UniffiSocialAccount(private val raw: Account) : SocialAccount {
         raw.reactMessage(id, messageId, emoji)
     }
 
-    override suspend fun exportChat(id: String, password: String): ByteArray = mapErrors {
-        raw.exportChat(id, password)
+    override suspend fun exportChat(id: String, password: String): ChatExport = mapErrors {
+        raw.exportChat(id, password).let {
+            ChatExport(
+                data = it.data,
+                messages = it.messages.toInt(),
+                from = it.from,
+                to = it.to,
+                olderMissing = it.olderMissing,
+                missingFiles = it.missingFiles.toInt(),
+                unproven = it.unproven.toInt(),
+            )
+        }
     }
 
     override suspend fun groupDirectory(domain: String, query: String, page: Long): List<SpaceSummary> = mapErrors {

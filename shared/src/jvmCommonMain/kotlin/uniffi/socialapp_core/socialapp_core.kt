@@ -715,6 +715,28 @@ internal open class UniffiForeignFutureResultVoid(
 internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
     fun callback(`callbackData`: Long,`result`: UniffiForeignFutureResultVoid.UniffiByValue,)
 }
+internal interface UniffiCallbackInterfaceQuestionsMethod0 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`question`: RustBuffer.ByValue,`uniffiFutureCallback`: UniffiForeignFutureCompleteRustBuffer,`uniffiCallbackData`: Long,`uniffiOutDroppedCallback`: UniffiForeignFutureDroppedCallbackStruct,)
+}
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "answer")
+internal open class UniffiVTableCallbackInterfaceQuestions(
+    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+    @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+    @JvmField internal var `answer`: UniffiCallbackInterfaceQuestionsMethod0? = null,
+) : Structure() {
+    class UniffiByValue(
+        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+        `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+        `answer`: UniffiCallbackInterfaceQuestionsMethod0? = null,
+    ): UniffiVTableCallbackInterfaceQuestions(`uniffiFree`,`uniffiClone`,`answer`,), Structure.ByValue
+
+   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceQuestions) {
+        `uniffiFree` = other.`uniffiFree`
+        `uniffiClone` = other.`uniffiClone`
+        `answer` = other.`answer`
+    }
+
+}
 
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
@@ -740,7 +762,11 @@ internal object IntegrityCheckingUniffiLib {
     }
 
     internal fun ensureInitialized() = Unit
+    external fun uniffi_socialapp_core_checksum_func_choose_file(
+    ): Int
     external fun uniffi_socialapp_core_checksum_func_complete_registration(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_func_device_key(
     ): Int
     external fun uniffi_socialapp_core_checksum_func_inspect_portable_file(
     ): Int
@@ -749,6 +775,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_socialapp_core_checksum_func_probe_https(
     ): Int
     external fun uniffi_socialapp_core_checksum_func_resume_session(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_func_seal_identity(
     ): Int
     external fun uniffi_socialapp_core_checksum_func_sign_in(
     ): Int
@@ -860,6 +888,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_write_post(
     ): Int
+    external fun uniffi_socialapp_core_checksum_method_questions_answer(
+    ): Int
     external fun ffi_socialapp_core_uniffi_contract_version(
     ): Int
 
@@ -877,6 +907,7 @@ internal object UniffiLib {
     init {
         Native.register(UniffiLib::class.java, findLibraryName(componentName = "socialapp_core"))
         uniffiEnsureInitialized()
+        uniffiCallbackInterfaceQuestions.register(this)
         
     }
 
@@ -993,17 +1024,31 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_write_post(`ptr`: Long,`address`: RustBuffer.ByValue,`parentId`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,
     ): Long
-    external fun uniffi_socialapp_core_fn_func_complete_registration(`key`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`recovery`: RustBuffer.ByValue,`directory`: RustBuffer.ByValue,`dnsMocks`: RustBuffer.ByValue,
+    external fun uniffi_socialapp_core_fn_clone_questions(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_socialapp_core_fn_free_questions(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_socialapp_core_fn_init_callback_vtable_questions(`vtable`: UniffiVTableCallbackInterfaceQuestions,
+    ): Unit
+    external fun uniffi_socialapp_core_fn_method_questions_answer(`ptr`: Long,`question`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_func_choose_file(`title`: RustBuffer.ByValue,`saveAs`: RustBuffer.ByValue,`window`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_socialapp_core_fn_func_complete_registration(`key`: RustBuffer.ByValue,`recovery`: RustBuffer.ByValue,`directory`: RustBuffer.ByValue,`dnsMocks`: RustBuffer.ByValue,`questions`: Long,
+    ): Long
+    external fun uniffi_socialapp_core_fn_func_device_key(`directory`: RustBuffer.ByValue,`create`: Byte,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_socialapp_core_fn_func_inspect_portable_file(`bytes`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun uniffi_socialapp_core_fn_func_prepare_registration(`address`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`directory`: RustBuffer.ByValue,`dnsMocks`: RustBuffer.ByValue,
+    external fun uniffi_socialapp_core_fn_func_prepare_registration(`address`: RustBuffer.ByValue,`directory`: RustBuffer.ByValue,`dnsMocks`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_socialapp_core_fn_func_probe_https(`address`: RustBuffer.ByValue,`directory`: RustBuffer.ByValue,`dnsMocks`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_socialapp_core_fn_func_resume_session(`bytes`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`directory`: RustBuffer.ByValue,`dnsMocks`: RustBuffer.ByValue,
     ): Long
-    external fun uniffi_socialapp_core_fn_func_sign_in(`key`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`directory`: RustBuffer.ByValue,`dnsMocks`: RustBuffer.ByValue,
+    external fun uniffi_socialapp_core_fn_func_seal_identity(`key`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_socialapp_core_fn_func_sign_in(`key`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`directory`: RustBuffer.ByValue,`dnsMocks`: RustBuffer.ByValue,`questions`: Long,
     ): Long
     external fun ffi_socialapp_core_rustbuffer_alloc(`size`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1124,13 +1169,19 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 }
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
-    if ((lib.uniffi_socialapp_core_checksum_func_complete_registration() and 0xFFFF) != 60484) {
+    if ((lib.uniffi_socialapp_core_checksum_func_choose_file() and 0xFFFF) != 13372) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_func_complete_registration() and 0xFFFF) != 50720) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_func_device_key() and 0xFFFF) != 54845) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_func_inspect_portable_file() and 0xFFFF) != 64687) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_socialapp_core_checksum_func_prepare_registration() and 0xFFFF) != 4053) {
+    if ((lib.uniffi_socialapp_core_checksum_func_prepare_registration() and 0xFFFF) != 16593) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_func_probe_https() and 0xFFFF) != 21021) {
@@ -1139,7 +1190,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_socialapp_core_checksum_func_resume_session() and 0xFFFF) != 1809) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_socialapp_core_checksum_func_sign_in() and 0xFFFF) != 55155) {
+    if ((lib.uniffi_socialapp_core_checksum_func_seal_identity() and 0xFFFF) != 863) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_func_sign_in() and 0xFFFF) != 45023) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_answer_invite() and 0xFFFF) != 24693) {
@@ -1196,7 +1250,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_socialapp_core_checksum_method_account_edit_message() and 0xFFFF) != 58881) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_socialapp_core_checksum_method_account_export_chat() and 0xFFFF) != 3696) {
+    if ((lib.uniffi_socialapp_core_checksum_method_account_export_chat() and 0xFFFF) != 5127) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_export_mail() and 0xFFFF) != 40403) {
@@ -1304,6 +1358,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_socialapp_core_checksum_method_account_write_post() and 0xFFFF) != 7440) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_socialapp_core_checksum_method_questions_answer() and 0xFFFF) != 40164) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
 }
 
 /**
@@ -1361,6 +1418,95 @@ internal suspend fun<T, F, E: kotlin.Exception> uniffiRustCallAsync(
         freeFunc(rustFuture)
     }
 }
+internal inline fun<T> uniffiTraitInterfaceCallAsync(
+    crossinline makeCall: suspend () -> T,
+    crossinline handleSuccess: (T) -> Unit,
+    crossinline handleError: (UniffiRustCallStatus.ByValue) -> Unit,
+    uniffiOutDroppedCallback: UniffiForeignFutureDroppedCallbackStruct,
+) {
+    // Using `GlobalScope` is labeled as a "delicate API" and generally discouraged in Kotlin programs, since it breaks structured concurrency.
+    // However, our parent task is a Rust future, so we're going to need to break structure concurrency in any case.
+    //
+    // Uniffi does its best to support structured concurrency across the FFI.
+    // If the Rust future is dropped, `uniffiForeignFutureDroppedCallbackImpl` is called, which will cancel the Kotlin coroutine if it's still running.
+    @OptIn(DelicateCoroutinesApi::class)
+    val job = GlobalScope.launch coroutineBlock@ {
+        // Note: it's important we call either `handleSuccess` or `handleError` exactly once.  Each
+        // call consumes an Arc reference, which means there should be no possibility of a double
+        // call.  The following code is structured so that will will never call both `handleSuccess`
+        // and `handleError`, even in the face of weird exceptions.
+        //
+        // In extreme circumstances we may not call either, for example if we fail to make the JNA
+        // call to `handleSuccess`.  This means we will leak the Arc reference, which is better than
+        // double-freeing it.
+        val callResult = try {
+            makeCall()
+        } catch(e: kotlin.Exception) {
+            handleError(
+                UniffiRustCallStatus.create(
+                    UNIFFI_CALL_UNEXPECTED_ERROR,
+                    FfiConverterString.lower(e.toString()),
+                )
+            )
+            return@coroutineBlock
+        }
+        handleSuccess(callResult)
+    }
+    val handle = uniffiForeignFutureHandleMap.insert(job)
+    uniffiOutDroppedCallback.uniffiSetValue(UniffiForeignFutureDroppedCallbackStruct(handle, uniffiForeignFutureDroppedCallbackImpl))
+}
+
+internal inline fun<T, reified E: Throwable> uniffiTraitInterfaceCallAsyncWithError(
+    crossinline makeCall: suspend () -> T,
+    crossinline handleSuccess: (T) -> Unit,
+    crossinline handleError: (UniffiRustCallStatus.ByValue) -> Unit,
+    crossinline lowerError: (E) -> RustBuffer.ByValue,
+    uniffiOutDroppedCallback: UniffiForeignFutureDroppedCallbackStruct,
+) {
+    // See uniffiTraitInterfaceCallAsync for details on `DelicateCoroutinesApi`
+    @OptIn(DelicateCoroutinesApi::class)
+    val job = GlobalScope.launch coroutineBlock@ {
+        // See the note in uniffiTraitInterfaceCallAsync for details on `handleSuccess` and
+        // `handleError`.
+        val callResult = try {
+            makeCall()
+        } catch(e: kotlin.Exception) {
+            if (e is E) {
+                handleError(
+                    UniffiRustCallStatus.create(
+                        UNIFFI_CALL_ERROR,
+                        lowerError(e),
+                    )
+                )
+            } else {
+                handleError(
+                    UniffiRustCallStatus.create(
+                        UNIFFI_CALL_UNEXPECTED_ERROR,
+                        FfiConverterString.lower(e.toString()),
+                    )
+                )
+            }
+            return@coroutineBlock
+        }
+        handleSuccess(callResult)
+    }
+    val handle = uniffiForeignFutureHandleMap.insert(job)
+    uniffiOutDroppedCallback.uniffiSetValue(UniffiForeignFutureDroppedCallbackStruct(handle, uniffiForeignFutureDroppedCallbackImpl))
+}
+
+internal val uniffiForeignFutureHandleMap = UniffiHandleMap<Job>()
+
+internal object uniffiForeignFutureDroppedCallbackImpl: UniffiForeignFutureDroppedCallback {
+    override fun callback(handle: Long) {
+        val job = uniffiForeignFutureHandleMap.remove(handle)
+        if (!job.isCompleted) {
+            job.cancel()
+        }
+    }
+}
+
+// For testing
+public fun uniffiForeignFutureHandleCount() = uniffiForeignFutureHandleMap.size
 
 // Public interface members begin here.
 
@@ -1439,7 +1585,38 @@ object UniffiWithHandle
  *
  * @suppress
  * */
-object NoHandle
+object NoHandle// Magic number for the Rust proxy to call using the same mechanism as every other method,
+// to free the callback once it's dropped by Rust.
+internal const val IDX_CALLBACK_FREE = 0
+// Callback return codes
+internal const val UNIFFI_CALLBACK_SUCCESS = 0
+internal const val UNIFFI_CALLBACK_ERROR = 1
+internal const val UNIFFI_CALLBACK_UNEXPECTED_ERROR = 2
+
+/**
+ * @suppress
+ */
+public abstract class FfiConverterCallbackInterface<CallbackInterface: Any>: FfiConverter<CallbackInterface, Long> {
+    internal val handleMap = UniffiHandleMap<CallbackInterface>()
+
+    internal fun drop(handle: Long) {
+        handleMap.remove(handle)
+    }
+
+    override fun lift(value: Long): CallbackInterface {
+        return handleMap.get(value)
+    }
+
+    override fun read(buf: ByteBuffer) = lift(buf.getLong())
+
+    override fun lower(value: CallbackInterface) = handleMap.insert(value)
+
+    override fun allocationSize(value: CallbackInterface) = 8UL
+
+    override fun write(value: CallbackInterface, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
 /**
  * The cleaner interface for Object finalization code to run.
  * This is the entry point to any implementation that we're using.
@@ -1830,7 +2007,7 @@ public interface AccountInterface {
     
     suspend fun `editMessage`(`id`: kotlin.String, `messageId`: kotlin.String, `text`: kotlin.String)
     
-    suspend fun `exportChat`(`id`: kotlin.String, `password`: kotlin.String): kotlin.ByteArray
+    suspend fun `exportChat`(`id`: kotlin.String, `password`: kotlin.String): ChatExport
     
     suspend fun `exportMail`(`id`: kotlin.String, `password`: kotlin.String): kotlin.ByteArray
     
@@ -2419,7 +2596,7 @@ open class Account: Disposable, AutoCloseable, AccountInterface
     
     @Throws(CoreException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-    override suspend fun `exportChat`(`id`: kotlin.String, `password`: kotlin.String) : kotlin.ByteArray {
+    override suspend fun `exportChat`(`id`: kotlin.String, `password`: kotlin.String) : ChatExport {
         return uniffiRustCallAsync(
         callWithHandle { uniffiHandle ->
             UniffiLib.uniffi_socialapp_core_fn_method_account_export_chat(
@@ -2433,7 +2610,7 @@ open class Account: Disposable, AutoCloseable, AccountInterface
         { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
         { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
         // lift function
-        { FfiConverterByteArray.lift(it) },
+        { FfiConverterTypeChatExport.lift(it) },
         // Error FFI converter
         CoreException.ErrorHandler,
     )
@@ -3276,6 +3453,357 @@ public object FfiConverterTypeAccount: FfiConverter<Account, Long> {
 }
 
 
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+public interface Questions {
+    
+    /**
+     * The user's answer, or `None` when they cancel.
+     */
+    suspend fun `answer`(`question`: ServerQuestion): kotlin.String?
+    
+    companion object
+}
+
+open class QuestionsImpl: Disposable, AutoCloseable, Questions
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_socialapp_core_fn_free_questions(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_socialapp_core_fn_clone_questions(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+    
+    /**
+     * The user's answer, or `None` when they cancel.
+     */
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `answer`(`question`: ServerQuestion) : kotlin.String? {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_questions_answer(
+                uniffiHandle,
+                
+        FfiConverterTypeServerQuestion.lower(`question`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterOptionalString.lift(it) },
+        // Error FFI converter
+        UniffiNullRustCallStatusErrorHandler,
+    )
+    }
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+
+// Put the implementation in an object so we don't pollute the top-level namespace
+internal object uniffiCallbackInterfaceQuestions {
+    internal object `answer`: UniffiCallbackInterfaceQuestionsMethod0 {
+        override fun callback(`uniffiHandle`: Long,`question`: RustBuffer.ByValue,`uniffiFutureCallback`: UniffiForeignFutureCompleteRustBuffer,`uniffiCallbackData`: Long,`uniffiOutDroppedCallback`: UniffiForeignFutureDroppedCallbackStruct,) {
+            val uniffiObj = FfiConverterTypeQuestions.handleMap.get(uniffiHandle)
+            val makeCall = suspend { ->
+                uniffiObj.`answer`(
+                    FfiConverterTypeServerQuestion.lift(`question`),
+                )
+            }
+            val uniffiHandleSuccess = { returnValue: kotlin.String? ->
+                val uniffiResult = UniffiForeignFutureResultRustBuffer.UniffiByValue(
+                    FfiConverterOptionalString.lower(returnValue),
+                    UniffiRustCallStatus.ByValue()
+                )
+                uniffiResult.write()
+                uniffiFutureCallback.callback(uniffiCallbackData, uniffiResult)
+            }
+            val uniffiHandleError = { callStatus: UniffiRustCallStatus.ByValue ->
+                uniffiFutureCallback.callback(
+                    uniffiCallbackData,
+                    UniffiForeignFutureResultRustBuffer.UniffiByValue(
+                        RustBuffer.ByValue(),
+                        callStatus,
+                    ),
+                )
+            }
+            uniffiTraitInterfaceCallAsync(
+                makeCall,
+                uniffiHandleSuccess,
+                uniffiHandleError,
+                uniffiOutDroppedCallback
+            )
+        }
+    }
+
+    internal object uniffiFree: UniffiCallbackInterfaceFree {
+        override fun callback(handle: Long) {
+            FfiConverterTypeQuestions.handleMap.remove(handle)
+        }
+    }
+
+    internal object uniffiClone: UniffiCallbackInterfaceClone {
+        override fun callback(handle: Long): Long {
+            return FfiConverterTypeQuestions.handleMap.clone(handle)
+        }
+    }
+
+    internal var vtable = UniffiVTableCallbackInterfaceQuestions.UniffiByValue(
+        uniffiFree,
+        uniffiClone,
+        `answer`,
+    )
+
+    // Registers the foreign callback with the Rust side.
+    // This method is generated for each callback interface.
+    internal fun register(lib: UniffiLib) {
+        lib.uniffi_socialapp_core_fn_init_callback_vtable_questions(vtable)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeQuestions: FfiConverter<Questions, Long> {
+    internal val handleMap = UniffiHandleMap<Questions>()
+
+    override fun lower(value: Questions): Long {
+        if (value is QuestionsImpl) {
+             // Rust-implemented object.  Clone the handle and return it
+            return value.uniffiCloneHandle()
+         } else {
+            // Kotlin object, generate a new vtable handle and return that.
+            return handleMap.insert(value)
+         }
+    }
+
+    override fun lift(value: Long): Questions {
+        if ((value and 1.toLong()) == 0.toLong()) {
+            // Rust-generated handle, construct a new class that uses the handle to implement the
+            // interface
+            return QuestionsImpl(UniffiWithHandle, value)
+        } else {
+            // Kotlin-generated handle, get the object from the handle map
+            return handleMap.remove(value)
+        }
+    }
+
+    override fun read(buf: ByteBuffer): Questions {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: Questions) = 8UL
+
+    override fun write(value: Questions, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
 
 data class AccountProfile (
     var `address`: kotlin.String
@@ -3544,6 +4072,81 @@ public object FfiConverterTypeChatAttachment: FfiConverterRustBuffer<ChatAttachm
             FfiConverterInt.write(value.`height`, buf)
             FfiConverterLong.write(value.`durationMs`, buf)
             FfiConverterByteArray.write(value.`placeholder`, buf)
+    }
+}
+
+
+
+/**
+ * A chat as a file, and what it lacks.
+ */
+data class ChatExport (
+    var `data`: kotlin.ByteArray
+    , 
+    var `messages`: kotlin.UInt
+    , 
+    /**
+     * When the oldest and the newest message were sent.
+     */
+    var `from`: kotlin.Long
+    , 
+    var `to`: kotlin.Long
+    , 
+    /**
+     * Whether there may be older messages than the file has.
+     */
+    var `olderMissing`: kotlin.Boolean
+    , 
+    var `missingFiles`: kotlin.UInt
+    , 
+    /**
+     * Messages left out because their author could not be verified.
+     */
+    var `unproven`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeChatExport: FfiConverterRustBuffer<ChatExport> {
+    override fun read(buf: ByteBuffer): ChatExport {
+        return ChatExport(
+            FfiConverterByteArray.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ChatExport) = (
+            FfiConverterByteArray.allocationSize(value.`data`) +
+            FfiConverterUInt.allocationSize(value.`messages`) +
+            FfiConverterLong.allocationSize(value.`from`) +
+            FfiConverterLong.allocationSize(value.`to`) +
+            FfiConverterBoolean.allocationSize(value.`olderMissing`) +
+            FfiConverterUInt.allocationSize(value.`missingFiles`) +
+            FfiConverterUInt.allocationSize(value.`unproven`)
+    )
+
+    override fun write(value: ChatExport, buf: ByteBuffer) {
+            FfiConverterByteArray.write(value.`data`, buf)
+            FfiConverterUInt.write(value.`messages`, buf)
+            FfiConverterLong.write(value.`from`, buf)
+            FfiConverterLong.write(value.`to`, buf)
+            FfiConverterBoolean.write(value.`olderMissing`, buf)
+            FfiConverterUInt.write(value.`missingFiles`, buf)
+            FfiConverterUInt.write(value.`unproven`, buf)
     }
 }
 
@@ -4230,6 +4833,50 @@ public object FfiConverterTypeRegistration: FfiConverterRustBuffer<Registration>
 
 
 
+/**
+ * What a server asks the user before it lets a session in.
+ */
+data class ServerQuestion (
+    var `kind`: QuestionKind
+    , 
+    /**
+     * Whether the last answer was refused.
+     */
+    var `refused`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeServerQuestion: FfiConverterRustBuffer<ServerQuestion> {
+    override fun read(buf: ByteBuffer): ServerQuestion {
+        return ServerQuestion(
+            FfiConverterTypeQuestionKind.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ServerQuestion) = (
+            FfiConverterTypeQuestionKind.allocationSize(value.`kind`) +
+            FfiConverterBoolean.allocationSize(value.`refused`)
+    )
+
+    override fun write(value: ServerQuestion, buf: ByteBuffer) {
+            FfiConverterTypeQuestionKind.write(value.`kind`, buf)
+            FfiConverterBoolean.write(value.`refused`, buf)
+    }
+}
+
+
+
 data class SpaceDetails (
     var `address`: kotlin.String
     , 
@@ -4448,6 +5095,50 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
     }
 
 }
+
+
+
+
+enum class QuestionKind {
+    
+    /**
+     * The account's password.
+     */
+    PASSWORD,
+    /**
+     * A password for the account, which its server requires.
+     */
+    NEW_PASSWORD,
+    /**
+     * A one-time code from the user's authenticator app.
+     */
+    CODE;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeQuestionKind: FfiConverterRustBuffer<QuestionKind> {
+    override fun read(buf: ByteBuffer) = try {
+        QuestionKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: QuestionKind) = 4UL
+
+    override fun write(value: QuestionKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
 
 
 
@@ -4880,16 +5571,34 @@ public object FfiConverterSequenceTypeTrafficPart: FfiConverterRustBuffer<List<T
 
 
 
+        /**
+         * The system's file dialog, for a file to open or, with a `save_as` name, to save. `None` when it is cancelled.
+         * `window` is the handle of the window it belongs to, or 0. Only on Windows, where Java's own dialog is the old one.
+         */
+    @Throws(CoreException::class) fun `chooseFile`(`title`: kotlin.String, `saveAs`: kotlin.String?, `window`: kotlin.Long): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_socialapp_core_fn_func_choose_file(
+    
+        
+        FfiConverterString.lower(`title`),
+        FfiConverterOptionalString.lower(`saveAs`),
+        FfiConverterLong.lower(`window`),_status)
+}
+    )
+    }
+    
+
     @Throws(CoreException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-     suspend fun `completeRegistration`(`key`: kotlin.ByteArray, `password`: kotlin.String, `recovery`: kotlin.String, `directory`: kotlin.String, `dnsMocks`: kotlin.String) : Account {
+     suspend fun `completeRegistration`(`key`: kotlin.ByteArray, `recovery`: kotlin.String, `directory`: kotlin.String, `dnsMocks`: kotlin.String, `questions`: Questions) : Account {
         return uniffiRustCallAsync(
         UniffiLib.uniffi_socialapp_core_fn_func_complete_registration(
         FfiConverterByteArray.lower(`key`),
-        FfiConverterString.lower(`password`),
         FfiConverterString.lower(`recovery`),
         FfiConverterString.lower(`directory`),
-        FfiConverterString.lower(`dnsMocks`),),
+        FfiConverterString.lower(`dnsMocks`),
+        FfiConverterTypeQuestions.lower(`questions`),),
         { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_u64(future, callback, continuation) },
         { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_u64(future, continuation) },
         { future -> UniffiLib.ffi_socialapp_core_rust_future_free_u64(future) },
@@ -4899,6 +5608,23 @@ public object FfiConverterSequenceTypeTrafficPart: FfiConverterRustBuffer<List<T
         CoreException.ErrorHandler,
     )
     }
+
+        /**
+         * The key that seals the session saved in `directory`, from the system keychain. `None` when there is none and
+         * `create` is off. Fails when the keychain can't be used. Android keeps this key itself.
+         */
+    @Throws(CoreException::class) fun `deviceKey`(`directory`: kotlin.String, `create`: kotlin.Boolean): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_socialapp_core_fn_func_device_key(
+    
+        
+        FfiConverterString.lower(`directory`),
+        FfiConverterBoolean.lower(`create`),_status)
+}
+    )
+    }
+    
 
     @Throws(CoreException::class) fun `inspectPortableFile`(`bytes`: kotlin.ByteArray, `password`: kotlin.String): PortablePreview {
             return FfiConverterTypePortablePreview.lift(
@@ -4915,11 +5641,10 @@ public object FfiConverterSequenceTypeTrafficPart: FfiConverterRustBuffer<List<T
 
     @Throws(CoreException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-     suspend fun `prepareRegistration`(`address`: kotlin.String, `password`: kotlin.String, `directory`: kotlin.String, `dnsMocks`: kotlin.String) : Registration {
+     suspend fun `prepareRegistration`(`address`: kotlin.String, `directory`: kotlin.String, `dnsMocks`: kotlin.String) : Registration {
         return uniffiRustCallAsync(
         UniffiLib.uniffi_socialapp_core_fn_func_prepare_registration(
         FfiConverterString.lower(`address`),
-        FfiConverterString.lower(`password`),
         FfiConverterString.lower(`directory`),
         FfiConverterString.lower(`dnsMocks`),),
         { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
@@ -4969,15 +5694,32 @@ public object FfiConverterSequenceTypeTrafficPart: FfiConverterRustBuffer<List<T
     )
     }
 
+        /**
+         * An identity file sealed under a passphrase, or open when it is empty.
+         */
+    @Throws(CoreException::class) fun `sealIdentity`(`key`: kotlin.ByteArray, `password`: kotlin.String): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_socialapp_core_fn_func_seal_identity(
+    
+        
+        FfiConverterByteArray.lower(`key`),
+        FfiConverterString.lower(`password`),_status)
+}
+    )
+    }
+    
+
     @Throws(CoreException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-     suspend fun `signIn`(`key`: kotlin.ByteArray, `password`: kotlin.String, `directory`: kotlin.String, `dnsMocks`: kotlin.String) : Account {
+     suspend fun `signIn`(`key`: kotlin.ByteArray, `password`: kotlin.String, `directory`: kotlin.String, `dnsMocks`: kotlin.String, `questions`: Questions) : Account {
         return uniffiRustCallAsync(
         UniffiLib.uniffi_socialapp_core_fn_func_sign_in(
         FfiConverterByteArray.lower(`key`),
         FfiConverterString.lower(`password`),
         FfiConverterString.lower(`directory`),
-        FfiConverterString.lower(`dnsMocks`),),
+        FfiConverterString.lower(`dnsMocks`),
+        FfiConverterTypeQuestions.lower(`questions`),),
         { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_u64(future, callback, continuation) },
         { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_u64(future, continuation) },
         { future -> UniffiLib.ffi_socialapp_core_rust_future_free_u64(future) },

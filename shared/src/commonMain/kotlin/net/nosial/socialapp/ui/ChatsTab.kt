@@ -47,7 +47,6 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Mic
@@ -85,7 +84,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -117,6 +115,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.nosial.socialapp.model.ChatAttachment
+import net.nosial.socialapp.model.ChatExport
 import net.nosial.socialapp.model.ChatMessage
 import net.nosial.socialapp.model.Conversation
 import net.nosial.socialapp.model.SocialAccount
@@ -130,10 +129,25 @@ import net.nosial.socialapp.theme.SocialColors
 /** Longest side of an image shown in a message bubble. */
 private const val BUBBLE_IMAGE_SIDE = 1280
 
-/** Downloaded attachments up to this size stay in memory while the account is open. */
+/** Downloaded attachments up to this size may stay in memory while the account is open. */
 private const val KEPT_FILE_SIZE = 4 * 1024 * 1024
 
+/** What decoded images and downloaded files may take up in memory. */
+private const val IMAGE_BUDGET = 96L * 1024 * 1024
+private const val FILE_BUDGET = 32L * 1024 * 1024
+
 private val QuickEmojis = listOf("👍", "❤️", "😂", "🎉", "😮", "🙏")
+
+private fun counted(count: Int, what: String) = if (count == 1) "1 $what" else "$count ${what}s"
+
+private fun ChatExport.contents(): String =
+    "${counted(messages, "message")} from ${PlatformEnv.formatTimestamp(from)} to ${PlatformEnv.formatTimestamp(to)}"
+
+internal fun ChatExport.gaps(): List<String> = buildList {
+    if (olderMissing) add("Older messages may be missing.")
+    if (missingFiles > 0) add("${counted(missingFiles, "attachment")} could not be included.")
+    if (unproven > 0) add("${counted(unproven, "message")} left out, because the author could not be verified.")
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -171,14 +185,15 @@ fun ChatsTab(
     var generation by remember { mutableIntStateOf(0) }
 
     // Session cache for decoded bubble images and small downloaded files
-    val imageCache = remember(account) { mutableStateMapOf<String, ImageBitmap>() }
-    val rawBytesCache = remember(account) { mutableStateMapOf<String, ByteArray>() }
+    val imageCache = remember(account) { MediaCache<ImageBitmap>(IMAGE_BUDGET) { it.width * it.height * 4L } }
+    val rawBytesCache = remember(account) { MediaCache<ByteArray>(FILE_BUDGET) { it.size.toLong() } }
 
     var showNewChatSheet by remember { mutableStateOf(false) }
     var showDirectPrompt by remember { mutableStateOf(false) }
     var showCreateGroupDialog by remember { mutableStateOf(false) }
     var sheetMessage by remember { mutableStateOf<ChatMessage?>(null) }
     var exportTarget by remember { mutableStateOf<Conversation?>(null) }
+    var exportGaps by remember { mutableStateOf<String?>(null) }
     var infoChat by remember { mutableStateOf<Conversation?>(null) }
     var infoGroupDetails by remember { mutableStateOf<SpaceDetails?>(null) }
     var viewerImage by remember { mutableStateOf<Pair<Conversation, ChatAttachment>?>(null) }
@@ -581,7 +596,7 @@ fun ChatsTab(
             val listState = rememberLazyListState()
 
             Scaffold(
-                containerColor = SocialColors.SurfaceBg,
+                containerColor = SocialColors.BarBg,
                 topBar = {
                     TopAppBar(
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = SocialColors.BarBg),
@@ -620,6 +635,7 @@ fun ChatsTab(
                                     Text(
                                         text = if (chat.isGroup) chat.peer else chat.state,
                                         fontSize = 12.sp,
+                                        fontWeight = FontWeight.Normal,
                                         color = SocialColors.TextMuted,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -628,28 +644,6 @@ fun ChatsTab(
                             }
                         },
                         actions = {
-                            IconButton(
-                                onClick = {
-                                    scope.launch {
-                                        loadMessagesFor(chat, showLoading = true)
-                                    }
-                                },
-                            ) {
-                                Icon(Icons.Outlined.Refresh, contentDescription = "Refresh")
-                            }
-                            IconButton(
-                                onClick = {
-                                    infoChat = chat
-                                    infoGroupDetails = null
-                                    if (chat.isGroup) {
-                                        scope.launch {
-                                            infoGroupDetails = runCatching { account.groupDetails(chat.id) }.getOrNull()
-                                        }
-                                    }
-                                },
-                            ) {
-                                Icon(Icons.Outlined.Info, contentDescription = "Details")
-                            }
                             Box {
                                 IconButton(onClick = { overflowOpen = true }) {
                                     Icon(Icons.Outlined.MoreVert, contentDescription = "More")
@@ -669,6 +663,13 @@ fun ChatsTab(
                                                     infoGroupDetails = runCatching { account.groupDetails(chat.id) }.getOrNull()
                                                 }
                                             }
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Refresh") },
+                                        onClick = {
+                                            overflowOpen = false
+                                            scope.launch { loadMessagesFor(chat, showLoading = true) }
                                         },
                                     )
                                     DropdownMenuItem(
@@ -713,7 +714,7 @@ fun ChatsTab(
                             }
                         }
                     }
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth().background(SocialColors.SurfaceBg)) {
                         when {
                             loadingMessages && messages.isEmpty() -> {
                                 Column(
@@ -853,8 +854,8 @@ fun ChatsTab(
 
                     Surface(color = SocialColors.BarBg, modifier = Modifier.fillMaxWidth()) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.Bottom,
                         ) {
                             if (editingMessage == null) {
                                 IconButton(
@@ -868,13 +869,11 @@ fun ChatsTab(
                                     )
                                 }
                             }
-                            OutlinedTextField(
+                            ComposerField(
                                 value = composer,
                                 onValueChange = { composer = it },
-                                placeholder = { Text("Message") },
+                                hint = "Message",
                                 readOnly = busy,
-                                maxLines = 5,
-                                shape = RoundedCornerShape(22.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("chat_composer")
@@ -891,17 +890,12 @@ fun ChatsTab(
                                     },
                             )
                             Spacer(Modifier.width(4.dp))
-                            IconButton(
+                            SendButton(
                                 enabled = !busy && composer.trim().isNotEmpty(),
+                                description = "Send",
                                 onClick = { sendCurrentMessage() },
                                 modifier = Modifier.testTag("chat_send_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.Send,
-                                    contentDescription = "Send",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
+                            )
                         }
                     }
                 }
@@ -1098,7 +1092,13 @@ fun ChatsTab(
     exportTarget?.let { chat ->
         TextPromptDialog(
             title = "Export chat",
+            message = if (chat.isGroup) {
+                "Saves the group’s messages and attachments to a file."
+            } else {
+                "Saves the messages this device has, with their attachments, to a file."
+            },
             label = "Passphrase (optional)",
+            confirmFieldLabel = "Confirm passphrase",
             obscure = true,
             confirmLabel = "Export",
             onDismiss = { exportTarget = null },
@@ -1106,14 +1106,28 @@ fun ChatsTab(
                 exportTarget = null
                 scope.launch {
                     runCatching { account.exportChat(chat.id, pass) }
-                        .onSuccess { bytes ->
+                        .onSuccess { export ->
                             val safe = chat.title.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-                            val saved = saveFile("$safe.sbchat", bytes, onToast)
-                            if (saved != null) onToast("Exported chat to $saved")
+                            val saved = saveFile("$safe.sbchat", export.data, onToast) ?: return@onSuccess
+                            val gaps = export.gaps()
+                            if (gaps.isEmpty()) {
+                                onToast("Exported ${export.contents()} to $saved")
+                            } else {
+                                exportGaps = "The file has ${export.contents()}.\n\n" + gaps.joinToString("\n")
+                            }
                         }
                         .onFailure { e -> onToast("Export failed: ${e.message}") }
                 }
             },
+        )
+    }
+
+    exportGaps?.let { gaps ->
+        AlertDialog(
+            onDismissRequest = { exportGaps = null },
+            title = { Text("The export is incomplete") },
+            text = { Text(gaps) },
+            confirmButton = { Button(onClick = { exportGaps = null }) { Text("Close") } },
         )
     }
 
@@ -1218,7 +1232,7 @@ private fun MessageBubbleRow(
     quoted: ChatMessage?,
     bubbleMe: Color,
     accent: Color,
-    imageCache: Map<String, ImageBitmap>,
+    imageCache: MediaCache<ImageBitmap>,
     loadChatImage: suspend (String, String) -> ImageBitmap?,
     onOpenSheet: () -> Unit,
     onReact: (String) -> Unit,
@@ -1229,7 +1243,9 @@ private fun MessageBubbleRow(
 ) {
     val alignment = if (msg.mine) Alignment.End else Alignment.Start
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = if (msg.mine) 44.dp else 0.dp, end = if (msg.mine) 0.dp else 44.dp),
         horizontalAlignment = alignment,
     ) {
         Column(
@@ -1283,15 +1299,10 @@ private fun MessageBubbleRow(
                             modifier = Modifier
                                 .padding(bottom = 6.dp)
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(Color.White.copy(alpha = 0.08f)),
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .startLine(accent, 3.dp),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(3.dp)
-                                    .height(38.dp)
-                                    .background(accent),
-                            )
-                            Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                            Column(modifier = Modifier.padding(start = 11.dp, end = 10.dp, top = 4.dp, bottom = 5.dp)) {
                                 Text(
                                     text = quoted.author,
                                     fontSize = 12.sp,
@@ -1367,10 +1378,10 @@ private fun MessageBubbleRow(
                         )
                     }
 
-                    Spacer(Modifier.height(3.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.align(Alignment.End),
                     ) {
                         if (msg.pinned) {
                             Icon(
@@ -1420,7 +1431,7 @@ private fun MessageBubbleRow(
 private fun ChatAttachmentView(
     chatId: String,
     attachment: ChatAttachment,
-    imageCache: Map<String, ImageBitmap>,
+    imageCache: MediaCache<ImageBitmap>,
     loadImage: suspend (String, String) -> ImageBitmap?,
     onOpenImage: () -> Unit,
     onDownload: () -> Unit,
@@ -1431,14 +1442,14 @@ private fun ChatAttachmentView(
         "image" -> {
             val targetId = attachment.previewId.ifBlank { attachment.fileId }
             val cacheKey = "$chatId:$targetId"
-            val loaded = imageCache[cacheKey]
+            var loaded by remember(cacheKey) { mutableStateOf(imageCache[cacheKey]) }
             val placeholder = remember(attachment.fileId, attachment.placeholder.size) {
                 if (attachment.placeholder.isNotEmpty()) PlatformEnv.decodeImage(attachment.placeholder, BUBBLE_IMAGE_SIDE) else null
             }
             var loading by remember(cacheKey) { mutableStateOf(loaded == null) }
 
             LaunchedEffect(cacheKey) {
-                loadImage(chatId, targetId)
+                loaded = loadImage(chatId, targetId)
                 loading = false
             }
 
@@ -1510,10 +1521,11 @@ private fun ChatAttachmentView(
             val placeholder = remember(attachment.fileId, attachment.placeholder.size) {
                 if (attachment.placeholder.isNotEmpty()) PlatformEnv.decodeImage(attachment.placeholder, BUBBLE_IMAGE_SIDE) else null
             }
+            var preview by remember(cacheKey) { mutableStateOf(imageCache[cacheKey]) }
             LaunchedEffect(cacheKey) {
-                if (previewId.isNotBlank()) loadImage(chatId, previewId)
+                if (previewId.isNotBlank()) preview = loadImage(chatId, previewId)
             }
-            val shown = imageCache[cacheKey] ?: placeholder
+            val shown = preview ?: placeholder
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = Color(0xFF161616),
@@ -1705,7 +1717,7 @@ private fun ChatAttachmentView(
 private fun ImageViewerDialog(
     chat: Conversation,
     attachment: ChatAttachment,
-    imageCache: Map<String, ImageBitmap>,
+    imageCache: MediaCache<ImageBitmap>,
     loadBytes: suspend (String, String) -> ByteArray?,
     onSave: () -> Unit,
     onDismiss: () -> Unit,

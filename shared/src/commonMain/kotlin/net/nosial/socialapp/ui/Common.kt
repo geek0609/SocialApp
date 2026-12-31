@@ -1,5 +1,11 @@
 package net.nosial.socialapp.ui
 
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -35,6 +41,8 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -273,6 +281,58 @@ fun SearchPill(
     }
 }
 
+/** The field for a chat message or a comment: one line high, growing up to five. */
+@Composable
+internal fun ComposerField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    hint: String,
+    modifier: Modifier = Modifier,
+    readOnly: Boolean = false,
+) {
+    val style = MaterialTheme.typography.bodyLarge.copy(color = SocialColors.TextPrimary, fontSize = 15.sp)
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        readOnly = readOnly,
+        maxLines = 5,
+        textStyle = style,
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        modifier = modifier,
+        decorationBox = { field ->
+            Box(
+                modifier = Modifier
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(SocialColors.BubbleOther)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (value.isEmpty()) Text(hint, style = style, color = SocialColors.TextMuted, maxLines = 1)
+                field()
+            }
+        },
+    )
+}
+
+@Composable
+internal fun SendButton(enabled: Boolean, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    IconButton(
+        enabled = enabled,
+        onClick = onClick,
+        colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+        modifier = modifier,
+    ) {
+        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = description)
+    }
+}
+
+/** A vertical line along the start of a reply or quote, as high as what it belongs to. */
+internal fun Modifier.startLine(color: Color, width: Dp): Modifier = drawBehind {
+    drawRect(color, size = Size(width.toPx(), size.height))
+}
+
 @Composable
 fun EmptyView(
     icon: ImageVector,
@@ -357,6 +417,11 @@ fun ResizableSplitPane(
 ) {
     val uiSettings = LocalAppUiSettings.current
     val density = LocalDensity.current
+
+    DisposableEffect(wide, showDetail) {
+        uiSettings.detailOpen = !wide && showDetail
+        onDispose { uiSettings.detailOpen = false }
+    }
 
     var maxMaster by remember { mutableFloatStateOf(MAX_MASTER_PANE_WIDTH_DP) }
     Row(
@@ -446,17 +511,27 @@ internal fun PassphraseField(
     state: TextFieldState,
     label: String,
     enabled: Boolean = true,
+    imeAction: ImeAction = ImeAction.Done,
     onDone: (() -> Unit)? = null,
 ) {
+    var shown by remember { mutableStateOf(false) }
     OutlinedSecureTextField(
         state = state,
         label = { Text(label) },
         enabled = enabled,
-        textObfuscationMode = TextObfuscationMode.Hidden,
+        textObfuscationMode = if (shown) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
+        trailingIcon = {
+            IconButton(onClick = { shown = !shown }) {
+                Icon(
+                    if (shown) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                    contentDescription = if (shown) "Hide" else "Show",
+                )
+            }
+        },
         keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.Password,
             autoCorrectEnabled = false,
-            imeAction = ImeAction.Done,
+            imeAction = imeAction,
         ),
         onKeyboardAction = { defaultAction ->
             if (onDone != null) onDone() else defaultAction()
@@ -465,10 +540,35 @@ internal fun PassphraseField(
     )
 }
 
+/** A new passphrase and its confirmation. Check [matches] before using it. */
+@Composable
+internal fun NewPassphraseFields(
+    state: TextFieldState,
+    confirmation: TextFieldState,
+    label: String,
+    confirmLabel: String = "Confirm passphrase",
+    enabled: Boolean = true,
+    onDone: (() -> Unit)? = null,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PassphraseField(state, label, enabled, imeAction = ImeAction.Next)
+        PassphraseField(confirmation, confirmLabel, enabled, onDone = onDone)
+        if (confirmation.text.isNotEmpty() && !confirmation.matches(state)) {
+            Text("The two don’t match.", color = SocialColors.Danger, fontSize = 13.sp)
+        }
+    }
+}
+
+internal fun TextFieldState.matches(other: TextFieldState): Boolean = text.toString() == other.text.toString()
+
+/** With [confirmFieldLabel], what is typed has to be typed twice. */
 @Composable
 fun TextPromptDialog(
     title: String,
     label: String,
+    message: String? = null,
+    confirmFieldLabel: String? = null,
+    minLength: Int = 0,
     hint: String = "",
     initial: String = "",
     confirmLabel: String = "Save",
@@ -480,15 +580,23 @@ fun TextPromptDialog(
     onConfirm: (String) -> Unit,
 ) {
     val state = remember(initial, obscure) { TextFieldState(initial) }
+    val confirmation = remember(initial, obscure) { TextFieldState() }
+    fun ready() = !busy && state.text.length >= minLength && (confirmFieldLabel == null || confirmation.matches(state))
     fun submit() {
-        if (!busy) onConfirm(state.text.toString())
+        if (ready()) onConfirm(state.text.toString())
     }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
             Column {
-                if (obscure) {
+                if (message != null) {
+                    Text(message, color = SocialColors.TextMuted, fontSize = 13.sp)
+                    Spacer(Modifier.height(10.dp))
+                }
+                if (confirmFieldLabel != null) {
+                    NewPassphraseFields(state, confirmation, label, confirmFieldLabel, enabled = !busy, onDone = ::submit)
+                } else if (obscure) {
                     PassphraseField(state, label, enabled = !busy, onDone = ::submit)
                 } else {
                     OutlinedTextField(
@@ -509,7 +617,7 @@ fun TextPromptDialog(
             }
         },
         confirmButton = {
-            Button(enabled = !busy, onClick = ::submit) {
+            Button(enabled = ready(), onClick = ::submit) {
                 Text(confirmLabel)
             }
         },

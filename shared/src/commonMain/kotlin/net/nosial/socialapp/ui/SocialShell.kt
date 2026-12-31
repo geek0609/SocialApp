@@ -1,5 +1,9 @@
 package net.nosial.socialapp.ui
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,12 +15,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Contacts
@@ -57,7 +62,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -130,10 +134,16 @@ fun SocialShell(
     }
 
     LaunchedEffect(account, session) {
+        var failed = false
         while (true) {
-            withContext(Dispatchers.Default) {
-                runCatching { session.syncIfRenewed(account) }
-            }
+            withContext(Dispatchers.Default) { runCatching { session.syncIfRenewed(account) } }
+                .onSuccess { failed = false }
+                .onFailure {
+                    if (!failed) {
+                        scope.launch { snackbar.showSnackbar("Could not update the saved session. You may have to sign in again next time.") }
+                    }
+                    failed = true
+                }
             delay(30_000)
         }
     }
@@ -225,12 +235,15 @@ fun SocialShell(
             }
         }
 
+        val showBar = !wide && !uiSettings.detailOpen
         // One tree for both widths, so a rotation or resize keeps the open tab's state.
         Scaffold(
             containerColor = SocialColors.SurfaceBg,
-            snackbarHost = { SnackbarHost(snackbar) },
+            // The tabs' own bars reach behind the system bars
+            contentWindowInsets = WindowInsets(0),
+            snackbarHost = { SnackbarHost(snackbar, if (showBar) Modifier else Modifier.navigationBarsPadding()) },
             bottomBar = {
-                if (!wide) {
+                if (showBar) {
                     NavigationBar(containerColor = SocialColors.BarBg) {
                         Destinations.forEachIndexed { idx, dest ->
                             NavigationBarItem(
@@ -243,6 +256,11 @@ fun SocialShell(
                                     )
                                 },
                                 label = { Text(dest.label) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                ),
                             )
                         }
                     }
@@ -252,7 +270,9 @@ fun SocialShell(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding),
+                    .padding(padding)
+                    .consumeWindowInsets(padding)
+                    .imePadding(),
             ) {
                 if (wide) {
                     NavigationRail(

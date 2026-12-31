@@ -1,5 +1,13 @@
 package net.nosial.socialapp
 
+import net.nosial.socialapp.model.ServerQuestion
+import net.nosial.socialapp.model.QuestionKind
+import net.nosial.socialapp.model.AnswerQuestion
+import net.nosial.socialapp.platform.DeviceKeychain
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.hasText
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
@@ -25,6 +33,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipe
@@ -38,6 +47,8 @@ import net.nosial.socialapp.platform.PlatformEnv
 import net.nosial.socialapp.theme.AppUiSettings
 import net.nosial.socialapp.theme.SocialAppTheme
 import net.nosial.socialapp.ui.AccessScreen
+import net.nosial.socialapp.ui.MediaCache
+import net.nosial.socialapp.ui.gaps
 import net.nosial.socialapp.ui.MoreTab
 import net.nosial.socialapp.ui.PortableFileInspectorHost
 import net.nosial.socialapp.ui.TextPromptDialog
@@ -53,26 +64,51 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
+private class FakeKeychain(private val available: Boolean = true) : DeviceKeychain {
+    var key: String? = null
+
+    override fun key(create: Boolean): String? {
+        check(available) { "no keychain" }
+        if (key == null && create) key = "key-from-the-system-keychain"
+        return key
+    }
+}
+
 private class FakeBackend(
     private val resumedAccount: SocialAccount = FakeAccount(initialSessionId = "sess-resumed"),
+    private val question: ServerQuestion? = null,
 ) : SocialBackend {
-    override suspend fun signIn(key: ByteArray, password: String, directory: String, dnsMocks: String): SocialAccount =
-        FakeAccount()
+    val answers = mutableListOf<String?>()
+
+    override suspend fun signIn(
+        key: ByteArray,
+        password: String,
+        directory: String,
+        dnsMocks: String,
+        answer: AnswerQuestion,
+    ): SocialAccount = FakeAccount()
 
     override suspend fun prepareRegistration(
         address: String,
-        password: String,
         directory: String,
         dnsMocks: String,
     ): RegistrationResult = RegistrationResult(ByteArray(4), "REC-1234")
 
     override suspend fun completeRegistration(
         key: ByteArray,
-        password: String,
         recovery: String,
         directory: String,
         dnsMocks: String,
-    ): SocialAccount = FakeAccount()
+        answer: AnswerQuestion,
+    ): SocialAccount {
+        question?.let { asked ->
+            answers += answer(asked)
+            if (answers.last() == null) error("not answered")
+        }
+        return FakeAccount()
+    }
+
+    override fun sealKey(key: ByteArray, password: String): ByteArray = key
 
     override suspend fun resumeSession(
         bytes: ByteArray,
@@ -201,7 +237,7 @@ private class FakeAccount(
     override suspend fun editMessage(id: String, messageId: String, text: String) {}
     override suspend fun deleteMessage(id: String, messageId: String) {}
     override suspend fun reactMessage(id: String, messageId: String, emoji: String) {}
-    override suspend fun exportChat(id: String, password: String): ByteArray = ByteArray(4)
+    override suspend fun exportChat(id: String, password: String): ChatExport = ChatExport(ByteArray(4), 1, 1L, 1L)
     override suspend fun groupDirectory(domain: String, query: String, page: Long): List<SpaceSummary> = emptyList()
     override suspend fun joinGroup(address: String): Conversation = chatsList.first()
     override suspend fun leaveGroup(address: String) {}
@@ -306,17 +342,20 @@ class SocialAppUiTest {
     fun desktopMasksSignInAndRegistrationImmediately() = runComposeUiTest {
         val directory = Files.createTempDirectory("socialapp-access").toFile()
         try {
-            val session = DeviceSession(directory.path)
+            val session = DeviceSession(directory.path, FakeKeychain(available = false))
             setContent {
                 Box(modifier = Modifier.size(1200.dp, 800.dp)) {
                     SocialAppRoot(backend = FakeBackend(), session = session, useCustomFont = false)
                 }
             }
-            onNodeWithText("Passphrase").performTextInput("a")
-            onNodeWithText("Passphrase").assertMasked(1)
+            onNodeWithText("File passphrase (if it has one)").performTextInput("a")
+            onNodeWithText("File passphrase (if it has one)").assertMasked(1)
             onNodeWithText("Create account").performClick()
-            onNodeWithText("Passphrase (12+ characters)").performTextInput("aB3!")
-            onNodeWithText("Passphrase (12+ characters)").assertMasked(4)
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Confirm passphrase").fetchSemanticsNodes().isNotEmpty() }
+            for (label in listOf("Device passphrase (12+ characters)", "Confirm passphrase")) {
+                onNodeWithText(label).performTextInput("aB3!")
+                onNodeWithText(label).assertMasked(4)
+            }
         } finally {
             directory.deleteRecursively()
         }
@@ -326,7 +365,7 @@ class SocialAppUiTest {
     fun signOutRemovesUnlockedSessionEvenIfServerIsUnreachable() = runComposeUiTest {
         val directory = Files.createTempDirectory("socialapp-session").toFile()
         try {
-            val session = DeviceSession(directory.path)
+            val session = DeviceSession(directory.path, FakeKeychain(available = false))
             session.save(byteArrayOf(1, 2, 3))
             setContent {
                 Box(modifier = Modifier.size(410.dp, 800.dp)) {
@@ -353,8 +392,8 @@ class SocialAppUiTest {
     fun signOutPreservesUnrelatedSavedSessions() {
         val directory = Files.createTempDirectory("socialapp-session").toFile()
         try {
-            val first = DeviceSession(directory.path)
-            val other = DeviceSession(directory.path)
+            val first = DeviceSession(directory.path, FakeKeychain(available = false))
+            val other = DeviceSession(directory.path, FakeKeychain(available = false))
             first.save(byteArrayOf(1))
             other.forgetCurrent()
             assertContentEquals(byteArrayOf(1), first.read())
@@ -375,7 +414,7 @@ class SocialAppUiTest {
         try {
             val pass = "correct-horse-battery-staple"
             val account = FakeAccount(initialSessionId = "sess-1", initialGeneration = 1L)
-            val session = DeviceSession(directory.path)
+            val session = DeviceSession(directory.path, FakeKeychain(available = false))
             val initialBytes = account.saveSession(pass)
             session.save(initialBytes, pass, account.sessionId(), account.connectionGeneration())
 
@@ -406,7 +445,7 @@ class SocialAppUiTest {
         val directory = Files.createTempDirectory("socialapp-unlock").toFile()
         try {
             val pass = "correct-horse-battery-staple"
-            val session = DeviceSession(directory.path)
+            val session = DeviceSession(directory.path, FakeKeychain(available = false))
             val staleBytes = "stale-session-sess-1".encodeToByteArray()
             session.save(staleBytes)
 
@@ -441,7 +480,7 @@ class SocialAppUiTest {
             var savedName: String? = null
             var savedBytes: ByteArray? = null
             val account = FakeAccount(botKeyBytes = expectedKey)
-            val session = DeviceSession(directory.path)
+            val session = DeviceSession(directory.path, FakeKeychain(available = false))
 
             setContent {
                 SocialAppTheme(useCustomFont = false) {
@@ -473,6 +512,8 @@ class SocialAppUiTest {
             onNodeWithTag("bot_username_field").performTextInput("backup-bot")
             onNodeWithText("Key passphrase (optional)").performTextInput("aB3!")
             onNodeWithText("Key passphrase (optional)").assertMasked(4)
+            onNodeWithText("Create").assertIsNotEnabled()
+            onNodeWithText("Confirm passphrase").performTextInput("aB3!")
             onNodeWithText("Create").performClick()
             waitForIdle()
 
@@ -627,7 +668,7 @@ class SocialAppUiTest {
     private fun withSession(block: (DeviceSession) -> Unit) {
         val directory = Files.createTempDirectory("socialapp-test").toFile()
         try {
-            block(DeviceSession(directory.path))
+            block(DeviceSession(directory.path, FakeKeychain(available = false)))
         } finally {
             directory.deleteRecursively()
         }
@@ -833,14 +874,36 @@ class SocialAppUiTest {
             }
             onNodeWithText("Create account").performClick()
             onNodeWithText("Address").performTextInput("new@nosial.net")
-            onNodeWithText("Passphrase (12+ characters)").performTextInput("correct-horse-battery")
+            waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText("Continue").performClick()
             waitForIdle()
-            onNodeWithText("Complete registration").performClick()
+            onNodeWithTag("recovery_saved").performScrollTo().performClick()
+            onNodeWithText("Complete registration").performScrollTo().performClick()
             waitForIdle()
             assertTrue(assertNotNull(notice).startsWith("Another saved session was kept"))
             assertContentEquals(byteArrayOf(1, 2, 3), session.read())
         }
+    }
+
+    @Test
+    fun incompleteExportSaysWhatIsMissing() {
+        assertEquals(
+            listOf("Older messages may be missing.", "1 attachment could not be included."),
+            ChatExport(ByteArray(4), 2, 1L, 2L, olderMissing = true, missingFiles = 1).gaps(),
+        )
+        assertEquals(emptyList(), ChatExport(ByteArray(4), 2, 1L, 2L).gaps())
+    }
+
+    @Test
+    fun mediaCacheDropsWhatWasUsedLongestAgo() {
+        val cache = MediaCache<String>(budget = 10) { it.length.toLong() }
+        cache["a"] = "aaaa"
+        cache["b"] = "bbbb"
+        assertEquals("aaaa", cache["a"])
+        cache["c"] = "cccc"
+        assertEquals(listOf("aaaa", null, "cccc"), listOf(cache["a"], cache["b"], cache["c"]))
+        cache["d"] = "d".repeat(11)
+        assertEquals(listOf("aaaa", null), listOf(cache["a"], cache["d"]))
     }
 
     @Test
@@ -852,5 +915,148 @@ class SocialAppUiTest {
         assertEquals(1280 to 320, image.width to image.height)
         val full = assertNotNull(PlatformEnv.decodeImage(png, 4000))
         assertEquals(4000 to 1000, full.width to full.height)
+    }
+
+    private fun ComposeUiTest.register(
+        session: DeviceSession,
+        backend: FakeBackend,
+        onDone: (String?) -> Unit = {},
+        fill: () -> Unit = {},
+    ) {
+        setContent {
+            SocialAppTheme(useCustomFont = false) {
+                AccessScreen(backend, session, initialError = null, onAuthenticated = { _, notice -> onDone(notice) })
+            }
+        }
+        onNodeWithText("Create account").performClick()
+        onNodeWithText("Address").performTextInput("new@nosial.net")
+        fill()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("Continue").performClick()
+        waitForIdle()
+    }
+
+    @Test
+    fun keychainNeedsNoPassphraseAndOpensTheSavedSession() {
+        val directory = Files.createTempDirectory("socialapp-keychain").toFile()
+        try {
+            val keychain = FakeKeychain()
+            val session = DeviceSession(directory.path, keychain)
+            androidx.compose.ui.test.v2.runComposeUiTest {
+                var done = false
+                register(session, FakeBackend(), onDone = { assertEquals(null, it); done = true })
+                onNodeWithText("Device passphrase (12+ characters)").assertDoesNotExist()
+                // The key file's passphrase may be left out, but has to be confirmed when there is one
+                onNodeWithText("Save .sbkey").assertIsEnabled()
+                onNodeWithText("Key file passphrase (optional)").performTextInput("secret")
+                onNodeWithText("Save .sbkey").assertIsNotEnabled()
+                onNodeWithText("Confirm passphrase").performTextInput("secreT")
+                onNodeWithText("The two don’t match.").assertExists()
+                onNodeWithText("Save .sbkey").assertIsNotEnabled()
+                onNodeWithTag("recovery_saved").performScrollTo()
+                waitForIdle()
+                onNodeWithTag("recovery_saved").performClick()
+                // Passphrases that differ would leave the key file unsaved without saying so
+                onNodeWithText("Complete registration").assertIsNotEnabled()
+                onNodeWithText("Confirm passphrase").performTextReplacement("secret")
+                onNodeWithText("Complete registration").performScrollTo()
+                waitForIdle()
+                onNodeWithText("Complete registration").assertIsEnabled().performClick()
+                waitUntil(timeoutMillis = 5_000) { done }
+            }
+            assertFalse(session.needsPassphrase())
+            assertTrue(session.read().decodeToString().endsWith(keychain.key!!))
+            androidx.compose.ui.test.v2.runComposeUiTest {
+                setContent { SocialAppRoot(FakeBackend(), session = session, useCustomFont = false) }
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Lounge Chat").fetchSemanticsNodes().isNotEmpty() }
+            }
+            // Without its key the session can't be opened, and nothing replaces it
+            keychain.key = null
+            androidx.compose.ui.test.v2.runComposeUiTest {
+                setContent { SocialAppRoot(FakeBackend(), session = session, useCustomFont = false) }
+                val message = "The system keychain no longer holds the key of the saved session. Sign in with your .sbkey file."
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty() }
+            }
+            assertTrue(session.exists())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun registrationWithoutAKeychainConfirmsThePassphrase() = withSession { session ->
+        runComposeUiTest {
+            var done = false
+            register(session, FakeBackend(), onDone = { assertEquals(null, it); done = true }) {
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Confirm passphrase").fetchSemanticsNodes().isNotEmpty() }
+                onNodeWithText("Device passphrase (12+ characters)").performTextInput("correct-horse")
+                onNodeWithText("Continue").assertIsNotEnabled()
+                onNodeWithText("Confirm passphrase").performTextInput("correct-horse")
+            }
+            onNodeWithText("Complete registration").assertIsNotEnabled()
+            onNodeWithTag("recovery_saved").performScrollTo().performClick()
+            onNodeWithText("Complete registration").performScrollTo().performClick()
+            waitUntil(timeoutMillis = 5_000) { done }
+            assertTrue(session.needsPassphrase())
+            assertTrue(session.read().decodeToString().endsWith("correct-horse"))
+        }
+    }
+
+    @Test
+    fun sessionMovesToTheKeychainOnlyWhenAsked() {
+        val directory = Files.createTempDirectory("socialapp-move").toFile()
+        try {
+            DeviceSession(directory.path, FakeKeychain(available = false)).save(byteArrayOf(1))
+            val keychain = FakeKeychain()
+            val session = DeviceSession(directory.path, keychain)
+            assertTrue(session.needsPassphrase())
+            runComposeUiTest {
+                setContent { SocialAppRoot(FakeBackend(), session = session, useCustomFont = false) }
+                onNodeWithText("Device passphrase").performTextInput("correct-horse")
+                onNodeWithTag("unlock_submit_button").performClick()
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Lounge Chat").fetchSemanticsNodes().isNotEmpty() }
+            }
+            assertTrue(session.needsPassphrase())
+            runComposeUiTest {
+                setContent {
+                    SocialAppRoot(FakeBackend(), FakeAccount(), initialTab = 4, session = session, useCustomFont = false)
+                }
+                onNodeWithText("Ask for a passphrase when the app opens").performScrollTo().performClick()
+                assertTrue(session.needsPassphrase())
+                onNodeWithText("Stop asking").performClick()
+                waitUntil(timeoutMillis = 5_000) { !session.needsPassphrase() }
+            }
+            assertFalse(java.io.File(directory, "session.sbkey").exists())
+            session.forget()
+            assertFalse(session.exists())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun serverPasswordIsAskedForAndConfirmed() = withSession { session ->
+        runComposeUiTest {
+            var done = false
+            val backend = FakeBackend(question = ServerQuestion(QuestionKind.NewPassword))
+            register(session, backend, onDone = { done = true }) {
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Confirm passphrase").fetchSemanticsNodes().isNotEmpty() }
+                onNodeWithText("Device passphrase (12+ characters)").performTextInput("correct-horse")
+                onNodeWithText("Confirm passphrase").performTextInput("correct-horse")
+            }
+            onNodeWithTag("recovery_saved").performScrollTo().performClick()
+            onNodeWithText("Complete registration").performScrollTo().performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Confirm password").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Cancel").performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Registration was cancelled.").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Complete registration").performScrollTo().performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Confirm password").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Password").performTextInput("hunter2")
+            onAllNodesWithText("Continue")[0].assertIsNotEnabled()
+            onNodeWithText("Confirm password").performTextInput("hunter2")
+            onAllNodesWithText("Continue")[0].performClick()
+            waitUntil(timeoutMillis = 5_000) { done }
+            assertEquals(listOf(null, "hunter2"), backend.answers)
+        }
     }
 }
