@@ -4,7 +4,7 @@ Compose Multiplatform client for Socialbox, backed by `rSocialbox` over UniFFI.
 
 ## Targets
 
-- **Android** (`:androidApp`, `org.socialbox.socialapp`) — primary target, native Jetpack Compose + Material 3 (`arm64-v8a`).
+- **Android** (`:androidApp`, `net.nosial.socialapp`) — primary target, native Jetpack Compose + Material 3 (`arm64-v8a`).
 - **Desktop** (`:desktopApp`, Windows / Linux / macOS) — shared Compose Multiplatform UI with adaptive resizable two-pane layout.
 - **Rust core** (`rust/`, `socialapp_core`) — thin UniFFI wrapper around `rSocialbox`.
 
@@ -38,6 +38,8 @@ Gradle invokes `cargo-ndk` during `:androidApp:preBuild` to compile `libsocialap
 ```
 
 The release APK is written to `androidApp/build/outputs/apk/release/androidApp-release.apk`.
+
+Set `SOCIALAPP_KEYSTORE` (path) and `SOCIALAPP_KEYSTORE_PASSWORD` to sign it with the release key (alias `socialapp`, or `SOCIALAPP_KEY_ALIAS`). Without them it is signed with the local debug key and cannot update a released install. CI reads the `ANDROID_KEYSTORE` (base64) and `ANDROID_KEYSTORE_PASSWORD` secrets.
 
 ### Tests
 

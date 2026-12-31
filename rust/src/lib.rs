@@ -1,5 +1,6 @@
 use rsocialbox::{
     client::{
+        history::LocalHistory,
         inbox::{mail_folder, MailDraft, MailboxEntry, VerificationStatus},
         Bots, ChallengeHandler, PortableStatus, RecoveryCode, SpaceMethods,
     },
@@ -12,7 +13,7 @@ use rsocialbox::{
         BoardItemView, BoardSettings, BoardSort, Challenge, ChatCall, ChatContent,
         ChatMessageType, ChatMessageView, ChatSettings, ContactTrust, DeliveryStatus,
         FileReference, InputType, MailContent, MediaInfo, MediaType, P2pCallOutcome, P2pMediaType,
-        PeerAddress, Shareable, ShareableType, SpaceAddress, TextFormat,
+        stream, PeerAddress, Shareable, ShareableType, SpaceAddress, TextFormat, UpdateCursor,
     },
     protocol::TransportType,
     resolver::{
@@ -22,12 +23,23 @@ use rsocialbox::{
     BoxFuture, SocialboxClient,
 };
 use std::collections::HashMap;
+use std::fs::{File, OpenOptions, TryLockError};
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
+use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 uniffi::setup_scaffolding!();
+
+/// Files pass through memory whole, and rSocialbox holds at most this much of one.
+const MAX_FILE_SIZE: usize = 64 * 1024 * 1024;
+/// How many direct chat events are read back from the local history.
+const KEPT_DIRECT_EVENTS: usize = 5_000;
+/// How long to wait for an account that is being closed to let go of its history.
+const LOCK_WAIT: Duration = Duration::from_secs(5);
+const HISTORY_RETRY: Duration = Duration::from_secs(30);
 
 #[cfg(target_os = "android")]
 mod android_runtime {
@@ -40,7 +52,7 @@ mod android_runtime {
 
     static NDK_CONTEXT_INIT: Mutex<bool> = Mutex::new(false);
 
-    #[jni_mangle("org.socialbox.socialapp.platform.AndroidPlatformBridge")]
+    #[jni_mangle("net.nosial.socialapp.platform.AndroidPlatformBridge")]
     pub extern "system" fn init_android_runtime<'caller>(
         mut unowned_env: EnvUnowned<'caller>,
         _class: JClass<'caller>,
@@ -318,6 +330,114 @@ pub struct PortablePreview {
 struct AccountInner {
     client: SocialboxClient,
     file_refs: Arc<Mutex<HashMap<String, FileReference>>>,
+    keeper: Arc<Keeper>,
+}
+
+/// Keeps the account's streams in the local history while the account is open.
+struct Keeper {
+    task: Mutex<Option<JoinHandle<()>>>,
+    lock: Mutex<Option<File>>,
+    /// Whether this run read the kept direct events back yet. Held while syncing, so syncs do not overlap.
+    restored: Arc<tokio::sync::Mutex<bool>>,
+}
+
+impl Keeper {
+    fn start(client: SocialboxClient, history: LocalHistory, lock: File) -> Self {
+        let restored = Arc::default();
+        let keeping = keep_streams(client, history, Arc::clone(&restored));
+        Self {
+            task: Mutex::new(Some(tokio::spawn(keeping))),
+            lock: Mutex::new(Some(lock)),
+            restored,
+        }
+    }
+
+    async fn stop(&self) {
+        let task = locked(&self.task).take();
+        if let Some(task) = task {
+            task.abort();
+            let _ = task.await;
+        }
+    }
+
+    fn release(&self) {
+        locked(&self.lock).take();
+    }
+}
+
+impl Drop for Keeper {
+    fn drop(&mut self) {
+        if let Some(task) = locked(&self.task).take() {
+            task.abort();
+        }
+    }
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+async fn keep_streams(
+    client: SocialboxClient,
+    history: LocalHistory,
+    restored: Arc<tokio::sync::Mutex<bool>>,
+) {
+    loop {
+        if !history.is_unlocked() {
+            // following fetches the keys of the history
+            drop(history.follow().await);
+        }
+        if restore_direct(&client, &restored).await.is_ok() {
+            let mut updates = history.follow().await;
+            while updates.next().await.is_some() {}
+        }
+        tokio::time::sleep(HISTORY_RETRY).await;
+    }
+}
+
+/// Reads the kept direct events back once, and returns the guard that keeps syncs from overlapping. Nothing is
+/// written to the history before: `restore_kept` continues from the history's end, so it would skip an event that
+/// was kept while it reads.
+async fn restore_direct<'a>(
+    client: &SocialboxClient,
+    restored: &'a tokio::sync::Mutex<bool>,
+) -> CoreResult<tokio::sync::MutexGuard<'a, bool>> {
+    let mut restored = restored.lock().await;
+    if !*restored {
+        let history = client
+            .history()
+            .ok_or_else(|| err("The account is closed."))?;
+        if !history.unlock() {
+            let problem = history
+                .problem()
+                .unwrap_or_else(|| "The local history is not open yet.".into());
+            return Err(err(problem));
+        }
+        client.chats().restore_kept(KEPT_DIRECT_EVENTS, 0).await?;
+        *restored = true;
+    }
+    Ok(restored)
+}
+
+/// Writes the direct chat events the server holds to the local history. The server forgets them once they are
+/// acknowledged, so this comes before every sync. Returns whether any were ever relayed.
+async fn keep_direct(client: &SocialboxClient) -> CoreResult<bool> {
+    let history = client
+        .history()
+        .ok_or_else(|| err("The account is closed."))?;
+    loop {
+        let kept = history.cursors().get(stream::DIRECT).copied();
+        let from = [UpdateCursor::of(stream::DIRECT, Some(kept.unwrap_or(0)))];
+        let batch = client.updates().poll(&from, None, None).await?;
+        let Some(page) = batch.streams.into_iter().next() else {
+            break;
+        };
+        history.on_update(&page).await?;
+        if !page.more || page.cursor <= kept.unwrap_or(0) {
+            break;
+        }
+    }
+    Ok(history.cursors().contains_key(stream::DIRECT))
 }
 
 #[derive(uniffi::Object)]
@@ -362,10 +482,41 @@ fn flatten_markup(nodes: Vec<SbMarkupNode>) -> Vec<MarkupEntry> {
     out
 }
 
-fn remember_ref(refs: &Mutex<HashMap<String, FileReference>>, reference: &FileReference) {
-    if let Ok(mut guard) = refs.lock() {
-        guard.insert(reference.file_uuid.to_string(), reference.clone());
+/// Remembers a file someone shared and returns the id to download it by. Whoever shares a file picks its UUID, so the id
+/// covers the rest of the reference too: another file under the same UUID gets an id of its own.
+fn remember_ref(
+    refs: &Mutex<HashMap<String, FileReference>>,
+    reference: &FileReference,
+) -> String {
+    let mut covered = reference.location.as_bytes().to_vec();
+    for part in [&reference.key.0, &reference.hash.0] {
+        covered.push(0);
+        covered.extend_from_slice(part);
     }
+    for part in [&reference.name, &reference.content_type] {
+        covered.push(0);
+        covered.extend_from_slice(part.as_bytes());
+    }
+    covered.extend_from_slice(&reference.size.to_be_bytes());
+    covered.extend_from_slice(&reference.chunk_size.to_be_bytes());
+    let id = format!(
+        "{}.{}",
+        reference.file_uuid,
+        hex(&rsocialbox::crypto::hash(&covered)[..16])
+    );
+    locked(refs).insert(id.clone(), reference.clone());
+    id
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn check_size(size: usize) -> CoreResult<()> {
+    if size > MAX_FILE_SIZE {
+        return Err(err("Files over 64 MB are not supported yet."));
+    }
+    Ok(())
 }
 
 fn map_shareables(
@@ -379,11 +530,10 @@ fn map_shareables(
                 let Some(file) = item.file.as_ref() else {
                     continue;
                 };
-                remember_ref(refs, file);
+                let file_id = remember_ref(refs, file);
                 let media = item.media.as_ref();
                 let preview_id = if let Some(preview) = media.and_then(|m| m.preview.as_ref()) {
-                    remember_ref(refs, preview);
-                    preview.file_uuid.to_string()
+                    remember_ref(refs, preview)
                 } else {
                     String::new()
                 };
@@ -399,7 +549,7 @@ fn map_shareables(
                 };
                 out.push(ChatAttachment {
                     kind: kind.into(),
-                    file_id: file.file_uuid.to_string(),
+                    file_id,
                     preview_id,
                     name: file.name.clone(),
                     subtitle: file.content_type.clone(),
@@ -712,28 +862,67 @@ fn build_resolver(directory: &str, dns_mocks: &str) -> CoreResult<Arc<ServerReso
     Ok(Arc::new(resolver))
 }
 
-async fn attach(client: SocialboxClient, directory: String) -> CoreResult<Arc<Account>> {
-    let address = client
-        .address()
-        .ok_or_else(|| err("Account required"))?
-        .to_string();
-    let digest = rsocialbox::crypto::hash(address.as_bytes());
-    let folder: String = digest.iter().map(|b| format!("{b:02x}")).collect();
-    let path = PathBuf::from(directory).join("history").join(folder);
-    if let Err(error) = client.open_history(&path).await {
-        let _ = client.close_session().await;
-        return Err(error.into());
+fn history_directory(directory: &str, address: &PeerAddress) -> PathBuf {
+    let folder = hex(&rsocialbox::crypto::hash(address.to_string().as_bytes()));
+    Path::new(directory).join("history").join(folder)
+}
+
+/// Takes the account for this client. Only one can write its history, and a second one would renew its session away.
+async fn lock_account(directory: &str, address: &PeerAddress) -> CoreResult<File> {
+    let history = history_directory(directory, address);
+    std::fs::create_dir_all(&history)?;
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(history.join("account.lock"))?;
+    let started = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::Error(error)) => return Err(error.into()),
+            Err(TryLockError::WouldBlock) if started.elapsed() < LOCK_WAIT => {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            Err(TryLockError::WouldBlock) => {
+                return Err(err("This account is already open in another window."));
+            }
+        }
     }
-    if let Err(error) = client.chats().restore_kept(500, 0).await {
-        let _ = client.close_session().await;
-        return Err(error.into());
-    }
+}
+
+async fn attach(client: SocialboxClient, directory: &str, lock: File) -> CoreResult<Arc<Account>> {
+    let address = client.address().ok_or_else(|| err("Account required"))?;
+    let history = client
+        .open_history(&history_directory(directory, address))
+        .await?;
     Ok(Arc::new(Account {
         inner: AccountInner {
+            keeper: Arc::new(Keeper::start(client.clone(), history, lock)),
             client,
             file_refs: Arc::new(Mutex::new(HashMap::new())),
         },
     }))
+}
+
+/// [`attach`] for a session that was just opened and is saved nowhere, so it is ended when that fails.
+async fn attach_new(
+    client: SocialboxClient,
+    directory: &str,
+    lock: File,
+) -> CoreResult<Arc<Account>> {
+    let result = attach(client.clone(), directory, lock).await;
+    if result.is_err() {
+        close_history(&client).await;
+        let _ = client.close_session().await;
+    }
+    result
+}
+
+async fn close_history(client: &SocialboxClient) {
+    if let Some(history) = client.history() {
+        let _ = history.close().await;
+    }
 }
 
 struct RegistrationChallenges {
@@ -775,6 +964,7 @@ pub async fn sign_in(
         let identity =
             IdentityFile::from_bytes(&key, (!password.is_empty()).then_some(password.as_str()))
                 .map_err(|_| err("Check the identity file and passphrase."))?;
+        let lock = lock_account(&directory, &identity.address).await?;
         let display_name = identity.address.username().to_owned();
         let resolver = build_resolver(&directory, &dns_mocks)?;
         let client = SocialboxClient::builder()
@@ -787,7 +977,7 @@ pub async fn sign_in(
         if !client.session_info().is_some_and(|s| s.authenticated) {
             return Err(err("Authentication did not complete."));
         }
-        attach(client, directory).await
+        attach_new(client, &directory, lock).await
     })
     .await
 }
@@ -833,6 +1023,7 @@ pub async fn complete_registration(
     on_rt(async move {
         let identity = IdentityFile::from_bytes(&key, Some(&password))
             .map_err(|_| err("Check the identity file and passphrase."))?;
+        let lock = lock_account(&directory, &identity.address).await?;
         let display_name = identity.address.username().to_owned();
         let recovery_key = RecoveryCode::parse(&recovery)?.public_key();
         let resolver = build_resolver(&directory, &dns_mocks)?;
@@ -847,7 +1038,7 @@ pub async fn complete_registration(
         if !client.session_info().is_some_and(|s| s.authenticated) {
             return Err(err("Registration did not complete."));
         }
-        attach(client, directory).await
+        attach_new(client, &directory, lock).await
     })
     .await
 }
@@ -865,9 +1056,20 @@ pub async fn resume_session(
         }
         let file = SessionFile::from_bytes(&bytes, Some(&password))
             .map_err(|_| err("Check the device passphrase."))?;
+        let address = file
+            .address
+            .clone()
+            .ok_or_else(|| err("Account required"))?;
+        let lock = lock_account(&directory, &address).await?;
         let resolver = build_resolver(&directory, &dns_mocks)?;
         let client = SocialboxClient::restore(file, Some(resolver)).await?;
-        attach(client, directory).await
+        let result = attach(client.clone(), &directory, lock).await;
+        if result.is_err() {
+            // the session is still saved on this device, so it stays open on the server for the next try
+            close_history(&client).await;
+            client.close();
+        }
+        result
     })
     .await
 }
@@ -1257,7 +1459,7 @@ impl AccountInner {
 
     pub async fn refresh_chats(&self) -> CoreResult<Vec<Conversation>> {
         let chats = self.client.chats();
-        chats.sync_direct().await?;
+        self.sync_direct().await?;
         let mut rows = chats.list_direct_chats().await?;
         rows.sort_by_key(|c| std::cmp::Reverse(c.created));
         let mut result: Vec<Conversation> = rows
@@ -1312,12 +1514,16 @@ impl AccountInner {
     pub async fn messages(&self, id: String) -> CoreResult<Vec<ChatMessage>> {
         let chats = self.client.chats();
         let views = if let Ok(uuid) = Uuid::parse_str(&id) {
-            let _ = chats.sync_direct().await;
-            chats
+            let synced = self.sync_direct().await;
+            let kept = chats
                 .direct(&uuid)
                 .await?
                 .ok_or_else(|| err("Unknown chat"))?
-                .messages
+                .messages;
+            if kept.is_empty() {
+                synced?;
+            }
+            kept
         } else {
             let mut page = chats
                 .list_history(&SpaceAddress::parse(&id)?, None, 100)
@@ -1338,15 +1544,9 @@ impl AccountInner {
         file_id: String,
     ) -> CoreResult<Vec<u8>> {
         let reference = self
-            .file_refs
-            .lock()
-            .map_err(|_| err("File reference lock poisoned"))?
-            .get(&file_id)
-            .cloned()
+            .shared_file(&file_id)
             .ok_or_else(|| err("Unknown file reference"))?;
-        if reference.size > 33_554_432 {
-            return Err(err("File too large"));
-        }
+        check_size(usize::try_from(reference.size).unwrap_or(usize::MAX))?;
         let space = SpaceAddress::parse(&chat_id).ok();
         Ok(self
             .client
@@ -1386,6 +1586,7 @@ impl AccountInner {
         caption: String,
         reply_to: String,
     ) -> CoreResult<()> {
+        check_size(data.len())?;
         let mime = if content_type.trim().is_empty() {
             guess_mime(&name)
         } else {
@@ -1810,9 +2011,8 @@ impl AccountInner {
             .attachments
             .into_iter()
             .map(|a| {
-                remember_ref(&self.file_refs, &a);
                 FileItem {
-                    id: a.file_uuid.to_string(),
+                    id: remember_ref(&self.file_refs, &a),
                     host: a.host().to_owned(),
                     name: a.name,
                     size: a.size,
@@ -1968,6 +2168,7 @@ impl AccountInner {
     }
 
     pub async fn upload_file(&self, name: String, data: Vec<u8>) -> CoreResult<()> {
+        check_size(data.len())?;
         let mime = guess_mime(&name);
         self.client
             .files()
@@ -1978,19 +2179,17 @@ impl AccountInner {
 
     pub async fn download_file(&self, host: String, id: String) -> CoreResult<Vec<u8>> {
         let files = self.client.files();
-        let reference = if let Some(entry) = files.get_entry(&host, &Uuid::parse_str(&id)?).await? {
-            entry.reference
-        } else {
-            self.file_refs
-                .lock()
-                .map_err(|_| err("File reference lock poisoned"))?
-                .get(&id)
-                .cloned()
-                .ok_or_else(|| err("File missing"))?
+        let reference = match self.shared_file(&id) {
+            Some(reference) => reference,
+            None => {
+                files
+                    .get_entry(&host, &Uuid::parse_str(&id)?)
+                    .await?
+                    .ok_or_else(|| err("File missing"))?
+                    .reference
+            }
         };
-        if reference.size > 33_554_432 {
-            return Err(err("File too large"));
-        }
+        check_size(usize::try_from(reference.size).unwrap_or(usize::MAX))?;
         Ok(files.download_bytes(&reference).await?)
     }
 
@@ -2298,23 +2497,35 @@ impl AccountInner {
     }
 
     pub async fn disconnect(&self) -> CoreResult<()> {
-        if let Some(history) = self.client.history() {
-            let _ = history.close().await;
-        }
+        self.keeper.stop().await;
+        close_history(&self.client).await;
         self.client.close();
+        self.keeper.release();
         Ok(())
     }
 
     pub async fn sign_out(&self) -> CoreResult<()> {
-        if let Some(history) = self.client.history() {
-            let _ = history.close().await;
-        }
-        self.client.close_session().await?;
-        Ok(())
+        self.keeper.stop().await;
+        close_history(&self.client).await;
+        let closed = self.client.close_session().await;
+        self.keeper.release();
+        Ok(closed?)
     }
 }
 
 impl AccountInner {
+    async fn sync_direct(&self) -> CoreResult<()> {
+        let _syncing = restore_direct(&self.client, &self.keeper.restored).await?;
+        if keep_direct(&self.client).await? {
+            self.client.chats().sync_direct().await?;
+        }
+        Ok(())
+    }
+
+    fn shared_file(&self, id: &str) -> Option<FileReference> {
+        locked(&self.file_refs).get(id).cloned()
+    }
+
     async fn find_mail(&self, id: &str) -> CoreResult<MailboxEntry> {
         self.client
             .inbox()

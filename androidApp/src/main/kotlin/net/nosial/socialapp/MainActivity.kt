@@ -1,0 +1,31 @@
+package net.nosial.socialapp
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.lifecycle.ViewModel
+import net.nosial.socialapp.platform.AndroidPlatformBridge
+import net.nosial.socialapp.platform.DeviceSession
+import net.nosial.socialapp.platform.PlatformEnv
+
+/** Keeps the open account when Android recreates the activity, and disconnects it when the app is closed. */
+class AppHolder : ViewModel() {
+    val state = AppState(DeviceSession(PlatformEnv.appDataDir()))
+
+    override fun onCleared() = state.close()
+}
+
+class MainActivity : ComponentActivity() {
+    private val holder by viewModels<AppHolder>()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        AndroidPlatformBridge.bind(this)
+        setContent {
+            SocialAppRoot(session = holder.state.session, state = holder.state)
+        }
+    }
+}

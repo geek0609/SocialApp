@@ -20,8 +20,10 @@ val buildAndroidCore = tasks.register<Exec>("buildAndroidCore") {
     )
 }
 
+val releaseKeystore = System.getenv("SOCIALAPP_KEYSTORE").orEmpty()
+
 android {
-    namespace = "org.socialbox.socialapp"
+    namespace = "net.nosial.socialapp"
     compileSdk {
         version = release(37) {
             minorApiLevel = 2
@@ -29,7 +31,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "org.socialbox.socialapp"
+        applicationId = "net.nosial.socialapp"
         minSdk = minAndroidApi
         ndk.abiFilters += androidAbi
         targetSdk = libs.versions.android.targetSdk.get().toInt()
@@ -43,6 +45,15 @@ android {
         add(nativeDir.absolutePath)
     }
 
+    if (releaseKeystore.isNotEmpty()) {
+        signingConfigs.create("release") {
+            storeFile = rootProject.file(releaseKeystore)
+            storePassword = System.getenv("SOCIALAPP_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("SOCIALAPP_KEY_ALIAS")?.ifEmpty { null } ?: "socialapp"
+            keyPassword = storePassword
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -50,7 +61,8 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = signingConfigs.getByName("debug")
+            // Without the release key the APK can be tried out, but it cannot update a released one
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 

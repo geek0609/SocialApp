@@ -1,2 +1,2 @@
 -keep,includedescriptorclasses class org.rustls.platformverifier.** { *; }
--keep class org.socialbox.socialapp.platform.AndroidPlatformBridge { *; }
+-keep class net.nosial.socialapp.platform.AndroidPlatformBridge { *; }

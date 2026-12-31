@@ -44,7 +44,7 @@ kotlin {
 
     if (!desktopOnly) {
         extensions.configure<com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget>("androidLibrary") {
-            namespace = "org.socialbox.socialapp.shared"
+            namespace = "net.nosial.socialapp.shared"
             compileSdk {
                 version = release(37) {
                     minorApiLevel = 2
@@ -118,7 +118,7 @@ kotlin {
 
 compose.resources {
     publicResClass = true
-    packageOfResClass = "org.socialbox.socialapp.resources"
+    packageOfResClass = "net.nosial.socialapp.resources"
 }
 
 tasks.withType<Test>().configureEach {

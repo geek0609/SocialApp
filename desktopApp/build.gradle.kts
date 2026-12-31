@@ -20,7 +20,7 @@ kotlin {
 
 compose.desktop {
     application {
-        mainClass = "org.socialbox.socialapp.MainKt"
+        mainClass = "net.nosial.socialapp.MainKt"
 
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
@@ -38,7 +38,7 @@ compose.desktop {
                 upgradeUuid = "9a34a62d-8f1a-4b4e-9d6a-0c8e78c8f411"
             }
             macOS {
-                bundleID = "org.socialbox.socialapp"
+                bundleID = "net.nosial.socialapp"
             }
         }
     }

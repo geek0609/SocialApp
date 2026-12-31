@@ -1,0 +1,856 @@
+package net.nosial.socialapp
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import net.nosial.socialapp.model.*
+import net.nosial.socialapp.platform.DeviceSession
+import net.nosial.socialapp.platform.PlatformEnv
+import net.nosial.socialapp.theme.AppUiSettings
+import net.nosial.socialapp.theme.SocialAppTheme
+import net.nosial.socialapp.ui.AccessScreen
+import net.nosial.socialapp.ui.MoreTab
+import net.nosial.socialapp.ui.PortableFileInspectorHost
+import net.nosial.socialapp.ui.TextPromptDialog
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
+import java.nio.file.Files
+import javax.imageio.ImageIO
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+private class FakeBackend(
+    private val resumedAccount: SocialAccount = FakeAccount(initialSessionId = "sess-resumed"),
+) : SocialBackend {
+    override suspend fun signIn(key: ByteArray, password: String, directory: String, dnsMocks: String): SocialAccount =
+        FakeAccount()
+
+    override suspend fun prepareRegistration(
+        address: String,
+        password: String,
+        directory: String,
+        dnsMocks: String,
+    ): RegistrationResult = RegistrationResult(ByteArray(4), "REC-1234")
+
+    override suspend fun completeRegistration(
+        key: ByteArray,
+        password: String,
+        recovery: String,
+        directory: String,
+        dnsMocks: String,
+    ): SocialAccount = FakeAccount()
+
+    override suspend fun resumeSession(
+        bytes: ByteArray,
+        password: String,
+        directory: String,
+        dnsMocks: String,
+    ): SocialAccount = resumedAccount
+
+    override suspend fun probeHttps(address: String, directory: String, dnsMocks: String): Boolean = true
+
+    override fun inspectPortableFile(bytes: ByteArray, password: String): PortablePreview =
+        PortablePreview("chat", true, "Offline signatures valid", "Test", "1 message", "Hello")
+}
+
+private class FakeAccount(
+    private val failSend: Boolean = false,
+    private val failSignOut: Boolean = false,
+    initialSessionId: String = "sess-initial",
+    initialGeneration: Long = 1L,
+    private val onMessages: (suspend (String) -> List<ChatMessage>)? = null,
+    private val botKeyBytes: ByteArray = "bot-secret-key".encodeToByteArray(),
+) : SocialAccount {
+    var currentSessionId: String = initialSessionId
+    var currentGeneration: Long = initialGeneration
+    var saveSessionCalls: Int = 0
+        private set
+
+    val chatsList = listOf(
+        Conversation(
+            id = "#lounge@nosial.net",
+            peer = "#lounge@nosial.net",
+            title = "Lounge Chat",
+            isGroup = true,
+            state = "group",
+        ),
+    )
+
+    val chatMessages = listOf(
+        ChatMessage(
+            id = "m1",
+            author = "netkas@nosial.net",
+            text = "ColA ColB",
+            body = listOf(
+                MarkupNode(
+                    tag = "table",
+                    text = "",
+                    children = listOf(
+                        MarkupNode(
+                            tag = "thead",
+                            text = "",
+                            children = listOf(
+                                MarkupNode(
+                                    tag = "tr",
+                                    text = "",
+                                    children = listOf(
+                                        MarkupNode("th", "", children = listOf(MarkupNode("", "ColA"))),
+                                        MarkupNode("th", "", children = listOf(MarkupNode("", "ColB"))),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            mine = false,
+            time = 1_798_500_000_000L,
+        ),
+        ChatMessage(
+            id = "m2",
+            author = "netkas@nosial.net",
+            text = "",
+            attachments = listOf(
+                ChatAttachment(
+                    kind = "file",
+                    fileId = "file-1",
+                    previewId = "",
+                    name = "screenshot.png",
+                    subtitle = "image/png",
+                    size = 42_000,
+                    width = 800,
+                    height = 600,
+                    durationMs = 0,
+                ),
+            ),
+            mine = false,
+            time = 1_798_500_060_000L,
+        ),
+    )
+
+    override fun saveSession(password: String): ByteArray {
+        saveSessionCalls += 1
+        return "session:$currentSessionId:$currentGeneration:$password".encodeToByteArray()
+    }
+
+    override fun sessionId(): String = currentSessionId
+    override fun connectionGeneration(): Long = currentGeneration
+
+    override fun profile(): AccountProfile = AccountProfile(
+        address = "ashwin@nosial.net",
+        domain = "nosial.net",
+        totalSent = 4096,
+        totalReceived = 8192,
+        parts = listOf(TrafficPart("nosial.net", "Quic", 4096, 8192)),
+    )
+
+    override suspend fun verifyPortableFile(bytes: ByteArray, password: String): PortablePreview =
+        PortablePreview("mail", true, "Confirmed", "Hello", "From alice", "Body")
+
+    override suspend fun refreshChats(): List<Conversation> = chatsList
+    override suspend fun startChat(address: String): Conversation = chatsList.first()
+    override suspend fun messages(id: String): List<ChatMessage> = onMessages?.invoke(id) ?: chatMessages
+    override suspend fun downloadChatFile(chatId: String, fileId: String): ByteArray = ByteArray(0)
+    override suspend fun sendText(id: String, text: String, replyTo: String) {
+        if (failSend) error("Network unreachable")
+    }
+
+    override suspend fun sendChatFile(
+        id: String,
+        name: String,
+        contentType: String,
+        data: ByteArray,
+        caption: String,
+        replyTo: String,
+    ) {}
+
+    override suspend fun editMessage(id: String, messageId: String, text: String) {}
+    override suspend fun deleteMessage(id: String, messageId: String) {}
+    override suspend fun reactMessage(id: String, messageId: String, emoji: String) {}
+    override suspend fun exportChat(id: String, password: String): ByteArray = ByteArray(4)
+    override suspend fun groupDirectory(domain: String, query: String, page: Long): List<SpaceSummary> = emptyList()
+    override suspend fun joinGroup(address: String): Conversation = chatsList.first()
+    override suspend fun leaveGroup(address: String) {}
+    override suspend fun createGroup(name: String, title: String, description: String): Conversation = chatsList.first()
+    override suspend fun groupDetails(address: String): SpaceDetails =
+        SpaceDetails("#lounge@nosial.net", "Lounge Chat", "Public", "netkas@nosial.net", 2, listOf("netkas@nosial.net"))
+
+    override suspend fun contacts(): List<ContactItem> = listOf(
+        ContactItem("netkas@nosial.net", "Netkas", "", "trusted", verified = true, blocked = false),
+    )
+
+    override suspend fun requestContact(address: String) {}
+    override suspend fun updateContact(address: String, displayName: String, notes: String) {}
+    override suspend fun setContactTrust(address: String, trusted: Boolean) {}
+    override suspend fun setContactBlocked(address: String, blocked: Boolean) {}
+    override suspend fun deleteContact(address: String) {}
+
+    override suspend fun mailbox(folder: String): List<MailSummary> = listOf(
+        MailSummary("mail1", "Welcome", "netkas@nosial.net", "Hello there", 1_798_500_000_000L, true, false, "Mail", 0),
+    )
+
+    override suspend fun openMail(id: String): MailDetail =
+        MailDetail("mail1", "mail", "Welcome", "netkas@nosial.net", "Hello there", emptyList(), 1_798_500_000_000L, true)
+
+    override suspend fun answerInvite(id: String, accept: Boolean) {}
+    override suspend fun moveMail(id: String, folder: String) {}
+    override suspend fun setMailFlag(id: String, flag: String, value: Boolean) {}
+    override suspend fun exportMail(id: String, password: String): ByteArray = ByteArray(4)
+    override suspend fun sendMail(to: String, subject: String, text: String, replyToId: String) {}
+
+    override suspend fun files(includeTrash: Boolean): List<FileItem> = emptyList()
+    override suspend fun uploadFile(name: String, data: ByteArray) {}
+    override suspend fun downloadFile(host: String, id: String): ByteArray = ByteArray(0)
+    override suspend fun setFileStarred(host: String, id: String, starred: Boolean) {}
+    override suspend fun setFileTrashed(host: String, id: String, trashed: Boolean) {}
+
+    override suspend fun boards(): List<SpaceSummary> = listOf(
+        SpaceSummary("!technology@nosial.net", "technology", "Tech board", 3, false),
+    )
+
+    override suspend fun boardDirectory(domain: String, query: String, page: Long): List<SpaceSummary> = boards()
+    override suspend fun followBoard(address: String, subscribe: Boolean) {}
+    override suspend fun createBoard(name: String, title: String, description: String): SpaceSummary = boards().first()
+    override suspend fun boardTimeline(limit: Int): List<BoardPost> = listOf(
+        BoardPost("p1", "!technology@nosial.net", "ashwin@nosial.net", "Compose Multiplatform", "Works great", emptyList(), emptyList(), 5, 0, 0, null, 1_798_500_000_000L),
+    )
+
+    override suspend fun boardPosts(address: String, sort: String, page: Long): List<BoardPost> = boardTimeline(10)
+    override suspend fun postComments(address: String, postId: String): List<BoardPost> = emptyList()
+    override suspend fun writePost(address: String, parentId: String, title: String, text: String) {}
+    override suspend fun voteItem(address: String, itemId: String, value: Int): BoardPost = boardTimeline(1).first()
+    override suspend fun exportPost(address: String, postId: String, password: String): ByteArray = ByteArray(4)
+
+    override suspend fun bots(): List<BotSummary> = emptyList()
+    override suspend fun createBot(username: String, displayName: String, password: String): CreatedBot = CreatedBot(
+        bot = BotSummary("$username@nosial.net", 1_798_500_000_000L, 0),
+        key = botKeyBytes,
+    )
+    override suspend fun deleteBot(address: String) {}
+
+    override suspend fun setDiscoverable(discoverable: Boolean) {}
+    override suspend fun disconnect() {}
+    override suspend fun signOut() {
+        if (failSignOut) error("Network unreachable")
+    }
+}
+
+@OptIn(ExperimentalTestApi::class)
+class SocialAppUiTest {
+    private fun SemanticsNodeInteraction.assertMasked(length: Int) {
+        val config = fetchSemanticsNode().config
+        assertTrue(SemanticsProperties.Password in config)
+        assertFalse(SemanticsActions.CopyText in config)
+        assertFalse(SemanticsActions.CutText in config)
+        val layouts = mutableListOf<TextLayoutResult>()
+        performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals("•".repeat(length), layouts.single().layoutInput.text.text)
+    }
+
+    @Test
+    fun encryptedFilePromptMasksInputAndSubmitsExactValue() = runComposeUiTest {
+        var submitted: String? = null
+        setContent {
+            SocialAppTheme(useCustomFont = false) {
+                TextPromptDialog(
+                    title = "Open file",
+                    label = "File passphrase",
+                    obscure = true,
+                    onDismiss = {},
+                    onConfirm = { submitted = it },
+                )
+            }
+        }
+        val input = " wOrD! "
+        onNodeWithText("File passphrase").performTextInput(input)
+        onNodeWithText("File passphrase").assertMasked(input.length)
+        onNodeWithText("Save").performClick()
+        assertEquals(input, submitted)
+    }
+
+    @Test
+    fun desktopMasksSignInAndRegistrationImmediately() = runComposeUiTest {
+        val directory = Files.createTempDirectory("socialapp-access").toFile()
+        try {
+            val session = DeviceSession(directory.path)
+            setContent {
+                Box(modifier = Modifier.size(1200.dp, 800.dp)) {
+                    SocialAppRoot(backend = FakeBackend(), session = session, useCustomFont = false)
+                }
+            }
+            onNodeWithText("Passphrase").performTextInput("a")
+            onNodeWithText("Passphrase").assertMasked(1)
+            onNodeWithText("Create account").performClick()
+            onNodeWithText("Passphrase (12+ characters)").performTextInput("aB3!")
+            onNodeWithText("Passphrase (12+ characters)").assertMasked(4)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun signOutRemovesUnlockedSessionEvenIfServerIsUnreachable() = runComposeUiTest {
+        val directory = Files.createTempDirectory("socialapp-session").toFile()
+        try {
+            val session = DeviceSession(directory.path)
+            session.save(byteArrayOf(1, 2, 3))
+            setContent {
+                Box(modifier = Modifier.size(410.dp, 800.dp)) {
+                    SocialAppRoot(
+                        backend = FakeBackend(),
+                        initialAccount = FakeAccount(failSignOut = true),
+                        initialTab = 4,
+                        session = session,
+                        useCustomFont = false,
+                    )
+                }
+            }
+            onNodeWithText("Sign out").performClick()
+            waitForIdle()
+            assertFalse(session.exists())
+            onNodeWithText("Sign in with identity file").assertIsDisplayed()
+            onNodeWithText("Server sign-out was not confirmed.").assertIsDisplayed()
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun signOutPreservesUnrelatedSavedSessions() {
+        val directory = Files.createTempDirectory("socialapp-session").toFile()
+        try {
+            val first = DeviceSession(directory.path)
+            val other = DeviceSession(directory.path)
+            first.save(byteArrayOf(1))
+            other.forgetCurrent()
+            assertContentEquals(byteArrayOf(1), first.read())
+            other.save(byteArrayOf(2))
+            first.forgetCurrent()
+            assertContentEquals(byteArrayOf(2), other.read())
+            first.markUnlocked(first.read())
+            first.forgetCurrent()
+            assertFalse(other.exists())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun deviceSessionResavesAutomaticallyAfterRenewal() {
+        val directory = Files.createTempDirectory("socialapp-renewal").toFile()
+        try {
+            val pass = "correct-horse-battery-staple"
+            val account = FakeAccount(initialSessionId = "sess-1", initialGeneration = 1L)
+            val session = DeviceSession(directory.path)
+            val initialBytes = account.saveSession(pass)
+            session.save(initialBytes, pass, account.sessionId(), account.connectionGeneration())
+
+            // No-op when unchanged
+            assertFalse(session.syncIfRenewed(account))
+            assertEquals(1, account.saveSessionCalls)
+
+            // Simulate background key renewal after ~1 day
+            account.currentSessionId = "sess-2"
+            account.currentGeneration = 2L
+            assertTrue(session.syncIfRenewed(account))
+            assertEquals(2, account.saveSessionCalls)
+            assertTrue(session.read().decodeToString().contains("sess-2"))
+
+            // Subsequent check with same renewed ID does not rewrite
+            assertFalse(session.syncIfRenewed(account))
+
+            // Sign-out still deletes the updated renewed file cleanly
+            session.forgetCurrent()
+            assertFalse(session.exists())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun unlockRewritesRenewedSessionFileImmediately() = runComposeUiTest {
+        val directory = Files.createTempDirectory("socialapp-unlock").toFile()
+        try {
+            val pass = "correct-horse-battery-staple"
+            val session = DeviceSession(directory.path)
+            val staleBytes = "stale-session-sess-1".encodeToByteArray()
+            session.save(staleBytes)
+
+            val renewedAccount = FakeAccount(initialSessionId = "sess-renewed-2", initialGeneration = 2L)
+            setContent {
+                Box(modifier = Modifier.size(410.dp, 800.dp)) {
+                    SocialAppRoot(
+                        backend = FakeBackend(resumedAccount = renewedAccount),
+                        session = session,
+                        useCustomFont = false,
+                    )
+                }
+            }
+            waitForIdle()
+            onNodeWithText("Device passphrase").performTextInput(pass)
+            onNodeWithText("Device passphrase").assertMasked(pass.length)
+            onNodeWithTag("unlock_submit_button").performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                session.exists() && session.read().decodeToString().contains("sess-renewed-2")
+            }
+            assertTrue(session.read().decodeToString().contains("sess-renewed-2"))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun createBotRequiresSavingKeyBeforeClosingDialog() = runComposeUiTest {
+        val directory = Files.createTempDirectory("socialapp-bot").toFile()
+        try {
+            val expectedKey = "bot-key-bytes-123".encodeToByteArray()
+            var savedName: String? = null
+            var savedBytes: ByteArray? = null
+            val account = FakeAccount(botKeyBytes = expectedKey)
+            val session = DeviceSession(directory.path)
+
+            setContent {
+                SocialAppTheme(useCustomFont = false) {
+                    Box(modifier = Modifier.size(900.dp, 700.dp)) {
+                        MoreTab(
+                            account = account,
+                            session = session,
+                            backend = FakeBackend(),
+                            wide = true,
+                            profile = account.profile(),
+                            onRefreshProfile = {},
+                            onOpenAccountSheet = {},
+                            onSignOut = {},
+                            onToast = {},
+                            onSaveFile = { name, bytes ->
+                                savedName = name
+                                savedBytes = bytes
+                                "/tmp/$name"
+                            },
+                        )
+                    }
+                }
+            }
+            waitForIdle()
+            onNodeWithText("Bots").performClick()
+            waitForIdle()
+            onNodeWithTag("new_bot_fab").performClick()
+            waitForIdle()
+            onNodeWithTag("bot_username_field").performTextInput("backup-bot")
+            onNodeWithText("Key passphrase (optional)").performTextInput("aB3!")
+            onNodeWithText("Key passphrase (optional)").assertMasked(4)
+            onNodeWithText("Create").performClick()
+            waitForIdle()
+
+            // Save dialog appears and Done is disabled until key is saved
+            onNodeWithText("Save bot key").assertIsDisplayed()
+            onNodeWithText("backup-bot@nosial.net").assertIsDisplayed()
+            onNodeWithTag("bot_key_done_button").assertIsNotEnabled()
+
+            // Save .sbkey unlocks Done
+            onNodeWithText("Save .sbkey").performClick()
+            waitForIdle()
+            assertEquals("backup-bot@nosial.net.sbkey", savedName)
+            assertContentEquals(expectedKey, savedBytes)
+            onNodeWithTag("bot_key_done_button").assertIsEnabled()
+
+            onNodeWithTag("bot_key_done_button").performClick()
+            waitForIdle()
+            onAllNodesWithTag("bot_key_done_button").assertCountEquals(0)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun mobileChatDistinguishesLoadingErrorWithRetryAndEmpty() = runComposeUiTest {
+        val gate = CompletableDeferred<List<ChatMessage>>()
+        var attempts = 0
+        lateinit var fake: FakeAccount
+        fake = FakeAccount(
+            onMessages = {
+                attempts += 1
+                when (attempts) {
+                    1 -> error("Server unreachable")
+                    2 -> gate.await()
+                    else -> fake.chatMessages
+                }
+            },
+        )
+        setContent {
+            Box(modifier = Modifier.size(410.dp, 800.dp)) {
+                SocialAppRoot(
+                    backend = FakeBackend(),
+                    initialAccount = fake,
+                    useCustomFont = false,
+                )
+            }
+        }
+        waitForIdle()
+        onNodeWithText("Lounge Chat").performClick()
+        waitForIdle()
+
+        // First load failed: must show error + Retry, NOT "No messages yet"
+        onNodeWithText("Could not load messages").assertIsDisplayed()
+        onNodeWithText("Server unreachable").assertIsDisplayed()
+        onNodeWithText("Retry").assertIsDisplayed()
+        assertEquals(0, onAllNodesWithTag("chat_messages_loading").fetchSemanticsNodes().size)
+
+        // Retry enters loading state while awaiting gate
+        onNodeWithText("Retry").performClick()
+        waitForIdle()
+        onNodeWithTag("chat_messages_loading").assertIsDisplayed()
+
+        // Resolving empty shows "No messages yet"
+        gate.complete(emptyList())
+        waitForIdle()
+        onNodeWithText("No messages yet").assertIsDisplayed()
+    }
+
+    @Test
+    fun wideDesktopHasSingleProfileIconAndUnifiedResizableSidebarAcrossTabs() = runComposeUiTest {
+        val uiSettings = AppUiSettings()
+        setContent {
+            Box(modifier = Modifier.size(1200.dp, 800.dp)) {
+                SocialAppRoot(
+                    backend = FakeBackend(),
+                    initialAccount = FakeAccount(),
+                    uiSettings = uiSettings,
+                    useCustomFont = false,
+                )
+            }
+        }
+        waitForIdle()
+
+        // Only one profile avatar on desktop (NavigationRail header, never duplicated in SearchPill)
+        onAllNodesWithTag("profile_avatar_button").assertCountEquals(1)
+
+        val chatsWidth = onNodeWithTag("split_pane_master").getUnclippedBoundsInRoot().run { right - left }
+
+        // Drag the divider right by 80px and verify width grows and persists across all tabs
+        onNodeWithTag("split_pane_handle").performTouchInput {
+            swipe(start = center, end = Offset(center.x + 80f, center.y))
+        }
+        waitForIdle()
+        val resizedChatsWidth = onNodeWithTag("split_pane_master").getUnclippedBoundsInRoot().run { right - left }
+        assertTrue(resizedChatsWidth > chatsWidth + 30.dp, "Expected split pane to grow after drag")
+
+        for (tabLabel in listOf("Inbox", "Boards", "Contacts", "More")) {
+            onNodeWithText(tabLabel).performClick()
+            waitForIdle()
+            onAllNodesWithTag("profile_avatar_button").assertCountEquals(1)
+            val width = onNodeWithTag("split_pane_master").getUnclippedBoundsInRoot().run { right - left }
+            assertTrue(
+                abs((width - resizedChatsWidth).value) < 1.5f,
+                "Expected unified pane width on $tabLabel ($width) to match resized width ($resizedChatsWidth)",
+            )
+        }
+    }
+
+    @Test
+    fun chatRendersRichTableMarkupAndAttachmentsAndPreservesDraftOnFailure() = runComposeUiTest {
+        setContent {
+            Box(modifier = Modifier.size(1200.dp, 800.dp)) {
+                SocialAppRoot(
+                    backend = FakeBackend(),
+                    initialAccount = FakeAccount(failSend = true),
+                    useCustomFont = false,
+                )
+            }
+        }
+        waitForIdle()
+
+        onNodeWithText("Lounge Chat").performClick()
+        waitForIdle()
+
+        // Table cells render without raw <table> tags, and attachment renders its name instead of [Non-text message]
+        onNodeWithText("ColA").assertIsDisplayed()
+        onNodeWithText("ColB").assertIsDisplayed()
+        onNodeWithText("screenshot.png").assertIsDisplayed()
+
+        // Draft stays intact when send fails
+        onNodeWithTag("chat_composer").performTextInput("Unsent draft message")
+        onNodeWithTag("chat_send_button").performClick()
+        waitForIdle()
+        onNodeWithText("Delivery unconfirmed. Check the chat before retrying.").assertIsDisplayed()
+        onNodeWithText("Unsent draft message").assertIsDisplayed()
+    }
+
+    @Test
+    fun flatMarkupTreeReconstructsNestedNodes() {
+        val flat = listOf(
+            FlatMarkupEntry(0, -1, "table", "", emptyList()),
+            FlatMarkupEntry(1, 0, "tr", "", emptyList()),
+            FlatMarkupEntry(2, 1, "td", "", emptyList()),
+            FlatMarkupEntry(3, 2, "", "CellValue", emptyList()),
+        )
+        val tree = buildMarkupTree(flat)
+        assertEquals(1, tree.size)
+        assertEquals("table", tree[0].tag)
+        assertEquals("CellValue", tree[0].children[0].children[0].children[0].text)
+    }
+
+    private fun withSession(block: (DeviceSession) -> Unit) {
+        val directory = Files.createTempDirectory("socialapp-test").toFile()
+        try {
+            block(DeviceSession(directory.path))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    private fun ComposeUiTest.showApp(
+        session: DeviceSession,
+        account: SocialAccount = FakeAccount(),
+        tab: Int = 0,
+        width: () -> Dp = { 1200.dp },
+    ) {
+        setContent {
+            Box(modifier = Modifier.size(width(), 800.dp)) {
+                SocialAppRoot(
+                    backend = FakeBackend(),
+                    initialAccount = account,
+                    initialTab = tab,
+                    session = session,
+                    useCustomFont = false,
+                )
+            }
+        }
+        waitForIdle()
+    }
+
+    private fun post(id: String, title: String, parent: String? = null) = BoardPost(
+        id, "!technology@nosial.net", "ashwin@nosial.net", title, "$title text",
+        emptyList(), emptyList(), 0, 0, 0, parent, 1_798_500_000_000L,
+    )
+
+    @Test
+    fun encryptedFileOpensAfterAWrongPassphrase() = runComposeUiTest {
+        val account = object : SocialAccount by FakeAccount() {
+            override suspend fun verifyPortableFile(bytes: ByteArray, password: String): PortablePreview {
+                if (password.isEmpty()) error("password required")
+                delay(300)
+                if (password != "secret") error("wrong passphrase")
+                return PortablePreview("mail", true, "Confirmed", "Opened title", "From alice", "Body")
+            }
+        }
+        setContent {
+            SocialAppTheme(useCustomFont = false) {
+                PortableFileInspectorHost(
+                    pendingBytes = remember { byteArrayOf(1) },
+                    account = account,
+                    backend = FakeBackend(),
+                    onDone = {},
+                )
+            }
+        }
+        waitForIdle()
+        onNodeWithText("Passphrase (if encrypted)").performTextInput("sec")
+        onNodeWithText("Open").performClick()
+        waitForIdle()
+        onNodeWithText("Could not open this file: wrong passphrase").assertIsDisplayed()
+        onNodeWithText("Passphrase (if encrypted)").performTextInput("ret")
+        onNodeWithText("Open").performClick()
+        waitForIdle()
+        onNodeWithText("Opened title").assertIsDisplayed()
+    }
+
+    @Test
+    fun botKeyDialogSurvivesResize() = withSession { session ->
+        runComposeUiTest {
+            var width by mutableStateOf(410.dp)
+            showApp(session, tab = 4) { width }
+            onNodeWithText("Bots").performClick()
+            waitForIdle()
+            onNodeWithTag("new_bot_fab").performClick()
+            waitForIdle()
+            onNodeWithTag("bot_username_field").performTextInput("backup-bot")
+            onNodeWithText("Create").performClick()
+            waitForIdle()
+            for (next in listOf(900.dp, 410.dp)) {
+                width = next
+                waitForIdle()
+                onNodeWithText("Save bot key").assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test
+    fun openChatAndDraftSurviveResize() = withSession { session ->
+        runComposeUiTest {
+            var width by mutableStateOf(410.dp)
+            showApp(session) { width }
+            onNodeWithText("Lounge Chat").performClick()
+            waitForIdle()
+            onNodeWithTag("chat_composer").performTextInput("my draft")
+            for (next in listOf(900.dp, 410.dp)) {
+                width = next
+                waitForIdle()
+                onNodeWithText("my draft").assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test
+    fun failedAttachmentDownloadCanBeRetried() = withSession { session ->
+        runComposeUiTest {
+            var calls = 0
+            val account = object : SocialAccount by FakeAccount() {
+                override suspend fun downloadChatFile(chatId: String, fileId: String): ByteArray {
+                    calls += 1
+                    error("offline")
+                }
+            }
+            showApp(session, account)
+            onNodeWithText("Lounge Chat").performClick()
+            waitForIdle()
+            for (expected in 1..2) {
+                onNodeWithText("screenshot.png").performClick()
+                waitForIdle()
+                assertEquals(expected, calls)
+            }
+        }
+    }
+
+    @Test
+    fun commentsBelongToTheOpenPost() = withSession { session ->
+        runComposeUiTest {
+            val lateAnswer = CompletableDeferred<List<BoardPost>>()
+            var failing = true
+            val account = object : SocialAccount by FakeAccount() {
+                override suspend fun boardTimeline(limit: Int) =
+                    listOf(post("a", "Post A"), post("b", "Post B"), post("c", "Post C"))
+
+                override suspend fun postComments(address: String, postId: String): List<BoardPost> = when (postId) {
+                    "a" -> listOf(post("a1", "On A", "a"))
+                    "b" -> if (failing) error("offline") else listOf(post("b1", "On B", "b"))
+                    else -> lateAnswer.await()
+                }
+            }
+            showApp(session, account, tab = 2)
+            onNodeWithText("Post A").performClick()
+            waitForIdle()
+            onNodeWithText("On A text").assertExists()
+
+            // A failed load shows an error, not the last post's comments
+            onNodeWithText("Post B").performClick()
+            waitForIdle()
+            onNodeWithText("On A text").assertDoesNotExist()
+            onNodeWithText("Could not load comments: offline").assertExists()
+            failing = false
+            onNodeWithText("Retry").performClick()
+            waitForIdle()
+            onNodeWithText("On B text").assertExists()
+
+            // A late answer for a post that is no longer open is dropped
+            onNodeWithText("Post C").performClick()
+            waitForIdle()
+            onNodeWithText("Post A").performClick()
+            waitForIdle()
+            lateAnswer.complete(listOf(post("c1", "On C", "c")))
+            waitForIdle()
+            onNodeWithText("On A text").assertExists()
+            onNodeWithText("On C text").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun mailStaysOpenWhenSendingFails() = withSession { session ->
+        runComposeUiTest {
+            var failing = true
+            var sent: String? = null
+            val account = object : SocialAccount by FakeAccount() {
+                override suspend fun sendMail(to: String, subject: String, text: String, replyToId: String) {
+                    if (failing) error("offline")
+                    sent = "$to $text"
+                }
+            }
+            showApp(session, account, tab = 1)
+            onNodeWithText("New message", useUnmergedTree = true).performClick()
+            waitForIdle()
+            onNodeWithText("To").performTextInput("netkas@nosial.net")
+            onNodeWithText("Message").performTextInput("A long letter")
+            onNodeWithText("Send").performClick()
+            waitForIdle()
+            onNodeWithText("Could not send message: offline").assertIsDisplayed()
+            onNodeWithText("A long letter").assertIsDisplayed()
+            failing = false
+            onNodeWithText("Send").performClick()
+            waitForIdle()
+            assertEquals("netkas@nosial.net A long letter", sent)
+            onNodeWithText("A long letter").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun signInReportsWhenTheSessionIsNotSaved() = withSession { session ->
+        runComposeUiTest {
+            var notice: String? = null
+            session.save(byteArrayOf(1, 2, 3))
+            setContent {
+                SocialAppTheme(useCustomFont = false) {
+                    AccessScreen(
+                        backend = FakeBackend(),
+                        session = session,
+                        initialError = null,
+                        onAuthenticated = { _, message -> notice = message },
+                    )
+                }
+            }
+            onNodeWithText("Create account").performClick()
+            onNodeWithText("Address").performTextInput("new@nosial.net")
+            onNodeWithText("Passphrase (12+ characters)").performTextInput("correct-horse-battery")
+            onNodeWithText("Continue").performClick()
+            waitForIdle()
+            onNodeWithText("Complete registration").performClick()
+            waitForIdle()
+            assertTrue(assertNotNull(notice).startsWith("Another saved session was kept"))
+            assertContentEquals(byteArrayOf(1, 2, 3), session.read())
+        }
+    }
+
+    @Test
+    fun largeImagesAreScaledDown() {
+        val png = ByteArrayOutputStream().also { out ->
+            ImageIO.write(BufferedImage(4000, 1000, BufferedImage.TYPE_INT_RGB), "png", out)
+        }.toByteArray()
+        val image = assertNotNull(PlatformEnv.decodeImage(png, 1280))
+        assertEquals(1280 to 320, image.width to image.height)
+        val full = assertNotNull(PlatformEnv.decodeImage(png, 4000))
+        assertEquals(4000 to 1000, full.width to full.height)
+    }
+}

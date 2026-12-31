@@ -14,7 +14,7 @@ path = "src/bin/uniffi_bindgen.rs"
 
 [dependencies]
 uniffi = { version = "0.33.0", features = ["cli"] }
-tokio = { version = "1", features = ["rt-multi-thread"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 rsocialbox = { git = "https://github.com/geek0609/rSocialbox.git", rev = "7e907e34ccfa58b4c89d2c328713eb5ef792cd35" }
 uuid = "1"
 thiserror = "2"
