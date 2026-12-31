@@ -46,6 +46,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
@@ -77,16 +78,24 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.socialbox.socialapp.model.AccountProfile
 import org.socialbox.socialapp.model.BotSummary
+import org.socialbox.socialapp.model.CreatedBot
 import org.socialbox.socialapp.model.FileItem
 import org.socialbox.socialapp.model.SocialAccount
 import org.socialbox.socialapp.model.SocialBackend
+import org.socialbox.socialapp.platform.DeviceSession
+import org.socialbox.socialapp.platform.PlatformBackHandler
 import org.socialbox.socialapp.platform.PlatformEnv
 import org.socialbox.socialapp.theme.LocalAppUiSettings
 import org.socialbox.socialapp.theme.SocialColors
@@ -97,6 +106,7 @@ private enum class MoreSection { Files, Bots, Settings }
 @Composable
 fun MoreTab(
     account: SocialAccount,
+    session: DeviceSession,
     backend: SocialBackend,
     wide: Boolean,
     profile: AccountProfile?,
@@ -104,12 +114,17 @@ fun MoreTab(
     onOpenAccountSheet: () -> Unit,
     onSignOut: () -> Unit,
     onToast: (String) -> Unit,
+    onSaveFile: suspend (suggestedName: String, bytes: ByteArray) -> String? = PlatformEnv::saveFile,
 ) {
     val scope = rememberCoroutineScope()
     val accent = LocalAppUiSettings.current.accent
 
     var activeSection by remember { mutableStateOf<MoreSection?>(null) }
     var inspectBytes by remember { mutableStateOf<ByteArray?>(null) }
+
+    PlatformBackHandler(enabled = !wide && activeSection != null) {
+        activeSection = null
+    }
 
     val selected = activeSection ?: if (wide) MoreSection.Settings else null
     val addr = profile?.address?.takeIf { it.isNotBlank() } ?: "Signed in"
@@ -222,10 +237,12 @@ fun MoreTab(
             MoreSection.Bots -> BotsPane(
                 account = account,
                 onBack = onBack,
+                onSaveFile = onSaveFile,
                 onToast = onToast,
             )
             MoreSection.Settings -> SettingsPane(
                 account = account,
+                session = session,
                 profile = profile,
                 onRefreshProfile = onRefreshProfile,
                 onSignOut = onSignOut,
@@ -444,12 +461,17 @@ private fun FilesPane(
 private fun BotsPane(
     account: SocialAccount,
     onBack: (() -> Unit)?,
+    onSaveFile: suspend (suggestedName: String, bytes: ByteArray) -> String?,
     onToast: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var bots by remember { mutableStateOf<List<BotSummary>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var showCreate by remember { mutableStateOf(false) }
+    var createdBot by remember { mutableStateOf<CreatedBot?>(null) }
+    var savedBotKeyPath by remember { mutableStateOf<String?>(null) }
+    var saveBotKeyError by remember { mutableStateOf<String?>(null) }
+    var savingBotKey by remember { mutableStateOf(false) }
 
     fun loadBots() {
         scope.launch {
@@ -492,6 +514,7 @@ private fun BotsPane(
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 icon = { Icon(Icons.Outlined.Add, null) },
                 text = { Text("New bot") },
+                modifier = Modifier.testTag("new_bot_fab"),
             )
         },
     ) { innerPadding ->
@@ -542,48 +565,160 @@ private fun BotsPane(
     if (showCreate) {
         var user by remember { mutableStateOf("") }
         var name by remember { mutableStateOf("") }
+        var passphrase by remember { mutableStateOf("") }
+        var creating by remember { mutableStateOf(false) }
+        var createError by remember { mutableStateOf<String?>(null) }
         AlertDialog(
-            onDismissRequest = { showCreate = false },
+            onDismissRequest = { if (!creating) showCreate = false },
             title = { Text("New bot") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = user,
+                        enabled = !creating,
                         onValueChange = { user = it },
                         label = { Text("Bot username") },
                         placeholder = { Text("backup-bot") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().testTag("bot_username_field"),
                     )
                     OutlinedTextField(
                         value = name,
+                        enabled = !creating,
                         onValueChange = { name = it },
                         label = { Text("Display name (optional)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    OutlinedTextField(
+                        value = passphrase,
+                        enabled = !creating,
+                        onValueChange = { passphrase = it },
+                        label = { Text("Key passphrase (optional)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (createError != null) {
+                        Text(createError!!, color = SocialColors.Danger, fontSize = 13.sp)
+                    }
                 }
             },
             confirmButton = {
                 Button(
-                    enabled = user.trim().isNotEmpty(),
+                    enabled = !creating && user.trim().isNotEmpty(),
                     onClick = {
                         val u = user.trim()
                         val n = name.trim()
-                        showCreate = false
+                        val p = passphrase
+                        creating = true
+                        createError = null
                         scope.launch {
-                            runCatching { account.createBot(u, n) }
+                            runCatching { account.createBot(u, n, p) }
                                 .onSuccess { created ->
-                                    onToast("Created ${created.address}")
+                                    creating = false
+                                    showCreate = false
+                                    createdBot = created
+                                    savedBotKeyPath = null
+                                    saveBotKeyError = null
                                     loadBots()
                                 }
-                                .onFailure { e -> onToast("Could not create bot: ${e.message}") }
+                                .onFailure { e ->
+                                    creating = false
+                                    createError = e.message ?: "Could not create bot."
+                                }
                         }
                     },
-                ) { Text("Create") }
+                ) {
+                    if (creating) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text("Create")
+                }
             },
             dismissButton = {
-                TextButton(onClick = { showCreate = false }) { Text("Cancel") }
+                TextButton(enabled = !creating, onClick = { showCreate = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    createdBot?.let { created ->
+        val safeName = created.bot.address.replace(Regex("[^a-zA-Z0-9._@-]"), "_")
+        AlertDialog(
+            onDismissRequest = {},
+            properties = DialogProperties(
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false,
+            ),
+            title = { Text("Save bot key") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(created.bot.address, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Save this .sbkey file before closing. The bot key is only shown once and cannot be retrieved again.",
+                        color = SocialColors.TextMuted,
+                        fontSize = 13.sp,
+                    )
+                    if (savedBotKeyPath != null) {
+                        Text(
+                            "Saved to $savedBotKeyPath",
+                            color = SocialColors.Verified,
+                            fontSize = 13.sp,
+                        )
+                    }
+                    if (saveBotKeyError != null) {
+                        Text(
+                            saveBotKeyError!!,
+                            color = SocialColors.Danger,
+                            fontSize = 13.sp,
+                        )
+                    }
+                    OutlinedButton(
+                        enabled = !savingBotKey,
+                        onClick = {
+                            scope.launch {
+                                savingBotKey = true
+                                saveBotKeyError = null
+                                runCatching { onSaveFile("$safeName.sbkey", created.key) }
+                                    .onSuccess { path ->
+                                        savingBotKey = false
+                                        if (path != null) {
+                                            savedBotKeyPath = path
+                                            onToast("Saved bot key to $path")
+                                        }
+                                    }
+                                    .onFailure { e ->
+                                        savingBotKey = false
+                                        saveBotKeyError = e.message ?: "Could not save bot key. Choose another location."
+                                    }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (savingBotKey) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                        } else {
+                            Icon(Icons.Outlined.Download, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(if (savedBotKeyPath != null) "Save another copy" else "Save .sbkey")
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = savedBotKeyPath != null && !savingBotKey,
+                    onClick = {
+                        createdBot = null
+                        savedBotKeyPath = null
+                        saveBotKeyError = null
+                    },
+                    modifier = Modifier.testTag("bot_key_done_button"),
+                ) {
+                    Text("Done")
+                }
             },
         )
     }
@@ -593,6 +728,7 @@ private fun BotsPane(
 @Composable
 private fun SettingsPane(
     account: SocialAccount,
+    session: DeviceSession,
     profile: AccountProfile?,
     onRefreshProfile: () -> Unit,
     onSignOut: () -> Unit,
@@ -730,8 +866,9 @@ private fun SettingsPane(
                     leadingContent = { Icon(Icons.Outlined.DeleteSweep, null) },
                     headlineContent = { Text("Clear saved session") },
                     modifier = Modifier.clickable {
-                        PlatformEnv.deleteSavedSession()
-                        onToast("Removed saved device session.")
+                        runCatching { session.forget() }
+                            .onSuccess { onToast("Removed saved device session.") }
+                            .onFailure { onToast("Could not remove the saved session.") }
                     },
                 )
                 HorizontalDivider(color = SocialColors.Divider)
@@ -754,13 +891,22 @@ private fun SettingsPane(
             onDismiss = { showSaveSessionPrompt = false },
             onConfirm = { pass ->
                 showSaveSessionPrompt = false
-                runCatching {
-                    val bytes = account.saveSession(pass)
-                    PlatformEnv.writeSavedSession(bytes)
-                }.onSuccess {
-                    onToast("Encrypted session saved on this device.")
-                }.onFailure { e ->
-                    onToast("Could not save session: ${e.message}")
+                scope.launch {
+                    runCatching {
+                        withContext(Dispatchers.Default) {
+                            val bytes = account.saveSession(pass)
+                            session.save(
+                                bytes = bytes,
+                                password = pass,
+                                sessionId = account.sessionId(),
+                                generation = account.connectionGeneration(),
+                            )
+                        }
+                    }.onSuccess {
+                        onToast("Encrypted session saved on this device.")
+                    }.onFailure { e ->
+                        onToast("Could not save session: ${e.message}")
+                    }
                 }
             },
         )

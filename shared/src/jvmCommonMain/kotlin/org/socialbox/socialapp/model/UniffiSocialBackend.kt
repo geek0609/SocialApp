@@ -5,6 +5,7 @@ import uniffi.socialapp_core.CoreException
 import uniffi.socialapp_core.completeRegistration as coreCompleteRegistration
 import uniffi.socialapp_core.inspectPortableFile as coreInspectPortableFile
 import uniffi.socialapp_core.prepareRegistration as corePrepareRegistration
+import uniffi.socialapp_core.probeHttps as coreProbeHttps
 import uniffi.socialapp_core.resumeSession as coreResumeSession
 import uniffi.socialapp_core.signIn as coreSignIn
 
@@ -205,6 +206,14 @@ object UniffiSocialBackend : SocialBackend {
         UniffiSocialAccount(coreResumeSession(bytes, password, directory, dnsMocks))
     }
 
+    override suspend fun probeHttps(
+        address: String,
+        directory: String,
+        dnsMocks: String,
+    ): Boolean = mapErrors {
+        coreProbeHttps(address, directory, dnsMocks)
+    }
+
     override fun inspectPortableFile(bytes: ByteArray, password: String): PortablePreview = mapErrors {
         coreInspectPortableFile(bytes, password).toModel()
     }
@@ -212,6 +221,8 @@ object UniffiSocialBackend : SocialBackend {
 
 private class UniffiSocialAccount(private val raw: Account) : SocialAccount {
     override fun saveSession(password: String): ByteArray = mapErrors { raw.saveSession(password) }
+    override fun sessionId(): String = mapErrors { raw.sessionId() }
+    override fun connectionGeneration(): Long = mapErrors { raw.connectionGeneration() }
     override fun profile(): AccountProfile = mapErrors { raw.profile().toModel() }
     override suspend fun verifyPortableFile(bytes: ByteArray, password: String): PortablePreview = mapErrors {
         raw.verifyPortableFile(bytes, password).toModel()
@@ -394,8 +405,9 @@ private class UniffiSocialAccount(private val raw: Account) : SocialAccount {
         raw.bots().map { it.toModel() }
     }
 
-    override suspend fun createBot(username: String, displayName: String): BotSummary = mapErrors {
-        raw.createBot(username, displayName).toModel()
+    override suspend fun createBot(username: String, displayName: String, password: String): CreatedBot = mapErrors {
+        val created = raw.createBot(username, displayName, password)
+        CreatedBot(bot = created.bot.toModel(), key = created.key)
     }
 
     override suspend fun deleteBot(address: String) = mapErrors { raw.deleteBot(address) }

@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.GroupAdd
@@ -119,6 +120,7 @@ import org.socialbox.socialapp.model.Conversation
 import org.socialbox.socialapp.model.SocialAccount
 import org.socialbox.socialapp.model.SpaceDetails
 import org.socialbox.socialapp.model.SpaceSummary
+import org.socialbox.socialapp.platform.PlatformBackHandler
 import org.socialbox.socialapp.platform.PlatformEnv
 import org.socialbox.socialapp.theme.LocalAppUiSettings
 import org.socialbox.socialapp.theme.SocialColors
@@ -154,6 +156,8 @@ fun ChatsTab(
 
     var busy by remember { mutableStateOf(false) }
     var loadingDirectory by remember { mutableStateOf(false) }
+    var loadingMessages by remember { mutableStateOf(false) }
+    var messagesError by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var deliveryError by remember { mutableStateOf<String?>(null) }
     var generation by remember { mutableIntStateOf(0) }
@@ -172,12 +176,25 @@ fun ChatsTab(
     var infoGroupDetails by remember { mutableStateOf<SpaceDetails?>(null) }
     var viewerImage by remember { mutableStateOf<Pair<Conversation, ChatAttachment>?>(null) }
 
-    suspend fun loadMessagesFor(chat: Conversation?) {
+    suspend fun loadMessagesFor(chat: Conversation?, showLoading: Boolean = false) {
         val id = chat?.id ?: return
         val current = ++generation
-        val list = account.messages(id)
-        if (selected?.id == id && current == generation) {
-            messages = list
+        if (showLoading) {
+            loadingMessages = true
+            messagesError = null
+        }
+        try {
+            val list = account.messages(id)
+            if (selected?.id == id && current == generation) {
+                messages = list
+                loadingMessages = false
+                messagesError = null
+            }
+        } catch (e: Throwable) {
+            if (selected?.id == id && current == generation) {
+                loadingMessages = false
+                messagesError = e.message?.takeIf { it.isNotBlank() } ?: "Could not load messages."
+            }
         }
     }
 
@@ -187,9 +204,11 @@ fun ChatsTab(
             val updated = account.refreshChats()
             conversations = updated
             error = null
-            loadMessagesFor(selected)
         } catch (_: Throwable) {
             error = "Unable to sync chats. Retrying…"
+        }
+        if (selected != null) {
+            loadMessagesFor(selected, showLoading = false)
         }
     }
 
@@ -203,12 +222,17 @@ fun ChatsTab(
         }
         selected = row
         messages = emptyList()
+        messagesError = null
+        loadingMessages = row != null
         if (row != null) {
             scope.launch {
-                runCatching { loadMessagesFor(row) }
-                    .onFailure { error = "Could not load messages." }
+                loadMessagesFor(row, showLoading = true)
             }
         }
+    }
+
+    PlatformBackHandler(enabled = !wide && selected != null) {
+        selectChat(null)
     }
 
     fun startDirectWith(address: String) {
@@ -598,7 +622,7 @@ fun ChatsTab(
                             IconButton(
                                 onClick = {
                                     scope.launch {
-                                        runCatching { loadMessagesFor(chat) }
+                                        loadMessagesFor(chat, showLoading = true)
                                     }
                                 },
                             ) {
@@ -652,53 +676,111 @@ fun ChatsTab(
                 },
             ) { innerPadding ->
                 Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        if (messages.isEmpty()) {
-                            EmptyView(
-                                icon = Icons.Outlined.ChatBubbleOutline,
-                                title = "No messages yet",
-                                subtitle = "Send the first message below.",
-                            )
-                        } else {
-                            val reversed = remember(messages) { messages.asReversed() }
-                            LazyColumn(
-                                state = listState,
-                                reverseLayout = true,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                modifier = Modifier.fillMaxSize(),
+                    if (loadingMessages && messages.isNotEmpty()) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                    if (messagesError != null && messages.isNotEmpty()) {
+                        Surface(
+                            color = SocialColors.Danger.copy(alpha = 0.12f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                itemsIndexed(reversed, key = { _, m -> m.id }) { revIdx, msg ->
-                                    val origIdx = messages.size - 1 - revIdx
-                                    val prev = if (origIdx > 0) messages[origIdx - 1] else null
-                                    val firstInGroup = prev == null || prev.author != msg.author
-                                    val quoted = msg.replyTo?.let { byId[it] }
+                                Text(
+                                    text = messagesError!!,
+                                    color = SocialColors.Danger,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = {
+                                        scope.launch { loadMessagesFor(chat, showLoading = true) }
+                                    },
+                                ) {
+                                    Text("Retry")
+                                }
+                            }
+                        }
+                    }
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        when {
+                            loadingMessages && messages.isEmpty() -> {
+                                Column(
+                                    modifier = Modifier.fillMaxSize().testTag("chat_messages_loading"),
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    CircularProgressIndicator()
+                                    Spacer(Modifier.height(12.dp))
+                                    Text("Loading messages…", color = SocialColors.TextMuted, fontSize = 14.sp)
+                                }
+                            }
+                            messagesError != null && messages.isEmpty() -> {
+                                EmptyView(
+                                    icon = Icons.Outlined.ErrorOutline,
+                                    title = "Could not load messages",
+                                    subtitle = messagesError,
+                                    action = {
+                                        Button(
+                                            onClick = {
+                                                scope.launch { loadMessagesFor(chat, showLoading = true) }
+                                            },
+                                        ) {
+                                            Text("Retry")
+                                        }
+                                    },
+                                )
+                            }
+                            messages.isEmpty() -> {
+                                EmptyView(
+                                    icon = Icons.Outlined.ChatBubbleOutline,
+                                    title = "No messages yet",
+                                    subtitle = "Send the first message below.",
+                                )
+                            }
+                            else -> {
+                                val reversed = remember(messages) { messages.asReversed() }
+                                LazyColumn(
+                                    state = listState,
+                                    reverseLayout = true,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    itemsIndexed(reversed, key = { _, m -> m.id }) { revIdx, msg ->
+                                        val origIdx = messages.size - 1 - revIdx
+                                        val prev = if (origIdx > 0) messages[origIdx - 1] else null
+                                        val firstInGroup = prev == null || prev.author != msg.author
+                                        val quoted = msg.replyTo?.let { byId[it] }
 
-                                    MessageBubbleRow(
-                                        chat = chat,
-                                        msg = msg,
-                                        firstInGroup = firstInGroup,
-                                        quoted = quoted,
-                                        bubbleMe = bubbleMe,
-                                        accent = accent,
-                                        imageCache = imageCache,
-                                        loadChatFileBytes = ::loadChatFileBytes,
-                                        onOpenSheet = { sheetMessage = msg },
-                                        onReact = { emoji ->
-                                            scope.launch {
-                                                runCatching {
-                                                    account.reactMessage(chat.id, msg.id, emoji)
-                                                    loadMessagesFor(chat)
-                                                }.onFailure { onToast("Could not add reaction.") }
-                                            }
-                                        },
-                                        onOpenImage = { att -> viewerImage = chat to att },
-                                        onSaveAttachment = { att -> saveAttachment(chat, att) },
-                                        onStartDirect = ::startDirectWith,
-                                        onCopyLink = { link ->
-                                            clipboard.setText(AnnotatedString(link))
-                                            onToast("Copied link: $link")
-                                        },
-                                    )
+                                        MessageBubbleRow(
+                                            chat = chat,
+                                            msg = msg,
+                                            firstInGroup = firstInGroup,
+                                            quoted = quoted,
+                                            bubbleMe = bubbleMe,
+                                            accent = accent,
+                                            imageCache = imageCache,
+                                            loadChatFileBytes = ::loadChatFileBytes,
+                                            onOpenSheet = { sheetMessage = msg },
+                                            onReact = { emoji ->
+                                                scope.launch {
+                                                    runCatching {
+                                                        account.reactMessage(chat.id, msg.id, emoji)
+                                                        loadMessagesFor(chat)
+                                                    }.onFailure { onToast("Could not add reaction.") }
+                                                }
+                                            },
+                                            onOpenImage = { att -> viewerImage = chat to att },
+                                            onSaveAttachment = { att -> saveAttachment(chat, att) },
+                                            onStartDirect = ::startDirectWith,
+                                            onCopyLink = { link ->
+                                                clipboard.setText(AnnotatedString(link))
+                                                onToast("Copied link: $link")
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }

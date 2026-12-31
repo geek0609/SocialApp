@@ -75,6 +75,7 @@ import kotlinx.coroutines.launch
 import org.socialbox.socialapp.model.BoardPost
 import org.socialbox.socialapp.model.SocialAccount
 import org.socialbox.socialapp.model.SpaceSummary
+import org.socialbox.socialapp.platform.PlatformBackHandler
 import org.socialbox.socialapp.platform.PlatformEnv
 import org.socialbox.socialapp.theme.SocialColors
 
@@ -116,6 +117,14 @@ fun BoardsTab(
     var newPostTarget by remember { mutableStateOf<SpaceSummary?>(null) }
     var showNewPostDialog by remember { mutableStateOf(false) }
     var exportPost by remember { mutableStateOf<BoardPost?>(null) }
+
+    PlatformBackHandler(enabled = !wide && (activePost != null || activeBoard != null)) {
+        if (activePost != null) {
+            activePost = null
+        } else {
+            activeBoard = null
+        }
+    }
 
     fun loadTimeline() {
         scope.launch {

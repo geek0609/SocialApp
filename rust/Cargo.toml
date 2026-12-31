@@ -15,9 +15,14 @@ path = "src/bin/uniffi_bindgen.rs"
 [dependencies]
 uniffi = { version = "0.33.0", features = ["cli"] }
 tokio = { version = "1", features = ["rt-multi-thread"] }
-rsocialbox = { git = "https://github.com/geek0609/rSocialbox.git", rev = "6866213d3f957afac4db0b3cb5cb24f4b15fc073" }
+rsocialbox = { git = "https://github.com/geek0609/rSocialbox.git", rev = "7e907e34ccfa58b4c89d2c328713eb5ef792cd35" }
 uuid = "1"
 thiserror = "2"
+
+[target.'cfg(target_os = "android")'.dependencies]
+rustls-platform-verifier = "0.7"
+jni = "0.22"
+ndk-context = "0.1"
 
 [profile.release]
 strip = true

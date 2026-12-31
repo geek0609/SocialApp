@@ -1,5 +1,6 @@
 package org.socialbox.socialapp.platform
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -17,6 +18,9 @@ import java.util.Locale
 import javax.swing.SwingUtilities
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
+
+@Composable
+actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) = Unit
 
 actual object PlatformEnv {
     private val dataRoot: File by lazy {
@@ -41,26 +45,7 @@ actual object PlatformEnv {
         base
     }
 
-    private fun sessionFile(): File = File(dataRoot, "session.sbkey")
-
     actual fun appDataDir(): String = dataRoot.absolutePath
-
-    actual fun hasSavedSession(): Boolean = sessionFile().exists()
-
-    actual fun readSavedSession(): ByteArray? {
-        val f = sessionFile()
-        return if (f.exists()) f.readBytes() else null
-    }
-
-    actual fun writeSavedSession(bytes: ByteArray) {
-        dataRoot.mkdirs()
-        sessionFile().writeBytes(bytes)
-    }
-
-    actual fun deleteSavedSession() {
-        val f = sessionFile()
-        if (f.exists()) f.delete()
-    }
 
     actual suspend fun pickFile(title: String): PickedFile? {
         val file = showAwtFileDialog(title = title, mode = FileDialog.LOAD, defaultFile = null) ?: return null

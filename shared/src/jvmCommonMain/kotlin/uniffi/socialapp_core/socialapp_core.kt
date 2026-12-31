@@ -746,6 +746,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_socialapp_core_checksum_func_prepare_registration(
     ): Int
+    external fun uniffi_socialapp_core_checksum_func_probe_https(
+    ): Int
     external fun uniffi_socialapp_core_checksum_func_resume_session(
     ): Int
     external fun uniffi_socialapp_core_checksum_func_sign_in(
@@ -761,6 +763,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_socialapp_core_checksum_method_account_boards(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_bots(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_connection_generation(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_contacts(
     ): Int
@@ -828,6 +832,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_send_text(
     ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_session_id(
+    ): Int
     external fun uniffi_socialapp_core_checksum_method_account_set_contact_blocked(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_set_contact_trust(
@@ -891,11 +897,13 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_bots(`ptr`: Long,
     ): Long
+    external fun uniffi_socialapp_core_fn_method_account_connection_generation(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Long
     external fun uniffi_socialapp_core_fn_method_account_contacts(`ptr`: Long,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_create_board(`ptr`: Long,`name`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,`description`: RustBuffer.ByValue,
     ): Long
-    external fun uniffi_socialapp_core_fn_method_account_create_bot(`ptr`: Long,`username`: RustBuffer.ByValue,`displayName`: RustBuffer.ByValue,
+    external fun uniffi_socialapp_core_fn_method_account_create_bot(`ptr`: Long,`username`: RustBuffer.ByValue,`displayName`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_create_group(`ptr`: Long,`name`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,`description`: RustBuffer.ByValue,
     ): Long
@@ -957,6 +965,8 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_send_text(`ptr`: Long,`id`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`replyTo`: RustBuffer.ByValue,
     ): Long
+    external fun uniffi_socialapp_core_fn_method_account_session_id(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_socialapp_core_fn_method_account_set_contact_blocked(`ptr`: Long,`address`: RustBuffer.ByValue,`blocked`: Byte,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_set_contact_trust(`ptr`: Long,`address`: RustBuffer.ByValue,`trusted`: Byte,
@@ -988,6 +998,8 @@ internal object UniffiLib {
     external fun uniffi_socialapp_core_fn_func_inspect_portable_file(`bytes`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_socialapp_core_fn_func_prepare_registration(`address`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`directory`: RustBuffer.ByValue,`dnsMocks`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_func_probe_https(`address`: RustBuffer.ByValue,`directory`: RustBuffer.ByValue,`dnsMocks`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_socialapp_core_fn_func_resume_session(`bytes`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`directory`: RustBuffer.ByValue,`dnsMocks`: RustBuffer.ByValue,
     ): Long
@@ -1121,6 +1133,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_socialapp_core_checksum_func_prepare_registration() and 0xFFFF) != 4053) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_socialapp_core_checksum_func_probe_https() and 0xFFFF) != 21021) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_socialapp_core_checksum_func_resume_session() and 0xFFFF) != 1809) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1145,13 +1160,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_socialapp_core_checksum_method_account_bots() and 0xFFFF) != 19076) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_connection_generation() and 0xFFFF) != 36743) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_socialapp_core_checksum_method_account_contacts() and 0xFFFF) != 34599) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_create_board() and 0xFFFF) != 29506) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_socialapp_core_checksum_method_account_create_bot() and 0xFFFF) != 14669) {
+    if ((lib.uniffi_socialapp_core_checksum_method_account_create_bot() and 0xFFFF) != 25385) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_create_group() and 0xFFFF) != 52487) {
@@ -1242,6 +1260,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_send_text() and 0xFFFF) != 13306) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_session_id() and 0xFFFF) != 21701) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_set_contact_blocked() and 0xFFFF) != 2012) {
@@ -1785,11 +1806,13 @@ public interface AccountInterface {
     
     suspend fun `bots`(): List<BotSummary>
     
+    fun `connectionGeneration`(): kotlin.Long
+    
     suspend fun `contacts`(): List<ContactItem>
     
     suspend fun `createBoard`(`name`: kotlin.String, `title`: kotlin.String, `description`: kotlin.String): SpaceSummary
     
-    suspend fun `createBot`(`username`: kotlin.String, `displayName`: kotlin.String): BotSummary
+    suspend fun `createBot`(`username`: kotlin.String, `displayName`: kotlin.String, `password`: kotlin.String): CreatedBot
     
     suspend fun `createGroup`(`name`: kotlin.String, `title`: kotlin.String, `description`: kotlin.String): Conversation
     
@@ -1850,6 +1873,8 @@ public interface AccountInterface {
     suspend fun `sendMail`(`to`: kotlin.String, `subject`: kotlin.String, `text`: kotlin.String, `replyToId`: kotlin.String)
     
     suspend fun `sendText`(`id`: kotlin.String, `text`: kotlin.String, `replyTo`: kotlin.String)
+    
+    fun `sessionId`(): kotlin.String
     
     suspend fun `setContactBlocked`(`address`: kotlin.String, `blocked`: kotlin.Boolean)
     
@@ -2122,6 +2147,19 @@ open class Account: Disposable, AutoCloseable, AccountInterface
     )
     }
 
+    override fun `connectionGeneration`(): kotlin.Long {
+            return FfiConverterLong.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_socialapp_core_fn_method_account_connection_generation(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
     
     @Throws(CoreException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -2170,7 +2208,7 @@ open class Account: Disposable, AutoCloseable, AccountInterface
     
     @Throws(CoreException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-    override suspend fun `createBot`(`username`: kotlin.String, `displayName`: kotlin.String) : BotSummary {
+    override suspend fun `createBot`(`username`: kotlin.String, `displayName`: kotlin.String, `password`: kotlin.String) : CreatedBot {
         return uniffiRustCallAsync(
         callWithHandle { uniffiHandle ->
             UniffiLib.uniffi_socialapp_core_fn_method_account_create_bot(
@@ -2178,13 +2216,14 @@ open class Account: Disposable, AutoCloseable, AccountInterface
                 
         FfiConverterString.lower(`username`),
         FfiConverterString.lower(`displayName`),
+        FfiConverterString.lower(`password`),
             )
         },
         { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
         { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
         { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
         // lift function
-        { FfiConverterTypeBotSummary.lift(it) },
+        { FfiConverterTypeCreatedBot.lift(it) },
         // Error FFI converter
         CoreException.ErrorHandler,
     )
@@ -2872,6 +2911,19 @@ open class Account: Disposable, AutoCloseable, AccountInterface
         CoreException.ErrorHandler,
     )
     }
+
+    override fun `sessionId`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_socialapp_core_fn_method_account_session_id(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
 
     
     @Throws(CoreException::class)
@@ -3701,6 +3753,44 @@ public object FfiConverterTypeConversation: FfiConverterRustBuffer<Conversation>
             FfiConverterString.write(value.`title`, buf)
             FfiConverterBoolean.write(value.`isGroup`, buf)
             FfiConverterString.write(value.`state`, buf)
+    }
+}
+
+
+
+data class CreatedBot (
+    var `bot`: BotSummary
+    , 
+    var `key`: kotlin.ByteArray
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCreatedBot: FfiConverterRustBuffer<CreatedBot> {
+    override fun read(buf: ByteBuffer): CreatedBot {
+        return CreatedBot(
+            FfiConverterTypeBotSummary.read(buf),
+            FfiConverterByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CreatedBot) = (
+            FfiConverterTypeBotSummary.allocationSize(value.`bot`) +
+            FfiConverterByteArray.allocationSize(value.`key`)
+    )
+
+    override fun write(value: CreatedBot, buf: ByteBuffer) {
+            FfiConverterTypeBotSummary.write(value.`bot`, buf)
+            FfiConverterByteArray.write(value.`key`, buf)
     }
 }
 
@@ -4837,6 +4927,24 @@ public object FfiConverterSequenceTypeTrafficPart: FfiConverterRustBuffer<List<T
         { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
         // lift function
         { FfiConverterTypeRegistration.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+     suspend fun `probeHttps`(`address`: kotlin.String, `directory`: kotlin.String, `dnsMocks`: kotlin.String) : kotlin.Boolean {
+        return uniffiRustCallAsync(
+        UniffiLib.uniffi_socialapp_core_fn_func_probe_https(
+        FfiConverterString.lower(`address`),
+        FfiConverterString.lower(`directory`),
+        FfiConverterString.lower(`dnsMocks`),),
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_i8(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_i8(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_i8(future) },
+        // lift function
+        { FfiConverterBoolean.lift(it) },
         // Error FFI converter
         CoreException.ErrorHandler,
     )

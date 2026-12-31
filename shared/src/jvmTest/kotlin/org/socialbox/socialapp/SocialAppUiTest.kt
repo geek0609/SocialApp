@@ -7,6 +7,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -17,14 +19,23 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CompletableDeferred
 import org.socialbox.socialapp.model.*
+import org.socialbox.socialapp.platform.DeviceSession
 import org.socialbox.socialapp.theme.AppUiSettings
+import org.socialbox.socialapp.theme.SocialAppTheme
+import org.socialbox.socialapp.ui.MoreTab
+import java.nio.file.Files
 import kotlin.math.abs
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-private class FakeBackend : SocialBackend {
+private class FakeBackend(
+    private val resumedAccount: SocialAccount = FakeAccount(initialSessionId = "sess-resumed"),
+) : SocialBackend {
     override suspend fun signIn(key: ByteArray, password: String, directory: String, dnsMocks: String): SocialAccount =
         FakeAccount()
 
@@ -48,7 +59,9 @@ private class FakeBackend : SocialBackend {
         password: String,
         directory: String,
         dnsMocks: String,
-    ): SocialAccount = FakeAccount()
+    ): SocialAccount = resumedAccount
+
+    override suspend fun probeHttps(address: String, directory: String, dnsMocks: String): Boolean = true
 
     override fun inspectPortableFile(bytes: ByteArray, password: String): PortablePreview =
         PortablePreview("chat", true, "Offline signatures valid", "Test", "1 message", "Hello")
@@ -56,7 +69,17 @@ private class FakeBackend : SocialBackend {
 
 private class FakeAccount(
     private val failSend: Boolean = false,
+    private val failSignOut: Boolean = false,
+    initialSessionId: String = "sess-initial",
+    initialGeneration: Long = 1L,
+    private val onMessages: (suspend (String) -> List<ChatMessage>)? = null,
+    private val botKeyBytes: ByteArray = "bot-secret-key".encodeToByteArray(),
 ) : SocialAccount {
+    var currentSessionId: String = initialSessionId
+    var currentGeneration: Long = initialGeneration
+    var saveSessionCalls: Int = 0
+        private set
+
     val chatsList = listOf(
         Conversation(
             id = "#lounge@nosial.net",
@@ -119,7 +142,14 @@ private class FakeAccount(
         ),
     )
 
-    override fun saveSession(password: String): ByteArray = ByteArray(16)
+    override fun saveSession(password: String): ByteArray {
+        saveSessionCalls += 1
+        return "session:$currentSessionId:$currentGeneration:$password".encodeToByteArray()
+    }
+
+    override fun sessionId(): String = currentSessionId
+    override fun connectionGeneration(): Long = currentGeneration
+
     override fun profile(): AccountProfile = AccountProfile(
         address = "ashwin@nosial.net",
         domain = "nosial.net",
@@ -133,7 +163,7 @@ private class FakeAccount(
 
     override suspend fun refreshChats(): List<Conversation> = chatsList
     override suspend fun startChat(address: String): Conversation = chatsList.first()
-    override suspend fun messages(id: String): List<ChatMessage> = chatMessages
+    override suspend fun messages(id: String): List<ChatMessage> = onMessages?.invoke(id) ?: chatMessages
     override suspend fun downloadChatFile(chatId: String, fileId: String): ByteArray = ByteArray(0)
     override suspend fun sendText(id: String, text: String, replyTo: String) {
         if (failSend) error("Network unreachable")
@@ -206,16 +236,237 @@ private class FakeAccount(
     override suspend fun exportPost(address: String, postId: String, password: String): ByteArray = ByteArray(4)
 
     override suspend fun bots(): List<BotSummary> = emptyList()
-    override suspend fun createBot(username: String, displayName: String): BotSummary = BotSummary("b@nosial.net", 0, 0)
+    override suspend fun createBot(username: String, displayName: String, password: String): CreatedBot = CreatedBot(
+        bot = BotSummary("$username@nosial.net", 1_798_500_000_000L, 0),
+        key = botKeyBytes,
+    )
     override suspend fun deleteBot(address: String) {}
 
     override suspend fun setDiscoverable(discoverable: Boolean) {}
     override suspend fun disconnect() {}
-    override suspend fun signOut() {}
+    override suspend fun signOut() {
+        if (failSignOut) error("Network unreachable")
+    }
 }
 
 @OptIn(ExperimentalTestApi::class)
 class SocialAppUiTest {
+    @Test
+    fun signOutRemovesUnlockedSessionEvenIfServerIsUnreachable() = runComposeUiTest {
+        val directory = Files.createTempDirectory("socialapp-session").toFile()
+        try {
+            val session = DeviceSession(directory.path)
+            session.save(byteArrayOf(1, 2, 3))
+            setContent {
+                Box(modifier = Modifier.size(410.dp, 800.dp)) {
+                    SocialAppRoot(
+                        backend = FakeBackend(),
+                        initialAccount = FakeAccount(failSignOut = true),
+                        initialTab = 4,
+                        session = session,
+                        useCustomFont = false,
+                    )
+                }
+            }
+            onNodeWithText("Sign out").performClick()
+            waitForIdle()
+            assertFalse(session.exists())
+            onNodeWithText("Sign in with identity file").assertIsDisplayed()
+            onNodeWithText("Server sign-out was not confirmed.").assertIsDisplayed()
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun signOutPreservesUnrelatedSavedSessions() {
+        val directory = Files.createTempDirectory("socialapp-session").toFile()
+        try {
+            val first = DeviceSession(directory.path)
+            val other = DeviceSession(directory.path)
+            first.save(byteArrayOf(1))
+            other.forgetCurrent()
+            assertContentEquals(byteArrayOf(1), first.read())
+            other.save(byteArrayOf(2))
+            first.forgetCurrent()
+            assertContentEquals(byteArrayOf(2), other.read())
+            first.markUnlocked(first.read())
+            first.forgetCurrent()
+            assertFalse(other.exists())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun deviceSessionResavesAutomaticallyAfterRenewal() {
+        val directory = Files.createTempDirectory("socialapp-renewal").toFile()
+        try {
+            val pass = "correct-horse-battery-staple"
+            val account = FakeAccount(initialSessionId = "sess-1", initialGeneration = 1L)
+            val session = DeviceSession(directory.path)
+            val initialBytes = account.saveSession(pass)
+            session.save(initialBytes, pass, account.sessionId(), account.connectionGeneration())
+
+            // No-op when unchanged
+            assertFalse(session.syncIfRenewed(account))
+            assertEquals(1, account.saveSessionCalls)
+
+            // Simulate background key renewal after ~1 day
+            account.currentSessionId = "sess-2"
+            account.currentGeneration = 2L
+            assertTrue(session.syncIfRenewed(account))
+            assertEquals(2, account.saveSessionCalls)
+            assertTrue(session.read().decodeToString().contains("sess-2"))
+
+            // Subsequent check with same renewed ID does not rewrite
+            assertFalse(session.syncIfRenewed(account))
+
+            // Sign-out still deletes the updated renewed file cleanly
+            session.forgetCurrent()
+            assertFalse(session.exists())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun unlockRewritesRenewedSessionFileImmediately() = runComposeUiTest {
+        val directory = Files.createTempDirectory("socialapp-unlock").toFile()
+        try {
+            val pass = "correct-horse-battery-staple"
+            val session = DeviceSession(directory.path)
+            val staleBytes = "stale-session-sess-1".encodeToByteArray()
+            session.save(staleBytes)
+
+            val renewedAccount = FakeAccount(initialSessionId = "sess-renewed-2", initialGeneration = 2L)
+            setContent {
+                Box(modifier = Modifier.size(410.dp, 800.dp)) {
+                    SocialAppRoot(
+                        backend = FakeBackend(resumedAccount = renewedAccount),
+                        session = session,
+                        useCustomFont = false,
+                    )
+                }
+            }
+            waitForIdle()
+            onNodeWithText("Device passphrase").performTextInput(pass)
+            onNodeWithTag("unlock_submit_button").performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                session.exists() && session.read().decodeToString().contains("sess-renewed-2")
+            }
+            assertTrue(session.read().decodeToString().contains("sess-renewed-2"))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun createBotRequiresSavingKeyBeforeClosingDialog() = runComposeUiTest {
+        val directory = Files.createTempDirectory("socialapp-bot").toFile()
+        try {
+            val expectedKey = "bot-key-bytes-123".encodeToByteArray()
+            var savedName: String? = null
+            var savedBytes: ByteArray? = null
+            val account = FakeAccount(botKeyBytes = expectedKey)
+            val session = DeviceSession(directory.path)
+
+            setContent {
+                SocialAppTheme(useCustomFont = false) {
+                    Box(modifier = Modifier.size(900.dp, 700.dp)) {
+                        MoreTab(
+                            account = account,
+                            session = session,
+                            backend = FakeBackend(),
+                            wide = true,
+                            profile = account.profile(),
+                            onRefreshProfile = {},
+                            onOpenAccountSheet = {},
+                            onSignOut = {},
+                            onToast = {},
+                            onSaveFile = { name, bytes ->
+                                savedName = name
+                                savedBytes = bytes
+                                "/tmp/$name"
+                            },
+                        )
+                    }
+                }
+            }
+            waitForIdle()
+            onNodeWithText("Bots").performClick()
+            waitForIdle()
+            onNodeWithTag("new_bot_fab").performClick()
+            waitForIdle()
+            onNodeWithTag("bot_username_field").performTextInput("backup-bot")
+            onNodeWithText("Create").performClick()
+            waitForIdle()
+
+            // Save dialog appears and Done is disabled until key is saved
+            onNodeWithText("Save bot key").assertIsDisplayed()
+            onNodeWithText("backup-bot@nosial.net").assertIsDisplayed()
+            onNodeWithTag("bot_key_done_button").assertIsNotEnabled()
+
+            // Save .sbkey unlocks Done
+            onNodeWithText("Save .sbkey").performClick()
+            waitForIdle()
+            assertEquals("backup-bot@nosial.net.sbkey", savedName)
+            assertContentEquals(expectedKey, savedBytes)
+            onNodeWithTag("bot_key_done_button").assertIsEnabled()
+
+            onNodeWithTag("bot_key_done_button").performClick()
+            waitForIdle()
+            onAllNodesWithTag("bot_key_done_button").assertCountEquals(0)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun mobileChatDistinguishesLoadingErrorWithRetryAndEmpty() = runComposeUiTest {
+        val gate = CompletableDeferred<List<ChatMessage>>()
+        var attempts = 0
+        lateinit var fake: FakeAccount
+        fake = FakeAccount(
+            onMessages = {
+                attempts += 1
+                when (attempts) {
+                    1 -> error("Server unreachable")
+                    2 -> gate.await()
+                    else -> fake.chatMessages
+                }
+            },
+        )
+        setContent {
+            Box(modifier = Modifier.size(410.dp, 800.dp)) {
+                SocialAppRoot(
+                    backend = FakeBackend(),
+                    initialAccount = fake,
+                    useCustomFont = false,
+                )
+            }
+        }
+        waitForIdle()
+        onNodeWithText("Lounge Chat").performClick()
+        waitForIdle()
+
+        // First load failed: must show error + Retry, NOT "No messages yet"
+        onNodeWithText("Could not load messages").assertIsDisplayed()
+        onNodeWithText("Server unreachable").assertIsDisplayed()
+        onNodeWithText("Retry").assertIsDisplayed()
+        assertEquals(0, onAllNodesWithTag("chat_messages_loading").fetchSemanticsNodes().size)
+
+        // Retry enters loading state while awaiting gate
+        onNodeWithText("Retry").performClick()
+        waitForIdle()
+        onNodeWithTag("chat_messages_loading").assertIsDisplayed()
+
+        // Resolving empty shows "No messages yet"
+        gate.complete(emptyList())
+        waitForIdle()
+        onNodeWithText("No messages yet").assertIsDisplayed()
+    }
+
     @Test
     fun wideDesktopHasSingleProfileIconAndUnifiedResizableSidebarAcrossTabs() = runComposeUiTest {
         val uiSettings = AppUiSettings()

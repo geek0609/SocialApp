@@ -189,6 +189,11 @@ data class BotSummary(
     val commands: Int,
 )
 
+data class CreatedBot(
+    val bot: BotSummary,
+    val key: ByteArray,
+)
+
 data class TrafficPart(
     val domain: String,
     val transport: String,
@@ -215,6 +220,8 @@ data class PortablePreview(
 
 interface SocialAccount {
     fun saveSession(password: String): ByteArray
+    fun sessionId(): String
+    fun connectionGeneration(): Long
     fun profile(): AccountProfile
     suspend fun verifyPortableFile(bytes: ByteArray, password: String): PortablePreview
 
@@ -274,7 +281,7 @@ interface SocialAccount {
     suspend fun exportPost(address: String, postId: String, password: String): ByteArray
 
     suspend fun bots(): List<BotSummary>
-    suspend fun createBot(username: String, displayName: String): BotSummary
+    suspend fun createBot(username: String, displayName: String, password: String = ""): CreatedBot
     suspend fun deleteBot(address: String)
 
     suspend fun setDiscoverable(discoverable: Boolean)
@@ -311,6 +318,12 @@ interface SocialBackend {
         directory: String,
         dnsMocks: String = "",
     ): SocialAccount
+
+    suspend fun probeHttps(
+        address: String,
+        directory: String,
+        dnsMocks: String = "",
+    ): Boolean
 
     fun inspectPortableFile(bytes: ByteArray, password: String): PortablePreview
 }

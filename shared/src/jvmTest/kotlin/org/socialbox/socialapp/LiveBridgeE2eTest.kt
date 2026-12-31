@@ -2,6 +2,7 @@ package org.socialbox.socialapp
 
 import kotlinx.coroutines.runBlocking
 import org.socialbox.socialapp.model.UniffiSocialBackend
+import org.socialbox.socialapp.platform.DeviceSession
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
@@ -10,6 +11,7 @@ import java.util.zip.Deflater
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /**
@@ -43,11 +45,43 @@ class LiveBridgeE2eTest {
             alice.setDiscoverable(true)
             bob.setDiscoverable(true)
 
-            // 3. Save & resume encrypted session
-            val sealed = alice.saveSession(pass)
+            // 3. Save, resume across multiple renewals (updating session.sbkey each time), verify stale key expires
+            val id1 = alice.sessionId()
+            assertTrue(id1.isNotBlank())
+            val deviceSession = DeviceSession(aliceDir)
+            val sealed1 = alice.saveSession(pass)
+            deviceSession.save(sealed1, pass, id1, alice.connectionGeneration())
             alice.disconnect()
-            val aliceResumed = backend.resumeSession(sealed, pass, aliceDir, dnsMocks)
+
+            // Renewal #1 (id1 -> id2)
+            val aliceResume1 = backend.resumeSession(deviceSession.read(), pass, aliceDir, dnsMocks)
+            val id2 = aliceResume1.sessionId()
+            assertTrue(id2.isNotBlank())
+            assertNotEquals(id1, id2, "restore() #1 must renew session UUID")
+            deviceSession.markUnlocked(sealed1, pass)
+            assertTrue(deviceSession.syncIfRenewed(aliceResume1))
+            val sealed2 = deviceSession.read()
+            assertTrue(!sealed2.contentEquals(sealed1), "Renewed session #1 bytes must be persisted")
+            aliceResume1.disconnect()
+
+            // Renewal #2 (id2 -> id3): id1 is now two renewals behind and permanently expired on the server
+            val aliceResume2 = backend.resumeSession(deviceSession.read(), pass, aliceDir, dnsMocks)
+            val id3 = aliceResume2.sessionId()
+            assertTrue(id3.isNotBlank())
+            assertNotEquals(id2, id3, "restore() #2 must renew session UUID")
+            deviceSession.markUnlocked(sealed2, pass)
+            assertTrue(deviceSession.syncIfRenewed(aliceResume2))
+            val sealed3 = deviceSession.read()
+            assertTrue(!sealed3.contentEquals(sealed2), "Renewed session #2 bytes must be persisted")
+            aliceResume2.disconnect()
+
+            // Pre-renewal session sealed1 is rejected by the server, while the auto-updated sealed3 unlocks cleanly
+            assertFails {
+                backend.resumeSession(sealed1, pass, aliceDir, dnsMocks)
+            }
+            val aliceResumed = backend.resumeSession(sealed3, pass, aliceDir, dnsMocks)
             assertEquals(aliceAddr, aliceResumed.profile().address)
+            assertNotEquals(id3, aliceResumed.sessionId())
 
             // 4. Direct chat invite + accept + two-way messaging + edit + react + image media upload/download + export
             val direct = aliceResumed.startChat(bobAddr)
@@ -131,6 +165,14 @@ class LiveBridgeE2eTest {
             val uploaded = files.first { it.name == "note.txt" }
             aliceResumed.setFileStarred(uploaded.host, uploaded.id, true)
             assertTrue(aliceResumed.downloadFile(uploaded.host, uploaded.id).contentEquals(payload))
+
+            // 9b. Bot creation returns exportable .sbkey bytes (Socialbox bot usernames end in "bot")
+            val botSlug = "cmp${stamp}bot"
+            val createdBot = aliceResumed.createBot(botSlug, "CMP Bot", pass)
+            assertTrue(createdBot.bot.address.contains(botSlug))
+            assertTrue(createdBot.key.isNotEmpty(), "createBot must return .sbkey bytes")
+            assertTrue(aliceResumed.bots().any { it.address == createdBot.bot.address })
+            aliceResumed.deleteBot(createdBot.bot.address)
 
             // 10. Traffic stats recorded
             val profile = aliceResumed.profile()

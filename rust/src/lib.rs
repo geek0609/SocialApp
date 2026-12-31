@@ -1,7 +1,7 @@
 use rsocialbox::{
     client::{
         inbox::{mail_folder, MailDraft, MailboxEntry, VerificationStatus},
-        ChallengeHandler, PortableStatus, RecoveryCode, SpaceMethods,
+        Bots, ChallengeHandler, PortableStatus, RecoveryCode, SpaceMethods,
     },
     files::{
         portable::{ChatFile, PortableFile, PostFile},
@@ -14,6 +14,7 @@ use rsocialbox::{
         FileReference, InputType, MailContent, MediaInfo, MediaType, P2pCallOutcome, P2pMediaType,
         PeerAddress, Shareable, ShareableType, SpaceAddress, TextFormat,
     },
+    protocol::TransportType,
     resolver::{
         DnsResolver, FileHostKeyStore, HostKeyStore, MemoryHostKeyStore, ServerResolver,
         SystemDnsResolver,
@@ -27,6 +28,44 @@ use std::sync::{Arc, Mutex, OnceLock};
 use uuid::Uuid;
 
 uniffi::setup_scaffolding!();
+
+#[cfg(target_os = "android")]
+mod android_runtime {
+    use jni::errors::ThrowRuntimeExAndDefault;
+    use jni::jni_mangle;
+    use jni::objects::{JClass, JObject};
+    use jni::EnvUnowned;
+    use std::ffi::c_void;
+    use std::sync::Mutex;
+
+    static NDK_CONTEXT_INIT: Mutex<bool> = Mutex::new(false);
+
+    #[jni_mangle("org.socialbox.socialapp.platform.AndroidPlatformBridge")]
+    pub extern "system" fn init_android_runtime<'caller>(
+        mut unowned_env: EnvUnowned<'caller>,
+        _class: JClass<'caller>,
+        context: JObject<'caller>,
+    ) {
+        unowned_env
+            .with_env(|env| -> Result<(), jni::errors::Error> {
+                let mut done = NDK_CONTEXT_INIT.lock().unwrap_or_else(|e| e.into_inner());
+                if !*done {
+                    let vm = env.get_java_vm()?;
+                    let app_context = env.new_global_ref(&context)?;
+                    unsafe {
+                        ndk_context::initialize_android_context(
+                            vm.get_raw().cast::<c_void>(),
+                            app_context.into_raw().cast::<c_void>(),
+                        );
+                    }
+                    *done = true;
+                }
+                rustls_platform_verifier::android::init_with_env(env, context)?;
+                Ok(())
+            })
+            .resolve::<ThrowRuntimeExAndDefault>();
+    }
+}
 
 fn runtime() -> &'static tokio::runtime::Runtime {
     static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
@@ -240,6 +279,12 @@ pub struct BotSummary {
     pub address: String,
     pub created: i64,
     pub commands: i32,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct CreatedBot {
+    pub bot: BotSummary,
+    pub key: Vec<u8>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -828,6 +873,26 @@ pub async fn resume_session(
 }
 
 #[uniffi::export]
+pub async fn probe_https(
+    address: String,
+    directory: String,
+    dns_mocks: String,
+) -> CoreResult<bool> {
+    on_rt(async move {
+        let address = PeerAddress::parse(&address)?;
+        let resolver = build_resolver(&directory, &dns_mocks)?;
+        let probe = SocialboxClient::builder()
+            .resolver(resolver)
+            .client("SocialApp", env!("CARGO_PKG_VERSION"))
+            .transports(vec![TransportType::Http])
+            .probe(&address)
+            .await?;
+        Ok(probe.peer.is_some() || probe.registration_open)
+    })
+    .await
+}
+
+#[uniffi::export]
 pub fn inspect_portable_file(bytes: Vec<u8>, password: String) -> CoreResult<PortablePreview> {
     let file = PortableFile::read(&bytes, (!password.is_empty()).then_some(password.as_str()))?;
     let valid = file.check();
@@ -843,6 +908,14 @@ pub fn inspect_portable_file(bytes: Vec<u8>, password: String) -> CoreResult<Por
 impl Account {
     pub fn save_session(&self, password: String) -> CoreResult<Vec<u8>> {
         self.inner.save_session(password)
+    }
+
+    pub fn session_id(&self) -> String {
+        self.inner.session_id()
+    }
+
+    pub fn connection_generation(&self) -> i64 {
+        self.inner.connection_generation()
     }
 
     pub fn profile(&self) -> AccountProfile {
@@ -1087,9 +1160,14 @@ impl Account {
         on_rt(async move { inner.bots().await }).await
     }
 
-    pub async fn create_bot(&self, username: String, display_name: String) -> CoreResult<BotSummary> {
+    pub async fn create_bot(
+        &self,
+        username: String,
+        display_name: String,
+        password: String,
+    ) -> CoreResult<CreatedBot> {
         let inner = self.inner.clone();
-        on_rt(async move { inner.create_bot(username, display_name).await }).await
+        on_rt(async move { inner.create_bot(username, display_name, password).await }).await
     }
 
     pub async fn delete_bot(&self, address: String) -> CoreResult<()> {
@@ -1119,6 +1197,17 @@ impl AccountInner {
             return Err(err("Choose a passphrase with at least 12 characters."));
         }
         Ok(self.client.export_session(true)?.export(Some(&password))?)
+    }
+
+    pub fn session_id(&self) -> String {
+        self.client
+            .session_uuid()
+            .map(|u| u.to_string())
+            .unwrap_or_default()
+    }
+
+    pub fn connection_generation(&self) -> i64 {
+        self.client.connection_generation() as i64
     }
 
     pub fn profile(&self) -> AccountProfile {
@@ -2179,13 +2268,19 @@ impl AccountInner {
         &self,
         username: String,
         display_name: String,
-    ) -> CoreResult<BotSummary> {
+        password: String,
+    ) -> CoreResult<CreatedBot> {
         let name = (!display_name.trim().is_empty()).then_some(display_name.trim());
+        let pass = (!password.is_empty()).then_some(password.as_str());
         let created = self.client.bots().create(username.trim(), name).await?;
-        Ok(BotSummary {
-            address: created.bot.address.to_string(),
-            created: created.bot.created,
-            commands: created.bot.commands.len() as i32,
+        let key = Bots::export(&created.key, pass)?;
+        Ok(CreatedBot {
+            bot: BotSummary {
+                address: created.bot.address.to_string(),
+                created: created.bot.created,
+                commands: created.bot.commands.len() as i32,
+            },
+            key,
         })
     }
 

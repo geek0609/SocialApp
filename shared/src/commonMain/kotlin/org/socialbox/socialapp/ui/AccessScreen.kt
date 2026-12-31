@@ -44,7 +44,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -60,10 +60,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.socialbox.socialapp.model.RegistrationResult
 import org.socialbox.socialapp.model.SocialAccount
 import org.socialbox.socialapp.model.SocialBackend
+import org.socialbox.socialapp.platform.DeviceSession
 import org.socialbox.socialapp.platform.PlatformEnv
 import org.socialbox.socialapp.theme.LocalAppUiSettings
 import org.socialbox.socialapp.theme.SocialColors
@@ -73,7 +76,8 @@ private enum class AccessMode { Unlock, SignIn, Register }
 @Composable
 fun AccessScreen(
     backend: SocialBackend,
-    checkSavedSession: Boolean = true,
+    session: DeviceSession,
+    initialError: String?,
     onAuthenticated: (SocialAccount) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -82,10 +86,10 @@ fun AccessScreen(
     val clipboard = LocalClipboardManager.current
     val accent = LocalAppUiSettings.current.accent
 
-    var hasSavedSession by remember { mutableStateOf(false) }
-    var mode by remember { mutableStateOf(AccessMode.SignIn) }
+    var hasSavedSession by remember(session) { mutableStateOf(session.exists()) }
+    var mode by remember { mutableStateOf(if (hasSavedSession) AccessMode.Unlock else AccessMode.SignIn) }
     var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember(initialError) { mutableStateOf(initialError) }
 
     var unlockPass by remember { mutableStateOf("") }
     var keyBytes by remember { mutableStateOf<ByteArray?>(null) }
@@ -101,15 +105,23 @@ fun AccessScreen(
     var dnsMocksPath by remember { mutableStateOf("") }
     var inspectBytes by remember { mutableStateOf<ByteArray?>(null) }
 
-    LaunchedEffect(checkSavedSession) {
-        if (checkSavedSession && PlatformEnv.hasSavedSession()) {
-            hasSavedSession = true
-            mode = AccessMode.Unlock
-        }
-    }
-
     fun showToast(msg: String) {
         scope.launch { snackbar.showSnackbar(msg) }
+    }
+
+    suspend fun saveNewSession(account: SocialAccount, password: String) {
+        if (password.length < 12 || session.exists()) return
+        withContext(Dispatchers.Default) {
+            runCatching {
+                val bytes = account.saveSession(password)
+                session.save(
+                    bytes = bytes,
+                    password = password,
+                    sessionId = account.sessionId(),
+                    generation = account.connectionGeneration(),
+                )
+            }
+        }
     }
 
     fun doUnlock() {
@@ -118,14 +130,17 @@ fun AccessScreen(
             busy = true
             error = null
             try {
-                val bytes = PlatformEnv.readSavedSession()
-                    ?: error("Saved session missing.")
+                val bytes = session.read()
                 val acct = backend.resumeSession(
                     bytes = bytes,
                     password = unlockPass,
                     directory = PlatformEnv.appDataDir(),
                     dnsMocks = dnsMocksPath.trim(),
                 )
+                session.markUnlocked(bytes, unlockPass)
+                withContext(Dispatchers.Default) {
+                    runCatching { session.syncIfRenewed(acct) }
+                }
                 onAuthenticated(acct)
             } catch (e: Throwable) {
                 error = e.message ?: "Could not unlock saved session."
@@ -137,6 +152,7 @@ fun AccessScreen(
 
     fun doSignIn() {
         val bytes = keyBytes
+        val password = signInPass
         if (busy || bytes == null) return
         scope.launch {
             busy = true
@@ -144,16 +160,11 @@ fun AccessScreen(
             try {
                 val acct = backend.signIn(
                     key = bytes,
-                    password = signInPass,
+                    password = password,
                     directory = PlatformEnv.appDataDir(),
                     dnsMocks = dnsMocksPath.trim(),
                 )
-                if (signInPass.length >= 12) {
-                    runCatching {
-                        val sealed = acct.saveSession(signInPass)
-                        PlatformEnv.writeSavedSession(sealed)
-                    }
-                }
+                saveNewSession(acct, password)
                 onAuthenticated(acct)
             } catch (e: Throwable) {
                 error = e.message ?: "Sign-in failed."
@@ -199,10 +210,7 @@ fun AccessScreen(
                     directory = PlatformEnv.appDataDir(),
                     dnsMocks = dnsMocksPath.trim(),
                 )
-                runCatching {
-                    val sealed = acct.saveSession(regPass)
-                    PlatformEnv.writeSavedSession(sealed)
-                }
+                saveNewSession(acct, regPass)
                 onAuthenticated(acct)
             } catch (e: Throwable) {
                 error = e.message ?: "Registration failed."
@@ -311,10 +319,15 @@ fun AccessScreen(
                                     TextButton(
                                         enabled = !busy,
                                         onClick = {
-                                            PlatformEnv.deleteSavedSession()
-                                            hasSavedSession = false
-                                            mode = AccessMode.SignIn
-                                            showToast("Removed saved session")
+                                            runCatching { session.forget() }
+                                                .onSuccess {
+                                                    hasSavedSession = false
+                                                    unlockPass = ""
+                                                    error = null
+                                                    mode = AccessMode.SignIn
+                                                    showToast("Removed saved session")
+                                                }
+                                                .onFailure { error = "Could not remove the saved session." }
                                         },
                                     ) {
                                         Text("Forget session", color = SocialColors.Danger)
@@ -322,6 +335,7 @@ fun AccessScreen(
                                     Button(
                                         enabled = !busy && unlockPass.isNotEmpty(),
                                         onClick = { doUnlock() },
+                                        modifier = Modifier.testTag("unlock_submit_button"),
                                     ) {
                                         if (busy) {
                                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -384,6 +398,7 @@ fun AccessScreen(
                                     Text("Create a Socialbox account", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                                     OutlinedTextField(
                                         value = regAddress,
+                                        enabled = !busy,
                                         onValueChange = { regAddress = it },
                                         label = { Text("Address") },
                                         placeholder = { Text("name@server") },
@@ -392,6 +407,7 @@ fun AccessScreen(
                                     )
                                     OutlinedTextField(
                                         value = regPass,
+                                        enabled = !busy,
                                         onValueChange = { regPass = it },
                                         label = { Text("Passphrase (12+ characters)") },
                                         singleLine = true,
@@ -445,13 +461,22 @@ fun AccessScreen(
                                             Text("Copy")
                                         }
                                         OutlinedButton(
+                                            enabled = !busy,
                                             onClick = {
                                                 scope.launch {
                                                     val safe = regAddress.trim().replace(Regex("[^a-zA-Z0-9._@-]"), "_")
-                                                    val path = PlatformEnv.saveFile("$safe.sbkey", reg.key)
-                                                    if (path != null) {
-                                                        savedKeyCopy = true
-                                                        showToast("Saved key to $path")
+                                                    busy = true
+                                                    try {
+                                                        val path = PlatformEnv.saveFile("$safe.sbkey", reg.key)
+                                                        if (path != null) {
+                                                            savedKeyCopy = true
+                                                            error = null
+                                                            showToast("Saved key to $path")
+                                                        }
+                                                    } catch (_: Exception) {
+                                                        error = "Could not save the identity key. Choose another location."
+                                                    } finally {
+                                                        busy = false
                                                     }
                                                 }
                                             },
@@ -461,6 +486,13 @@ fun AccessScreen(
                                             Spacer(Modifier.width(6.dp))
                                             Text(if (savedKeyCopy) "Saved" else "Save .sbkey")
                                         }
+                                    }
+                                    if (!savedKeyCopy) {
+                                        Text(
+                                            "Save the key before continuing. Signing out removes this device’s session.",
+                                            color = SocialColors.TextMuted,
+                                            fontSize = 13.sp,
+                                        )
                                     }
                                     Row(
                                         horizontalArrangement = Arrangement.SpaceBetween,

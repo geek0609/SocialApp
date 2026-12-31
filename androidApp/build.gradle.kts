@@ -3,6 +3,23 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
+val androidAbi = "arm64-v8a"
+val minAndroidApi = libs.versions.android.minSdk.get().toInt()
+val nativeDir = layout.buildDirectory.dir("generated/socialapp/jniLibs").get().asFile
+val buildAndroidCore = tasks.register<Exec>("buildAndroidCore") {
+    workingDir(rootProject.file("rust"))
+    inputs.files(rootProject.file("rust/Cargo.toml"), rootProject.file("rust/Cargo.lock"))
+    inputs.dir(rootProject.file("rust/src"))
+    inputs.property("abi", androidAbi)
+    inputs.property("api", minAndroidApi)
+    outputs.file(nativeDir.resolve("$androidAbi/libsocialapp_core.so"))
+    environment("RUSTFLAGS", "${System.getenv("RUSTFLAGS").orEmpty()} -C link-arg=-Wl,-z,max-page-size=16384".trim())
+    commandLine(
+        "cargo", "ndk", "-t", androidAbi, "--platform", minAndroidApi.toString(),
+        "-o", nativeDir.absolutePath, "build", "--lib", "--release", "--locked",
+    )
+}
+
 android {
     namespace = "org.socialbox.socialapp"
     compileSdk {
@@ -13,15 +30,26 @@ android {
 
     defaultConfig {
         applicationId = "org.socialbox.socialapp"
-        minSdk = libs.versions.android.minSdk.get().toInt()
+        minSdk = minAndroidApi
+        ndk.abiFilters += androidAbi
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 1
         versionName = "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    sourceSets.getByName("main").jniLibs.directories.apply {
+        clear()
+        add(nativeDir.absolutePath)
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             signingConfig = signingConfigs.getByName("debug")
         }
     }
@@ -42,7 +70,14 @@ android {
     }
 }
 
+tasks.named("preBuild") {
+    dependsOn(buildAndroidCore)
+}
+
 dependencies {
     implementation(projects.shared)
     implementation(libs.androidx.activity.compose)
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation(libs.kotlinx.coroutines.test)
 }

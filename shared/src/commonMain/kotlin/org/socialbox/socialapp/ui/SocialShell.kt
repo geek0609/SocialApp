@@ -65,10 +65,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.socialbox.socialapp.model.AccountProfile
 import org.socialbox.socialapp.model.SocialAccount
 import org.socialbox.socialapp.model.SocialBackend
+import org.socialbox.socialapp.platform.DeviceSession
 import org.socialbox.socialapp.theme.LocalAppUiSettings
 import org.socialbox.socialapp.theme.SocialColors
 
@@ -92,7 +96,8 @@ fun SocialShell(
     account: SocialAccount,
     backend: SocialBackend,
     initialTab: Int = 0,
-    onSignedOut: () -> Unit,
+    session: DeviceSession,
+    onSignedOut: (String?) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -114,6 +119,15 @@ fun SocialShell(
         refreshProfile()
     }
 
+    LaunchedEffect(account, session) {
+        while (true) {
+            withContext(Dispatchers.Default) {
+                runCatching { session.syncIfRenewed(account) }
+            }
+            delay(30_000)
+        }
+    }
+
     fun showToast(msg: String) {
         scope.launch { snackbar.showSnackbar(msg) }
     }
@@ -122,9 +136,13 @@ fun SocialShell(
         if (signingOut) return
         signingOut = true
         scope.launch {
-            runCatching { account.signOut() }
-                .onFailure { showToast("Disconnected. Server sign-out was not confirmed.") }
-            onSignedOut()
+            val removed = runCatching { session.forgetCurrent() }.isSuccess
+            val revoked = runCatching { account.signOut() }.isSuccess
+            val warning = buildList {
+                if (!removed) add("Could not remove the saved session from this device.")
+                if (!revoked) add("Server sign-out was not confirmed.")
+            }
+            onSignedOut(warning.joinToString(" ").ifEmpty { null })
         }
     }
 
@@ -185,6 +203,7 @@ fun SocialShell(
                 )
                 else -> MoreTab(
                     account = account,
+                    session = session,
                     backend = backend,
                     wide = wide,
                     profile = profile,

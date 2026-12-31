@@ -1,5 +1,31 @@
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.ValueSource
+import org.gradle.api.provider.ValueSourceParameters
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.io.File
+
+abstract class RustlsPlatformVerifierVersion :
+    ValueSource<String, RustlsPlatformVerifierVersion.Params> {
+    interface Params : ValueSourceParameters {
+        val lockFile: RegularFileProperty
+    }
+
+    override fun obtain(): String {
+        val lockFile = parameters.lockFile.get().asFile
+        val lines = lockFile.readLines()
+        val idx = lines.indexOfFirst { it.trim() == "name = \"rustls-platform-verifier-android\"" }
+        val version = if (idx < 0) {
+            null
+        } else {
+            lines.drop(idx + 1)
+                .firstOrNull { it.trimStart().startsWith("version = ") }
+                ?.substringAfter('"', "")
+                ?.substringBefore('"', "")
+                ?.takeIf { it.isNotEmpty() }
+        }
+        return version ?: error("rustls-platform-verifier-android not found in ${lockFile.path}")
+    }
+}
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
@@ -57,10 +83,14 @@ kotlin {
         }
 
         if (!desktopOnly) {
+            val rustlsVerifierVersion = providers.of(RustlsPlatformVerifierVersion::class.java) {
+                parameters.lockFile.set(rootProject.layout.projectDirectory.file("rust/Cargo.lock"))
+            }
             getByName("androidMain") {
                 dependsOn(jvmCommonMain)
                 dependencies {
                     implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
+                    implementation("org.rustls:rustls-platform-verifier:${rustlsVerifierVersion.get()}")
                     implementation(libs.kotlinx.coroutines.android)
                     implementation(libs.androidx.activity.compose)
                 }

@@ -5,8 +5,10 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -21,13 +23,30 @@ import java.util.Locale
 
 object AndroidPlatformBridge {
     internal var appContext: Context? = null
+    @Volatile
+    private var runtimeInitialized = false
     private var openLauncher: ActivityResultLauncher<Array<String>>? = null
     private var saveLauncher: ActivityResultLauncher<String>? = null
     private var pendingOpen: CompletableDeferred<Uri?>? = null
     private var pendingSave: CompletableDeferred<Uri?>? = null
 
+    @JvmStatic
+    private external fun initAndroidRuntime(context: Context)
+
+    fun initRuntime(context: Context) {
+        val app = context.applicationContext
+        appContext = app
+        if (runtimeInitialized) return
+        synchronized(this) {
+            if (runtimeInitialized) return
+            System.loadLibrary("socialapp_core")
+            initAndroidRuntime(app)
+            runtimeInitialized = true
+        }
+    }
+
     fun bind(activity: ComponentActivity) {
-        appContext = activity.applicationContext
+        initRuntime(activity)
         openLauncher = activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             pendingOpen?.complete(uri)
             pendingOpen = null
@@ -59,6 +78,11 @@ object AndroidPlatformBridge {
     }
 }
 
+@Composable
+actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
+    BackHandler(enabled = enabled, onBack = onBack)
+}
+
 actual object PlatformEnv {
     private fun dir(): File {
         val ctx = AndroidPlatformBridge.appContext
@@ -67,26 +91,7 @@ actual object PlatformEnv {
         return base
     }
 
-    private fun sessionFile(): File = File(dir(), "session.sbkey")
-
     actual fun appDataDir(): String = dir().absolutePath
-
-    actual fun hasSavedSession(): Boolean = sessionFile().exists()
-
-    actual fun readSavedSession(): ByteArray? {
-        val f = sessionFile()
-        return if (f.exists()) f.readBytes() else null
-    }
-
-    actual fun writeSavedSession(bytes: ByteArray) {
-        dir().mkdirs()
-        sessionFile().writeBytes(bytes)
-    }
-
-    actual fun deleteSavedSession() {
-        val f = sessionFile()
-        if (f.exists()) f.delete()
-    }
 
     actual suspend fun pickFile(title: String): PickedFile? {
         val ctx = AndroidPlatformBridge.appContext ?: return null

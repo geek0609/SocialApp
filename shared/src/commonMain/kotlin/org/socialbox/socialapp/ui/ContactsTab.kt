@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.socialbox.socialapp.model.ContactItem
 import org.socialbox.socialapp.model.SocialAccount
+import org.socialbox.socialapp.platform.PlatformBackHandler
 import org.socialbox.socialapp.theme.LocalAppUiSettings
 import org.socialbox.socialapp.theme.SocialColors
 
@@ -90,6 +91,10 @@ fun ContactsTab(
 
     var showAddDialog by remember { mutableStateOf(false) }
     var editTarget by remember { mutableStateOf<ContactItem?>(null) }
+
+    PlatformBackHandler(enabled = !wide && selected != null) {
+        selected = null
+    }
 
     fun loadContacts() {
         scope.launch {

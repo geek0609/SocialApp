@@ -90,6 +90,7 @@ import org.socialbox.socialapp.model.FileItem
 import org.socialbox.socialapp.model.MailDetail
 import org.socialbox.socialapp.model.MailSummary
 import org.socialbox.socialapp.model.SocialAccount
+import org.socialbox.socialapp.platform.PlatformBackHandler
 import org.socialbox.socialapp.platform.PlatformEnv
 import org.socialbox.socialapp.theme.LocalAppUiSettings
 import org.socialbox.socialapp.theme.SocialColors
@@ -140,6 +141,10 @@ fun InboxTab(
     var showFolders by remember { mutableStateOf(false) }
     var composeState by remember { mutableStateOf<ComposeState?>(null) }
     var exportDetail by remember { mutableStateOf<MailDetail?>(null) }
+
+    PlatformBackHandler(enabled = !wide && selectedDetail != null) {
+        selectedDetail = null
+    }
 
     fun loadMailbox(targetFolder: String = folder) {
         scope.launch {

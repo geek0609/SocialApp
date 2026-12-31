@@ -40,9 +40,12 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost || true
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           cargo install cargo-ndk --locked
-          mkdir -p androidApp/src/main/jniLibs
-          (cd rust && RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384" cargo ndk -t arm64-v8a --platform 24 -o ../androidApp/src/main/jniLibs build --lib --release --locked)
           ./gradlew :androidApp:assembleRelease
+          apk=androidApp/build/outputs/apk/release/androidApp-release.apk
+          entries=$(unzip -Z1 "$apk")
+          echo "$entries" | grep -qx 'lib/arm64-v8a/libsocialapp_core.so'
+          echo "$entries" | grep -qx 'lib/arm64-v8a/libjnidispatch.so'
+          ! echo "$entries" | grep -E '^lib/' | grep -qv '^lib/arm64-v8a/'
       - if: matrix.target == 'linux'
         run: |
           cargo build --manifest-path rust/Cargo.toml --lib --release --locked
