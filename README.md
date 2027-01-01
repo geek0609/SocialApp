@@ -37,9 +37,11 @@ Gradle invokes `cargo-ndk` during `:androidApp:preBuild` to compile `libsocialap
 ./gradlew :androidApp:assembleRelease
 ```
 
-CI builds an unsigned release and publishes a separate debug APK (`net.nosial.socialapp.debug`) for testing. To install that build locally, run `./gradlew :androidApp:installDebug`.
+The Build workflow packages Windows, Linux and macOS. Extract the Linux or macOS tar archive after downloading the workflow artifact to preserve executable permissions.
 
-Gradle always produces `androidApp/build/outputs/apk/release/androidApp-release-unsigned.apk`. Review the commit and record the unsigned APK digest from the approved CI run summary as `APPROVED_SHA256`. Keep signing credentials off build runners and out of repository secrets. On a separate trusted signing host use a reviewed copy of the signing tool. Set `ANDROID_HOME`, `SOCIALAPP_KEYSTORE`, `SOCIALAPP_KEYSTORE_PASSWORD` and `SOCIALAPP_CERT_SHA256` from the independently recorded certificate fingerprint. The key alias defaults to `socialapp` and can be overridden with `SOCIALAPP_KEY_ALIAS`. The verifier uses Android build tools 36.0.0 by default (`ANDROID_BUILD_TOOLS` overrides it).
+Gradle produces an unsigned Android ARM64 release and a separate debug build. On the public repository, owner-triggered builds of `dev` sign the release on a fresh runner. Only the signing step receives the keystore and password. It checks the unsigned APK against the build job digest, then checks the release certificate, application ID, native libraries and alignment. Download `socialapp-android-signed` for installation. The one-day `android-signing-input` artifact is unsigned.
+
+For manual signing, record the unsigned APK digest from the reviewed run as `APPROVED_SHA256`. On a separate trusted signing host use a reviewed copy of the signing tool. Set `ANDROID_HOME`, `SOCIALAPP_KEYSTORE`, `SOCIALAPP_KEYSTORE_PASSWORD` and `SOCIALAPP_CERT_SHA256` from the independently recorded certificate fingerprint. The key alias defaults to `socialapp` and can be overridden with `SOCIALAPP_KEY_ALIAS`. The verifier uses Android build tools 36.0.0 by default (`ANDROID_BUILD_TOOLS` overrides it).
 
 ```sh
 python3 tools/android_release.py androidApp-release-unsigned.apk --approved-sha256 "$APPROVED_SHA256" --sign-to SocialApp.apk
