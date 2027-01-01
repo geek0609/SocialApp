@@ -5645,6 +5645,71 @@ mod tests {
         Arc::new(Answers(Mutex::new(last_first.to_vec()), Mutex::default()))
     }
 
+    #[test]
+    #[ignore = "needs the test servers"]
+    fn portable_backup_preserves_records_beyond_display_limits() {
+        use rsocialbox::files::archive::ArchiveRecord;
+
+        let mocks = std::env::var("SOCIALBOX_E2E_DNS_MOCKS").unwrap();
+        assert!(Path::new(&mocks).is_file());
+        let root = tempfile::tempdir().unwrap();
+        let path = |name: &str| root.path().join(name).to_string_lossy().into_owned();
+        let pass = "portable backup test";
+        let rt = runtime();
+        let owner = rt.block_on(async {
+            let new = prepare_registration(
+                format!("history{}@coffee.com", now_ms()),
+                path("original"),
+                mocks.clone(),
+                ConnectionPrefs::default(),
+            ).await.unwrap();
+            complete_registration(
+                new.key, new.recovery, path("original"), mocks.clone(),
+                ConnectionPrefs::default(), answers(&[]),
+            ).await.unwrap()
+        });
+        // Separate fixture archives keep synthetic records out of the live event streams.
+        let streams = [("public-test", 501_i64), ("direct-test", 5001_i64)];
+        let history = owner.inner.client.history().unwrap();
+        for (name, count) in streams {
+            for i in 1..=count {
+                let record = ArchiveRecord::of(&format!("entry-{i}"), name, i, &i).unwrap();
+                history.append(name, record, vec![]).unwrap();
+            }
+        }
+        drop(history);
+        let target = path("full.sbbackup");
+        let saved = owner.write_backup_file(target.clone(), pass.into()).unwrap();
+        for (name, _) in streams {
+            assert!(saved.archives.iter().any(|s| s == name));
+        }
+        rt.block_on(owner.disconnect()).unwrap();
+        let backup = backups::open_backup_file(target.clone(), path(""), pass.into()).unwrap();
+        let restored = rt.block_on(resume_session(
+            backup.session_bytes().unwrap(), pass.into(), path("restored"),
+            mocks, ConnectionPrefs::default(),
+        )).unwrap();
+        assert!(backup.merge(restored.clone(), pass.into()).unwrap() >= 5502);
+        assert_eq!(backup.merge(restored.clone(), pass.into()).unwrap(), 0);
+        let history = restored.inner.client.history().unwrap();
+        for (name, count) in streams {
+            history.with_archive(name, |archive| {
+                let records = archive.latest()?;
+                assert_eq!(records.len(), count as usize);
+                for i in [1, count] {
+                    assert_eq!(archive.get(&format!("entry-{i}"))?.unwrap().object::<i64>()?, Some(i));
+                }
+                Ok(())
+            }).unwrap();
+        }
+        drop(history);
+        rt.block_on(restored.sign_out()).unwrap();
+        let file = File::options().write(true).open(&target).unwrap();
+        file.set_len(file.metadata().unwrap().len() - 1).unwrap();
+        drop(file);
+        assert!(backups::open_backup_file(target, path(""), pass.into()).is_err());
+    }
+
     struct PingBot;
 
     impl rsocialbox::BotHandler for PingBot {
