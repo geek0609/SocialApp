@@ -2706,10 +2706,26 @@ impl Account {
         let inner = self.inner.clone();
         on_rt(async move {
             inner
-                .send_chat_file(id, name, content_type, data, caption, reply_to)
+                .send_chat_file(id, name, content_type, data, caption, reply_to, None)
                 .await
         })
         .await
+    }
+
+    pub async fn send_voice_message(
+        &self,
+        id: String,
+        wave: Vec<u8>,
+        reply_to: String,
+    ) -> CoreResult<()> {
+        let duration = voice_duration_ms(&wave)?;
+        let inner = self.inner.clone();
+        on_rt(async move {
+            inner.send_chat_file(
+                id, "voice.wav".into(), "audio/wav".into(), wave, String::new(), reply_to,
+                Some(duration),
+            ).await
+        }).await
     }
 
     pub async fn edit_message(&self, id: String, message_id: String, text: String) -> CoreResult<()> {
@@ -3501,6 +3517,7 @@ impl AccountInner {
         data: Vec<u8>,
         caption: String,
         reply_to: String,
+        voice_duration: Option<i64>,
     ) -> CoreResult<()> {
         check_size(data.len())?;
         let mime = if content_type.trim().is_empty() {
@@ -3513,7 +3530,18 @@ impl AccountInner {
         } else {
             Some(Uuid::parse_str(reply_to.trim())?)
         };
-        let media_desc = MediaInfo::describe_with_preview(&data, &mime);
+        let media_desc = if let Some(duration) = voice_duration {
+            Some((MediaInfo {
+                kind: MediaType::Voice,
+                width: None,
+                height: None,
+                duration_ms: Some(duration),
+                preview: None,
+                placeholder: None,
+            }, None))
+        } else {
+            MediaInfo::describe_with_preview(&data, &mime)
+        };
         let media_kind = media_desc.as_ref().map(|(info, _)| info.kind);
         let chats = self.client.chats();
 
@@ -5575,6 +5603,27 @@ fn map_file_entry(f: rsocialbox::objects::FileEntry) -> FileItem {
         trashed: f.trashed.is_some(),
         folder_id: f.folder_uuid.map(|u| u.to_string()).unwrap_or_default(),
     }
+}
+
+/// Only the recorder's fixed 16 kHz mono PCM format is eligible for voice-note metadata.
+fn voice_duration_ms(wave: &[u8]) -> CoreResult<i64> {
+    const RATE: usize = 32_000;
+    let bytes = wave.len().saturating_sub(44);
+    if !(RATE / 4..=RATE * 120).contains(&bytes)
+        || bytes % 2 != 0
+        || &wave[..4] != b"RIFF"
+        || wave[4..8] != ((bytes + 36) as u32).to_le_bytes()
+        || &wave[8..16] != b"WAVEfmt "
+        || wave[16..24] != [16, 0, 0, 0, 1, 0, 1, 0]
+        || wave[24..28] != 16_000u32.to_le_bytes()
+        || wave[28..32] != (RATE as u32).to_le_bytes()
+        || wave[32..36] != [2, 0, 16, 0]
+        || &wave[36..40] != b"data"
+        || wave[40..44] != (bytes as u32).to_le_bytes()
+    {
+        return Err(err("Invalid voice recording."));
+    }
+    Ok((bytes / 32) as i64)
 }
 
 fn guess_mime(name: &str) -> String {

@@ -808,6 +808,17 @@ class LiveBridgeE2eTest {
             assertTrue(bob.directChatsWithPeer(aliceAddr).isNotEmpty())
             assertTrue(bob.sharedChatFiles(bobAbChat).isEmpty())
 
+            var frames = 0
+            val voice = net.nosial.socialapp.platform.captureWave({ frames >= 20 }, {}) {
+                frames++
+                it.size
+            }
+            assertFails { alice.sendVoiceMessage(abChat, byteArrayOf(1, 2)) }
+            alice.sendVoiceMessage(abChat, voice)
+            val note = bob.messages(bobAbChat).flatMap { it.attachments }.single { it.kind == "voice" }
+            assertEquals(1000L, note.durationMs)
+            assertTrue(voice.contentEquals(bob.downloadChatFile(bobAbChat, note.fileId)))
+
             alice.signOut()
             bob.signOut()
             carol.signOut()

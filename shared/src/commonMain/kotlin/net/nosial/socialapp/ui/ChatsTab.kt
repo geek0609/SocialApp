@@ -34,7 +34,6 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.AttachFile
-import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Close
@@ -55,6 +54,7 @@ import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Shortcut
@@ -125,6 +125,8 @@ import net.nosial.socialapp.model.SpaceSummary
 import net.nosial.socialapp.model.SyncStatus
 import net.nosial.socialapp.platform.PlatformBackHandler
 import net.nosial.socialapp.platform.PlatformEnv
+import net.nosial.socialapp.platform.OnMediaBackground
+import net.nosial.socialapp.platform.playAudio
 import net.nosial.socialapp.theme.LocalAppUiSettings
 import net.nosial.socialapp.theme.SocialColors
 
@@ -214,6 +216,9 @@ fun ChatsTab(
     var infoGroupDetails by remember { mutableStateOf<SpaceDetails?>(null) }
     var selectedChatMuted by remember { mutableStateOf(false) }
     var viewerImage by remember { mutableStateOf<Pair<Conversation, ChatAttachment>?>(null) }
+    var video by remember(account, selected?.id) { mutableStateOf<ChatAttachment?>(null) }
+    var voiceDialog by remember(account, selected?.id) { mutableStateOf(false) }
+    var playingId by remember(account, selected?.id) { mutableStateOf<String?>(null) }
     var unreadChatIds by remember(account) { mutableStateOf<Set<String>>(emptySet()) }
     var typists by remember { mutableStateOf<List<String>>(emptyList()) }
     var forwardTargetMsg by remember { mutableStateOf<ChatMessage?>(null) }
@@ -453,6 +458,17 @@ fun ChatsTab(
         return attempt { account.downloadChatFile(chatId, fileId) }
             .onSuccess { bytes -> if (bytes.size <= KEPT_FILE_SIZE) rawBytesCache[key] = bytes }
             .getOrNull()
+    }
+
+    OnMediaBackground { playingId = null }
+    LaunchedEffect(account, selected?.id, playingId) {
+        val chat = selected ?: return@LaunchedEffect
+        val id = playingId ?: return@LaunchedEffect
+        attempt {
+            val data = loadChatFileBytes(chat.id, id) ?: error("Could not download audio.")
+            playAudio(data)
+        }.onFailure { onToast("Could not play this audio. Use Save audio to open it in another player.") }
+        if (playingId == id) playingId = null
     }
 
     suspend fun loadChatImage(chatId: String, fileId: String): ImageBitmap? {
@@ -1045,6 +1061,9 @@ fun ChatsTab(
                                                 }
                                             },
                                             onOpenImage = { att -> viewerImage = chat to att },
+                                            onPlayVideo = { att -> playingId = null; video = att },
+                                            playingId = playingId,
+                                            onPlayAudio = { id -> playingId = if (id == playingId) null else id },
                                             onSaveAttachment = { att -> saveAttachment(chat, att) },
                                             onStartDirect = ::startDirectWith,
                                             onCopyLink = { link ->
@@ -1198,12 +1217,21 @@ fun ChatsTab(
                                     },
                             )
                             Spacer(Modifier.width(4.dp))
-                            SendButton(
-                                enabled = !busy && composer.trim().isNotEmpty(),
-                                description = "Send",
-                                onClick = { sendCurrentMessage() },
-                                modifier = Modifier.testTag("chat_send_button"),
-                            )
+                            if (composer.isBlank() && editingMessage == null) {
+                                IconButton(enabled = !busy, onClick = {
+                                    playingId = null
+                                    voiceDialog = true
+                                }) {
+                                    Icon(Icons.Outlined.Mic, contentDescription = "Record voice message", tint = accent)
+                                }
+                            } else {
+                                SendButton(
+                                    enabled = !busy && composer.trim().isNotEmpty(),
+                                    description = "Send",
+                                    onClick = { sendCurrentMessage() },
+                                    modifier = Modifier.testTag("chat_send_button"),
+                                )
+                            }
                         }
                     }
                 }
@@ -1605,6 +1633,29 @@ fun ChatsTab(
         )
     }
 
+    if (voiceDialog) selected?.let { chat ->
+        VoiceMessageDialog(
+            recipient = chat.title,
+            onDismiss = { voiceDialog = false },
+            onSend = { wave ->
+                account.sendVoiceMessage(chat.id, wave, replyingTo?.id.orEmpty())
+                replyingTo = null
+                scope.launch { loadMessagesFor(chat) }
+            },
+        )
+    }
+
+    video?.let { attachment ->
+        selected?.let { chat ->
+            VideoPlayerDialog(
+                attachment = attachment,
+                load = { loadChatFileBytes(chat.id, attachment.fileId) },
+                onSave = { saveAttachment(chat, attachment) },
+                onDismiss = { video = null },
+            )
+        }
+    }
+
     viewerImage?.let { (chat, att) ->
         ImageViewerDialog(
             chat = chat,
@@ -1718,6 +1769,9 @@ private fun MessageBubbleRow(
     onJumpToReply: (String) -> Unit = {},
     onReact: (String) -> Unit,
     onOpenImage: (ChatAttachment) -> Unit,
+    onPlayVideo: (ChatAttachment) -> Unit,
+    playingId: String?,
+    onPlayAudio: (String) -> Unit,
     onSaveAttachment: (ChatAttachment) -> Unit,
     onStartDirect: (String) -> Unit,
     onCopyLink: (String) -> Unit,
@@ -1837,6 +1891,9 @@ private fun MessageBubbleRow(
                                     imageCache = imageCache,
                                     loadImage = loadChatImage,
                                     onOpenImage = { onOpenImage(att) },
+                                    onPlayVideo = { onPlayVideo(att) },
+                                    playing = playingId == att.fileId,
+                                    onPlayAudio = { onPlayAudio(att.fileId) },
                                     onDownload = { onSaveAttachment(att) },
                                     onStartDirect = onStartDirect,
                                     onCopyLink = onCopyLink,
@@ -1916,6 +1973,9 @@ private fun ChatAttachmentView(
     imageCache: MediaCache<ImageBitmap>,
     loadImage: suspend (String, String) -> ImageBitmap?,
     onOpenImage: () -> Unit,
+    onPlayVideo: () -> Unit,
+    playing: Boolean,
+    onPlayAudio: () -> Unit,
     onDownload: () -> Unit,
     onStartDirect: (String) -> Unit,
     onCopyLink: (String) -> Unit,
@@ -2020,7 +2080,7 @@ private fun ChatAttachmentView(
                             .fillMaxWidth()
                             .height(160.dp)
                             .background(Color(0xFF101010))
-                            .clickable(onClick = onDownload),
+                            .clickable(onClick = onPlayVideo),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (shown != null) {
@@ -2034,7 +2094,7 @@ private fun ChatAttachmentView(
                         Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.65f)) {
                             Icon(
                                 imageVector = Icons.Outlined.PlayArrow,
-                                contentDescription = "Download video",
+                                contentDescription = "Play video",
                                 tint = Color.White,
                                 modifier = Modifier.padding(10.dp).size(28.dp),
                             )
@@ -2071,7 +2131,7 @@ private fun ChatAttachmentView(
                 shape = RoundedCornerShape(10.dp),
                 color = Color(0xFF161616),
                 border = BorderStroke(1.dp, SocialColors.Divider),
-                modifier = Modifier.widthIn(min = 220.dp, max = 340.dp).clickable(onClick = onDownload),
+                modifier = Modifier.widthIn(min = 220.dp, max = 340.dp).clickable(onClick = onPlayAudio),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -2084,8 +2144,8 @@ private fun ChatAttachmentView(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = if (attachment.kind == "voice") Icons.Outlined.Mic else Icons.Outlined.AudioFile,
-                                contentDescription = null,
+                                imageVector = if (playing) Icons.Outlined.Stop else Icons.Outlined.PlayArrow,
+                                contentDescription = if (playing) "Stop audio" else "Play audio",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp),
                             )

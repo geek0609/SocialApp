@@ -2308,6 +2308,39 @@ class SocialAppUiTest {
     }
 
     @Test
+    fun voiceMessageNeedsConfirmationAndCanRetryWithoutRecordingAgain() = runComposeUiTest {
+        var sent = 0
+        var heard = false
+        var dismissed = false
+        val clip = byteArrayOf(1, 2, 3)
+        setContent {
+            SocialAppTheme(useCustomFont = false) {
+                net.nosial.socialapp.ui.VoiceMessageDialog(
+                    recipient = "Bob",
+                    onDismiss = { dismissed = true },
+                    onSend = {
+                        assertContentEquals(clip, it)
+                        if (++sent == 1) error("Network unavailable")
+                    },
+                    capture = { _, tick -> tick(2); clip },
+                    play = { heard = it.contentEquals(clip) },
+                )
+            }
+        }
+        onNodeWithText("Start recording").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Listen").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("Listen").performClick()
+        waitUntil(timeoutMillis = 5_000) { heard }
+        assertEquals(0, sent)
+        onNodeWithText("Send voice message").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Network unavailable").fetchSemanticsNodes().isNotEmpty() }
+        assertFalse(dismissed)
+        onNodeWithText("Send voice message").performClick()
+        waitUntil(timeoutMillis = 5_000) { dismissed }
+        assertEquals(2, sent)
+    }
+
+    @Test
     fun groupCallMustBeJoinedBeforeItCanBeLeft() = runComposeUiTest {
         val events = mutableListOf<String>()
         val fake = object : SocialAccount by FakeAccount() {

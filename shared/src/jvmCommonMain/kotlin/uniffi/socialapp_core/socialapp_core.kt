@@ -984,6 +984,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_send_text(
     ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_send_voice_message(
+    ): Int
     external fun uniffi_socialapp_core_checksum_method_account_server_details(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_server_document(
@@ -1563,6 +1565,8 @@ internal object UniffiLib {
     external fun uniffi_socialapp_core_fn_method_account_send_mail(`ptr`: Long,`to`: RustBuffer.ByValue,`subject`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`replyToId`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_send_text(`ptr`: Long,`id`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`replyTo`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_socialapp_core_fn_method_account_send_voice_message(`ptr`: Long,`id`: RustBuffer.ByValue,`wave`: RustBuffer.ByValue,`replyTo`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_server_details(`ptr`: Long,
     ): Long
@@ -2428,6 +2432,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_send_text() and 0xFFFF) != 13306) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_send_voice_message() and 0xFFFF) != 51519) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_account_server_details() and 0xFFFF) != 3885) {
@@ -3776,6 +3783,8 @@ public interface AccountInterface {
     suspend fun `sendMail`(`to`: kotlin.String, `subject`: kotlin.String, `text`: kotlin.String, `replyToId`: kotlin.String)
     
     suspend fun `sendText`(`id`: kotlin.String, `text`: kotlin.String, `replyTo`: kotlin.String)
+    
+    suspend fun `sendVoiceMessage`(`id`: kotlin.String, `wave`: kotlin.ByteArray, `replyTo`: kotlin.String)
     
     suspend fun `serverDetails`(): ServerDetails
     
@@ -6286,6 +6295,31 @@ open class Account: Disposable, AutoCloseable, AccountInterface
                 
         FfiConverterString.lower(`id`),
         FfiConverterString.lower(`text`),
+        FfiConverterString.lower(`replyTo`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_void(future) },
+        // lift function
+        { },
+        
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `sendVoiceMessage`(`id`: kotlin.String, `wave`: kotlin.ByteArray, `replyTo`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_send_voice_message(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`id`),
+        FfiConverterByteArray.lower(`wave`),
         FfiConverterString.lower(`replyTo`),
             )
         },

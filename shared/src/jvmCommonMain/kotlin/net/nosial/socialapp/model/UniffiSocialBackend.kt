@@ -925,6 +925,10 @@ private class UniffiSocialAccount(val raw: Account) : SocialAccount {
         raw.sendText(id, text, replyTo)
     }
 
+    override suspend fun sendVoiceMessage(id: String, wave: ByteArray, replyTo: String) = mapErrors {
+        raw.sendVoiceMessage(id, wave, replyTo)
+    }
+
     override suspend fun sendChatFile(
         id: String,
         name: String,

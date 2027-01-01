@@ -39,6 +39,12 @@ compose.desktop {
             }
             macOS {
                 bundleID = "net.nosial.socialapp"
+                infoPlist {
+                    extraKeysRawXml = """
+                        <key>NSMicrophoneUsageDescription</key>
+                        <string>Record voice messages to send in your chats.</string>
+                    """.trimIndent()
+                }
             }
         }
     }

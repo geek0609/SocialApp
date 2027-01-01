@@ -781,6 +781,8 @@ interface SocialAccount {
     suspend fun messages(id: String): List<ChatMessage>
     suspend fun downloadChatFile(chatId: String, fileId: String): ByteArray
     suspend fun sendText(id: String, text: String, replyTo: String = "")
+    suspend fun sendVoiceMessage(id: String, wave: ByteArray, replyTo: String = ""): Unit =
+        error("Voice messages are unavailable")
     suspend fun sendChatFile(
         id: String,
         name: String,
