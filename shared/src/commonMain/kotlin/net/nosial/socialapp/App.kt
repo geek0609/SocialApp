@@ -177,6 +177,19 @@ fun SocialAppRoot(
             )
         } else {
             key(state.activeSlotId ?: current) {
+                LaunchedEffect(current, prefs.keepDriveCopies) {
+                    val directory = state.session.directoryPath()
+                    try {
+                        withContext(Dispatchers.IO) {
+                            if (prefs.keepDriveCopies) current.enableLocalKeeper("$directory/kept-files")
+                            else current.disableLocalKeeper()
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        state.notice = "Could not change local Drive copies. ${e.message.orEmpty()}"
+                    }
+                }
                 SocialShell(
                     account = current,
                     backend = backend,

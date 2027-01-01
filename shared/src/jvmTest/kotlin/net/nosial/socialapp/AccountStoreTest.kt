@@ -208,7 +208,7 @@ class AccountStoreTest {
                     dnsServer = "9.9.9.9",
                 ),
             )
-            store.savePrefs(bob.slotId, AccountPrefs(accentName = "Teal", idleTimeoutMinutes = 30))
+            store.savePrefs(bob.slotId, AccountPrefs(accentName = "Teal", idleTimeoutMinutes = 30, keepDriveCopies = true))
             val ledger1 = store.recordTraffic(
                 alice.slotId,
                 AccountProfile("alice@coffee.com", "coffee.com", 1000, 2000, listOf(TrafficPart("coffee.com", "Tcp", 1000, 2000))),
@@ -233,7 +233,7 @@ class AccountStoreTest {
                 AccountPrefs("Blue", 15, "ws", 60, true, "9.9.9.9"),
                 reopened.prefsFor(alice.slotId),
             )
-            assertEquals(AccountPrefs("Teal", 30), reopened.prefsFor(bob.slotId))
+            assertEquals(AccountPrefs("Teal", 30, keepDriveCopies = true), reopened.prefsFor(bob.slotId))
             assertEquals(1500L, reopened.trafficLedger(alice.slotId).allTimeSent)
             assertEquals("alice-only", File(alice.directory, "local-history.dat").readText())
             assertEquals("bob-only", File(bob.directory, "local-history.dat").readText())

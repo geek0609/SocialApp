@@ -144,6 +144,7 @@ actual class AccountStore actual constructor(
             redactPreviews = props.getProperty(PREF_NOTIF_REDACT)?.let { it == "true" } ?: true,
             pushEndpoint = props.getProperty(PREF_PUSH_ENDPOINT).orEmpty().trim(),
             stayRunningInTray = props.getProperty(PREF_STAY_IN_TRAY) == "true",
+            keepDriveCopies = props.getProperty(PREF_KEEP_DRIVE_COPIES) == "true",
         )
     }
 
@@ -161,6 +162,7 @@ actual class AccountStore actual constructor(
                 setProperty(PREF_NOTIF_REDACT, prefs.redactPreviews.toString())
                 setProperty(PREF_PUSH_ENDPOINT, prefs.pushEndpoint.trim())
                 setProperty(PREF_STAY_IN_TRAY, prefs.stayRunningInTray.toString())
+                setProperty(PREF_KEEP_DRIVE_COPIES, prefs.keepDriveCopies.toString())
             }
             writePropertiesAtomically(File(dir, PREFS_FILE), props, dir, "prefs-part")
         }
@@ -464,6 +466,7 @@ actual class AccountStore actual constructor(
         private const val PREF_NOTIF_REDACT = "notif_redact"
         private const val PREF_PUSH_ENDPOINT = "push_endpoint"
         private const val PREF_STAY_IN_TRAY = "stay_in_tray"
+        private const val PREF_KEEP_DRIVE_COPIES = "keep_drive_copies"
         private val monitors = ConcurrentHashMap<String, Any>()
         private val lastRecordedTraffic = ConcurrentHashMap<String, Pair<Long, Long>>()
         private val lastRecordedParts = ConcurrentHashMap<String, MutableMap<String, Pair<Long, Long>>>()

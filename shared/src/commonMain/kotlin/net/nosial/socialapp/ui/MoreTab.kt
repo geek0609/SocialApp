@@ -286,6 +286,8 @@ fun MoreTab(
             MoreSection.Files -> FilesDrivePane(
                 account = account,
                 accountDirectory = session.directoryPath(),
+                keepDriveCopies = accountPrefs.keepDriveCopies,
+                onKeepDriveCopiesChange = { on -> onPrefsChange?.invoke(accountPrefs.copy(keepDriveCopies = on)) },
                 onBack = onBack,
                 onOpenPortable = ::openPortablePicker,
                 onToast = onToast,

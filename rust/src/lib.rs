@@ -46,6 +46,7 @@ mod spaces;
 mod backups;
 mod calls;
 mod bots_ext;
+mod transfers;
 mod admin;
 uniffi::setup_scaffolding!();
 
@@ -419,7 +420,7 @@ struct AccountInner {
     client: SocialboxClient,
     file_refs: Arc<Mutex<HashMap<String, FileReference>>>,
     pending_links: Arc<Mutex<HashMap<String, (LinkCode, LinkRequest)>>>,
-    active_transfers: Arc<Mutex<HashMap<String, tokio::task::AbortHandle>>>,
+    active_transfers: Arc<transfers::Transfers>,
     keeper: Arc<Keeper>,
 }
 
@@ -1406,7 +1407,7 @@ async fn attach(client: SocialboxClient, directory: &str, lock: File) -> CoreRes
             client,
             file_refs: Arc::new(Mutex::new(HashMap::new())),
             pending_links: Arc::new(Mutex::new(HashMap::new())),
-            active_transfers: Arc::new(Mutex::new(HashMap::new())),
+            active_transfers: Arc::default(),
         },
     }))
 }
@@ -1966,7 +1967,7 @@ async fn attach_existing_history(client: SocialboxClient, lock: File) -> CoreRes
             client,
             file_refs: Arc::new(Mutex::new(HashMap::new())),
             pending_links: Arc::new(Mutex::new(HashMap::new())),
-            active_transfers: Arc::new(Mutex::new(HashMap::new())),
+            active_transfers: Arc::default(),
         },
     }))
 }
@@ -2937,26 +2938,12 @@ impl Account {
         transfer_id: String,
     ) -> CoreResult<FileItem> {
         let inner = self.inner.clone();
-        let active = Arc::clone(&self.inner.active_transfers);
-        let tid = if transfer_id.trim().is_empty() {
-            Uuid::new_v4().to_string()
-        } else {
-            transfer_id.trim().to_owned()
-        };
-        let tid_cleanup = tid.clone();
-        let handle = runtime().spawn(async move {
-            inner
-                .upload_file_path(path, name, content_type, folder_id)
-                .await
-        });
-        locked(&active).insert(tid, handle.abort_handle());
-        let res = handle.await;
-        locked(&active).remove(&tid_cleanup);
-        match res {
-            Ok(inner_res) => inner_res,
-            Err(e) if e.is_cancelled() => Err(err("Transfer cancelled.")),
-            Err(e) => Err(err(format!("Transfer failed: {e}"))),
-        }
+        self.inner
+            .active_transfers
+            .run(&transfer_id, async move {
+                inner.upload_file_path(path, name, content_type, folder_id).await
+            })
+            .await
     }
 
     pub async fn resume_file_upload(
@@ -2967,22 +2954,12 @@ impl Account {
         transfer_id: String,
     ) -> CoreResult<FileItem> {
         let inner = self.inner.clone();
-        let active = Arc::clone(&self.inner.active_transfers);
-        let tid = if transfer_id.trim().is_empty() {
-            Uuid::new_v4().to_string()
-        } else {
-            transfer_id.trim().to_owned()
-        };
-        let tid_cleanup = tid.clone();
-        let handle = runtime().spawn(async move { inner.resume_file_upload(host, id, path).await });
-        locked(&active).insert(tid, handle.abort_handle());
-        let res = handle.await;
-        locked(&active).remove(&tid_cleanup);
-        match res {
-            Ok(inner_res) => inner_res,
-            Err(e) if e.is_cancelled() => Err(err("Transfer cancelled.")),
-            Err(e) => Err(err(format!("Transfer failed: {e}"))),
-        }
+        self.inner
+            .active_transfers
+            .run(&transfer_id, async move {
+                inner.resume_file_upload(host, id, path).await
+            })
+            .await
     }
 
     pub async fn download_file_to_path(
@@ -2993,28 +2970,12 @@ impl Account {
         transfer_id: String,
     ) -> CoreResult<()> {
         let inner = self.inner.clone();
-        let active = Arc::clone(&self.inner.active_transfers);
-        let tid = if transfer_id.trim().is_empty() {
-            Uuid::new_v4().to_string()
-        } else {
-            transfer_id.trim().to_owned()
-        };
-        let tid_cleanup = tid.clone();
-        let path_cleanup = target_path.clone();
-        let handle = runtime().spawn(async move {
-            inner.download_file_to_path(host, id, target_path).await
-        });
-        locked(&active).insert(tid, handle.abort_handle());
-        let res = handle.await;
-        locked(&active).remove(&tid_cleanup);
-        match res {
-            Ok(inner_res) => inner_res,
-            Err(e) if e.is_cancelled() => {
-                let _ = std::fs::remove_file(&path_cleanup);
-                Err(err("Transfer cancelled."))
-            }
-            Err(e) => Err(err(format!("Transfer failed: {e}"))),
-        }
+        self.inner
+            .active_transfers
+            .run(&transfer_id, async move {
+                inner.download_file_to_path(host, id, target_path).await
+            })
+            .await
     }
 
     pub fn active_transfers(&self) -> Vec<TransferProgressItem> {
@@ -3034,23 +2995,7 @@ impl Account {
     }
 
     pub fn cancel_transfer(&self, transfer_id: String) -> bool {
-        let trimmed = transfer_id.trim();
-        let aborted = if trimmed.is_empty() {
-            let handles: Vec<_> = locked(&self.inner.active_transfers)
-                .drain()
-                .map(|(_, h)| h)
-                .collect();
-            let had = !handles.is_empty();
-            for h in handles {
-                h.abort();
-            }
-            had
-        } else if let Some(h) = locked(&self.inner.active_transfers).remove(trimmed) {
-            h.abort();
-            true
-        } else {
-            false
-        };
+        let aborted = self.inner.active_transfers.cancel(&transfer_id);
         if aborted {
             self.inner.client.files().close_data();
         }
@@ -3135,6 +3080,8 @@ impl Account {
 
     pub fn enable_local_keeper(&self, directory: String) -> CoreResult<()> {
         std::fs::create_dir_all(&directory)?;
+        // The SDK spawns its first sync immediately, including on a JVM caller thread.
+        let _runtime = runtime().enter();
         self.inner.client.files().keep(Path::new(&directory));
         Ok(())
     }
@@ -3164,15 +3111,30 @@ impl Account {
 
     pub fn local_cache_info(&self, cache_dir: String, limit_bytes: u64) -> CoreResult<LocalCacheInfo> {
         let dir = PathBuf::from(&cache_dir);
-        std::fs::create_dir_all(&dir)?;
         let mut bytes: u64 = 0;
         let mut files: usize = 0;
-        if let Ok(rd) = std::fs::read_dir(&dir) {
-            for entry in rd.flatten() {
-                if let Ok(meta) = entry.metadata() {
-                    if meta.is_file() {
-                        bytes = bytes.saturating_add(meta.len());
-                        files += 1;
+        if dir.try_exists()? {
+            for entry in std::fs::read_dir(&dir)? {
+                let entry = entry?;
+                let kind = entry.file_type()?;
+                if kind.is_file() {
+                    bytes = bytes.saturating_add(entry.metadata()?.len());
+                    files += 1;
+                } else if kind.is_dir() {
+                    // rSocialbox stores encrypted copies below the account's hex ID.
+                    let name = entry.file_name();
+                    let name = name.to_string_lossy();
+                    if name.len() != 32 || !name.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        continue;
+                    }
+                    for copy in std::fs::read_dir(entry.path())? {
+                        let copy = copy?;
+                        if copy.file_type()?.is_file()
+                            && copy.path().extension().is_some_and(|ext| ext == "sbx")
+                        {
+                            bytes = bytes.saturating_add(copy.metadata()?.len());
+                            files += 1;
+                        }
                     }
                 }
             }
@@ -3186,13 +3148,17 @@ impl Account {
 
     pub fn clear_local_cache(&self, cache_dir: String) -> CoreResult<()> {
         let dir = PathBuf::from(&cache_dir);
-        if dir.exists() {
-            if let Ok(rd) = std::fs::read_dir(&dir) {
-                for entry in rd.flatten() {
-                    let path = entry.path();
-                    if path.is_file() {
-                        let _ = std::fs::remove_file(path);
-                    }
+        if dir.file_name().is_none_or(|name| name != "file-cache") {
+            return Err(err("Choose the account's file cache."));
+        }
+        if dir.try_exists()? {
+            if !dir.symlink_metadata()?.is_dir() {
+                return Err(err("Invalid file cache directory."));
+            }
+            for entry in std::fs::read_dir(&dir)? {
+                let entry = entry?;
+                if entry.file_type()?.is_file() {
+                    std::fs::remove_file(entry.path())?;
                 }
             }
         }
@@ -4412,7 +4378,7 @@ impl AccountInner {
             match files.download(&reference, target).await {
                 Ok(()) => return Ok(()),
                 Err(e) => {
-                    let _ = std::fs::remove_file(target);
+                    // The SDK stages each attempt and renames it only on success.
                     let retryable = !matches!(
                         e,
                         rsocialbox::Error::Protocol { .. } | rsocialbox::Error::Verification { .. }
@@ -5553,6 +5519,7 @@ impl AccountInner {
     }
 
     pub async fn disconnect(&self) -> CoreResult<()> {
+        self.active_transfers.cancel("");
         self.keeper.stop().await;
         close_history(&self.client).await;
         self.client.close();
@@ -5561,6 +5528,7 @@ impl AccountInner {
     }
 
     pub async fn sign_out(&self) -> CoreResult<()> {
+        self.active_transfers.cancel("");
         self.keeper.stop().await;
         close_history(&self.client).await;
         let closed = self.client.close_session().await;

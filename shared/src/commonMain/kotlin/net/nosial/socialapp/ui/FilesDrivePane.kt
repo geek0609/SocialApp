@@ -107,6 +107,8 @@ fun FilesDrivePane(
     accountDirectory: String,
     onBack: (() -> Unit)?,
     onOpenPortable: () -> Unit,
+    keepDriveCopies: Boolean = false,
+    onKeepDriveCopiesChange: ((Boolean) -> Unit)? = null,
     onPickFilePath: suspend (String) -> PickedFilePath? = PlatformEnv::pickFilePath,
     onSaveFileFromPath: suspend (String, String) -> String? = PlatformEnv::saveFileFromPath,
     onToast: (String) -> Unit,
@@ -877,7 +879,28 @@ fun FilesDrivePane(
         var usages by remember { mutableStateOf<List<StorageUsage>>(emptyList()) }
         var cacheInfo by remember { mutableStateOf<LocalCacheInfo?>(null) }
         var reconciliation by remember { mutableStateOf<FileReconciliationItem?>(null) }
-        var keeperOn by remember { mutableStateOf(runCatching { account.isLocalKeeper() }.getOrDefault(false)) }
+        var copies by remember(account) { mutableStateOf<LocalCacheInfo?>(null) }
+        var syncing by remember(account) { mutableStateOf(false) }
+
+        suspend fun refreshCopies() {
+            attempt { withContext(Dispatchers.IO) { account.localCacheInfo(keeperDir, 0) } }
+                .onSuccess { copies = it }
+                .onFailure { onToast("Could not measure local copies. ${it.message}") }
+        }
+
+        LaunchedEffect(account, keepDriveCopies) {
+            refreshCopies()
+            if (!keepDriveCopies) return@LaunchedEffect
+            // A missing remote file may leave the keeper incomplete indefinitely.
+            repeat(15) {
+                delay(2000)
+                if (attempt { account.isLocalKeeper() }.getOrNull() ?: return@LaunchedEffect) {
+                    refreshCopies()
+                    return@LaunchedEffect
+                }
+            }
+            refreshCopies()
+        }
 
         LaunchedEffect(Unit) {
             usages = runCatching { account.storageUsage() }.getOrDefault(emptyList())
@@ -904,15 +927,21 @@ fun FilesDrivePane(
                             )
                         }
                     }
-                    cacheInfo?.let { c ->
+                    cacheInfo?.takeIf { it.files > 0 }?.let { c ->
                         HorizontalDivider(color = SocialColors.Divider)
                         Text("Local cache", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                         Text("${formatBytes(c.bytes)} across ${c.files} file(s)", color = SocialColors.TextMuted, fontSize = 12.5.sp)
                         OutlinedButton(onClick = {
                             scope.launch {
-                                withContext(Dispatchers.IO) { runCatching { account.clearLocalCache(cacheDir) } }
-                                cacheInfo = withContext(Dispatchers.IO) { runCatching { account.localCacheInfo(cacheDir) }.getOrNull() }
-                                onToast("Cleared local file cache")
+                                attempt {
+                                    withContext(Dispatchers.IO) {
+                                        account.clearLocalCache(cacheDir)
+                                        account.localCacheInfo(cacheDir)
+                                    }
+                                }.onSuccess {
+                                    cacheInfo = it
+                                    onToast("Cleared local file cache")
+                                }.onFailure { onToast("Could not clear the file cache. ${it.message}") }
                             }
                         }) {
                             Icon(Icons.Outlined.CleaningServices, null, modifier = Modifier.size(16.dp))
@@ -924,26 +953,33 @@ fun FilesDrivePane(
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Keep local copies on this device", fontWeight = FontWeight.Medium, fontSize = 13.5.sp)
-                            Text("Rehost files automatically if another copy is requested", color = SocialColors.TextMuted, fontSize = 12.sp)
+                            Text("Sync all Drive files and rehost them on request. Turning this off leaves existing copies on this device.", color = SocialColors.TextMuted, fontSize = 12.sp)
                         }
                         Switch(
-                            checked = keeperOn,
-                            onCheckedChange = { on ->
-                                keeperOn = on
-                                runCatching {
-                                    if (on) account.enableLocalKeeper(keeperDir) else account.disableLocalKeeper()
-                                }
-                            },
+                            checked = keepDriveCopies,
+                            onCheckedChange = onKeepDriveCopiesChange,
+                            enabled = !syncing && onKeepDriveCopiesChange != null,
                         )
                     }
-                    if (keeperOn) {
-                        OutlinedButton(onClick = {
+                    copies?.let {
+                        Text("${formatBytes(it.bytes)} in ${it.files} encrypted copies", color = SocialColors.TextMuted, fontSize = 12.5.sp)
+                    }
+                    if (keepDriveCopies) {
+                        OutlinedButton(enabled = !syncing, onClick = {
                             scope.launch {
-                                runCatching { account.updateLocalCopies() }
-                                    .onSuccess { n -> onToast("Updated $n local copy(ies)") }
-                                    .onFailure { e -> onToast("Copy update failed: ${e.message}") }
+                                syncing = true
+                                try {
+                                    attempt { account.updateLocalCopies() }
+                                        .onSuccess { missing ->
+                                            onToast(if (missing == 0) "Local copies are up to date" else "Could not copy $missing files")
+                                        }
+                                        .onFailure { e -> onToast("Copy update failed: ${e.message}") }
+                                    refreshCopies()
+                                } finally {
+                                    syncing = false
+                                }
                             }
-                        }) { Text("Sync local copies now") }
+                        }) { Text(if (syncing) "Syncing…" else "Sync local copies now") }
                     }
                     HorizontalDivider(color = SocialColors.Divider)
                     OutlinedButton(onClick = {

@@ -1,6 +1,9 @@
 package net.nosial.socialapp
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import net.nosial.socialapp.model.QuestionKind
 import net.nosial.socialapp.model.ServerQuestion
 import net.nosial.socialapp.model.SocialAccount
@@ -594,14 +597,51 @@ class LiveBridgeE2eTest {
             val srcFile = File(root, "large.bin")
             val payload = ByteArray(3 * 1024 * 1024) { ((it * 31 + 7) and 0xFF).toByte() }
             srcFile.writeBytes(payload)
-            val uploaded = alice.uploadFilePath(srcFile.absolutePath, "large.bin", "application/octet-stream", folder.id, "t-up-1")
+            val upload = async {
+                runCatching { alice.uploadFilePath(srcFile.absolutePath, "large.bin", "application/octet-stream", folder.id, "t-up-1") }
+            }
+            withTimeout(15_000) {
+                while (alice.activeTransfers().none { it.upload && it.name == srcFile.name }) {
+                    check(!upload.isCompleted) { "Upload ended before cancellation" }
+                    delay(1)
+                }
+            }
+            assertTrue(alice.cancelTransfer("t-up-1"))
+            assertTrue(upload.await().isFailure)
+            val interrupted = alice.files(false).single { it.name == srcFile.name && it.folderId == folder.id }
+            val uploaded = alice.resumeFileUpload(interrupted.host, interrupted.id, srcFile.absolutePath, "t-up-1")
+            assertEquals(interrupted.id, uploaded.id)
             assertEquals("large.bin", uploaded.name)
             assertEquals(folder.id, uploaded.folderId)
             assertEquals(payload.size.toLong(), uploaded.size)
 
             val dlFile = File(root, "downloaded.bin")
+            dlFile.writeText("previous contents")
+            val cancelled = async {
+                runCatching { alice.downloadFileToPath(uploaded.host, uploaded.id, dlFile.absolutePath, "t-dl-1") }
+            }
+            withTimeout(15_000) {
+                while (!alice.cancelTransfer("t-dl-1")) {
+                    check(!cancelled.isCompleted) { "Download ended before cancellation" }
+                    delay(1)
+                }
+            }
+            assertTrue(cancelled.await().isFailure)
+            assertEquals("previous contents", dlFile.readText())
             alice.downloadFileToPath(uploaded.host, uploaded.id, dlFile.absolutePath, "t-dl-1")
             assertTrue(dlFile.readBytes().contentEquals(payload), "Streamed download bytes must match uploaded file")
+
+            val copies = File(aliceDir, "kept-files").absolutePath
+            alice.enableLocalKeeper(copies)
+            assertEquals(0, alice.updateLocalCopies())
+            assertTrue(alice.isLocalKeeper())
+            val held = alice.localCacheInfo(copies, 0)
+            assertEquals(1, held.files)
+            assertTrue(held.bytes >= payload.size)
+            alice.disableLocalKeeper()
+            assertTrue(!alice.isLocalKeeper())
+            assertFails { alice.clearLocalCache(copies) }
+            assertEquals(held, alice.localCacheInfo(copies, 0))
 
             // 3. Move & rename file to root
             val moved = alice.moveFile(uploaded.host, uploaded.id, "report-final.bin", "")

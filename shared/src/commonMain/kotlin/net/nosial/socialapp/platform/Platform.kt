@@ -90,6 +90,7 @@ data class AccountPrefs(
     val redactPreviews: Boolean = true,
     val pushEndpoint: String = "",
     val stayRunningInTray: Boolean = false,
+    val keepDriveCopies: Boolean = false,
 ) {
     fun toConnectionPrefs() = net.nosial.socialapp.model.ConnectionPrefs(
         transport = transport,
