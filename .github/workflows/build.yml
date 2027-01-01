@@ -50,6 +50,14 @@ jobs:
       - if: matrix.target == 'linux'
         run: |
           cargo build --manifest-path rust/Cargo.toml --lib --release --locked
+          cargo test --manifest-path rust/Cargo.toml --lib --release --locked
+          cd rust
+          cargo run --bin uniffi-bindgen --release --locked -- \
+            generate --library target/release/libsocialapp_core.rlib \
+            --language kotlin --no-format --out-dir "$RUNNER_TEMP/bindings"
+          cd ..
+          diff -u shared/src/jvmCommonMain/kotlin/uniffi/socialapp_core/socialapp_core.kt \
+            "$RUNNER_TEMP/bindings/uniffi/socialapp_core/socialapp_core.kt"
           mkdir -p desktopApp/src/jvmMain/resources/linux-x86-64
           cp rust/target/release/libsocialapp_core.so desktopApp/src/jvmMain/resources/linux-x86-64/libsocialapp_core.so
           ./gradlew :shared:jvmTest :desktopApp:createDistributable -PdesktopOnly=true

@@ -122,6 +122,24 @@ compose.resources {
 }
 
 tasks.withType<Test>().configureEach {
+    val requireLive = providers.gradleProperty("requireLiveTests").orNull == "true"
+    val mocks = providers.environmentVariable("SOCIALBOX_E2E_DNS_MOCKS").orNull.orEmpty()
+    if (requireLive) {
+        filter {
+            includeTestsMatching("net.nosial.socialapp.LiveBridgeE2eTest")
+            isFailOnNoMatchingTests = true
+        }
+        doFirst {
+            check(mocks.isNotBlank() && File(mocks).let { it.isFile && it.canRead() && it.length() > 0 }) {
+                "Set SOCIALBOX_E2E_DNS_MOCKS to a readable, nonempty isolated test fixture."
+            }
+        }
+    }
+    if (requireLive || mocks.isNotBlank()) {
+        // The fixture servers, native library and account state can change between runs.
+        outputs.upToDateWhen { false }
+        outputs.doNotCacheIf("Live Socialbox tests") { true }
+    }
     val rustPaths = listOf(
         rootProject.file("rust/target/release").absolutePath,
         rootProject.file("rust/target/debug").absolutePath,

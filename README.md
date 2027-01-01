@@ -39,7 +39,14 @@ Gradle invokes `cargo-ndk` during `:androidApp:preBuild` to compile `libsocialap
 
 CI builds an unsigned release and publishes a separate debug APK (`net.nosial.socialapp.debug`) for testing. To install that build locally, run `./gradlew :androidApp:installDebug`.
 
-Without signing credentials, the release output is `androidApp/build/outputs/apk/release/androidApp-release-unsigned.apk`. For a signed build on a trusted machine, set `SOCIALAPP_KEYSTORE` and `SOCIALAPP_KEYSTORE_PASSWORD` (alias `socialapp`, overridden by `SOCIALAPP_KEY_ALIAS`). Verify the signer against the known release certificate before distribution.
+Without signing credentials the release output is `androidApp/build/outputs/apk/release/androidApp-release-unsigned.apk`. Keep the signing key off the build runner. On a trusted signing host set `ANDROID_HOME`, `SOCIALAPP_KEYSTORE`, `SOCIALAPP_KEYSTORE_PASSWORD` and `SOCIALAPP_CERT_SHA256` from the independently recorded release certificate fingerprint. The key alias defaults to `socialapp` and can be overridden with `SOCIALAPP_KEY_ALIAS`. The verifier uses Android build tools 36.0.0 by default (`ANDROID_BUILD_TOOLS` overrides it).
+
+```sh
+python3 tools/android_release.py androidApp-release-unsigned.apk --sign-to SocialApp.apk
+python3 tools/android_release.py SocialApp.apk
+```
+
+Verification alone needs only the SDK and the pinned fingerprint. The signing command writes a new file only after checking the signature, package, native libraries and alignment.
 
 ### Tests
 
@@ -47,13 +54,28 @@ Without signing credentials, the release output is `androidApp/build/outputs/apk
 ./gradlew :shared:jvmTest -PdesktopOnly=true
 ```
 
-### Regenerating UniFFI bindings
-
-After changing `rust/src/lib.rs`:
+The live suite creates disposable accounts and exercises administrator operations. Use isolated fixtures with both test domains. The required mode fails if the fixture is missing and always runs against the current servers.
 
 ```sh
-cargo build --manifest-path rust/Cargo.toml --lib
-cargo run --manifest-path rust/Cargo.toml --bin uniffi-bindgen -- \
-  generate --library rust/target/debug/libsocialapp_core.so \
-  --language kotlin --out-dir shared/src/jvmCommonMain/kotlin
+cargo build --manifest-path rust/Cargo.toml --release --lib --locked
+SOCIALBOX_E2E_DNS_MOCKS=/absolute/path/to/dns-mocks.txt \
+  ./gradlew :shared:jvmTest -PdesktopOnly=true -PrequireLiveTests=true
+```
+
+### Backups
+
+Choose **History archives & backups → Export full backup** to save a passphrase-protected `.sbbackup` file. It includes the current session, local history and files embedded in the archives. Keep your account key and recovery material separately. Remote-only files and device settings are outside the backup.
+
+On a fresh installation, use **Sign in → Restore backup** while the session is still valid. If the session has expired or been revoked, sign in separately and use **Restore history** on the same account. Imports keep existing records. If a write fails, free space and retry the merge. SocialApp backups and SocialDesktop `.sbxa` files use different formats.
+
+### Regenerating UniFFI bindings
+
+After changing the Rust interface:
+
+```sh
+cd rust
+cargo build --lib --release --locked
+cargo run --bin uniffi-bindgen --release --locked -- \
+  generate --library target/release/libsocialapp_core.rlib \
+  --language kotlin --no-format --out-dir ../shared/src/jvmCommonMain/kotlin
 ```
