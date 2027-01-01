@@ -20,8 +20,6 @@ val buildAndroidCore = tasks.register<Exec>("buildAndroidCore") {
     )
 }
 
-val releaseKeystore = System.getenv("SOCIALAPP_KEYSTORE").orEmpty()
-
 android {
     namespace = "net.nosial.socialapp"
     compileSdk {
@@ -45,15 +43,6 @@ android {
         add(nativeDir.absolutePath)
     }
 
-    if (releaseKeystore.isNotEmpty()) {
-        signingConfigs.create("release") {
-            storeFile = rootProject.file(releaseKeystore)
-            storePassword = System.getenv("SOCIALAPP_KEYSTORE_PASSWORD")
-            keyAlias = System.getenv("SOCIALAPP_KEY_ALIAS")?.ifEmpty { null } ?: "socialapp"
-            keyPassword = storePassword
-        }
-    }
-
     buildTypes {
         debug { applicationIdSuffix = ".debug" }
         release {
@@ -62,7 +51,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = signingConfigs.findByName("release")
         }
     }
 

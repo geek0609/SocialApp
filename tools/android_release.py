@@ -1,9 +1,11 @@
 """Sign an unsigned SocialApp APK on a trusted host or check an existing release."""
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -53,24 +55,38 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("apk", type=Path)
     parser.add_argument("--sign-to", type=Path, help="Sign to a new path and verify before publishing the file")
+    parser.add_argument("--approved-sha256", help="Reviewed SHA-256 of the unsigned release APK")
     args = parser.parse_args()
+    if args.approved_sha256 and not args.sign_to:
+        parser.error("--approved-sha256 requires --sign-to")
     pin = os.environ["SOCIALAPP_CERT_SHA256"].replace(":", "").lower()
     if not re.fullmatch(r"[0-9a-f]{64}", pin):
         raise ValueError("Expected a SHA-256 certificate fingerprint")
     apk = args.apk.resolve(strict=True)
     if args.sign_to:
-        check_package(apk)
+        approved = (args.approved_sha256 or "").lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", approved):
+            raise ValueError("Signing requires --approved-sha256 from the reviewed build")
         destination = args.sign_to.resolve()
         if destination.exists():
             raise ValueError("Choose a new output filename")
         with TemporaryDirectory(dir=destination.parent) as directory:
+            source = Path(directory) / "unsigned.apk"
+            shutil.copyfile(apk, source)
+            digest = hashlib.sha256()
+            with source.open("rb") as stream:
+                for block in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(block)
+            if digest.hexdigest() != approved:
+                raise ValueError("Unsigned APK does not match the approved SHA-256")
+            check_package(source)
             staged = Path(directory) / "signed.apk"
             tool(
                 "apksigner", "sign", "--ks", os.environ["SOCIALAPP_KEYSTORE"],
                 "--ks-key-alias", os.environ.get("SOCIALAPP_KEY_ALIAS") or "socialapp",
                 "--ks-pass", "env:SOCIALAPP_KEYSTORE_PASSWORD",
                 "--key-pass", "env:SOCIALAPP_KEYSTORE_PASSWORD",
-                "--out", staged, apk,
+                "--out", staged, source,
             )
             verify(staged, pin)
             os.link(staged, destination)
