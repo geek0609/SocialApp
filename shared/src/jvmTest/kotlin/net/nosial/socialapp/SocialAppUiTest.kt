@@ -2002,6 +2002,36 @@ class SocialAppUiTest {
     }
 
     @Test
+    fun resumeFromDriveUsesExistingEntryAndReleasesStagedSource() = withSession { session ->
+        val file = FileItem("partial", "coffee.com", "report.pdf", 100L, "application/pdf", false, false)
+        val fake = FakeAccount().apply { driveFiles += file }
+        val source = java.io.File(PlatformEnv.tempTransferFile("upload-", ".bin"))
+        var request: List<String>? = null
+        val account = object : SocialAccount by fake {
+            override suspend fun resumeFileUpload(host: String, id: String, path: String, transferId: String): FileItem {
+                request = listOf(host, id, path)
+                return file
+            }
+        }
+        runComposeUiTest {
+            setContent {
+                SocialAppTheme(useCustomFont = false) {
+                    net.nosial.socialapp.ui.FilesDrivePane(
+                        account, session.directoryPath(), null, {},
+                        onPickFilePath = { net.nosial.socialapp.platform.PickedFilePath("renamed.pdf", source.path, 100L, true) },
+                        onToast = {},
+                    )
+                }
+            }
+            onNodeWithContentDescription("File options").performClick()
+            onNodeWithText("Resume upload from original file").performClick()
+            waitUntil(timeoutMillis = 5_000) { !source.exists() }
+            assertEquals(listOf(file.host, file.id, source.path), request)
+            assertEquals(listOf(file), fake.driveFiles)
+        }
+    }
+
+    @Test
     fun cancelledSaveAndFailedUploadDiscardOnlyTemporaryCopies() = withSession { session ->
         val fake = FakeAccount()
         fake.driveFiles += FileItem("old", "coffee.com", "report.pdf", 100L, "application/pdf", false, false)

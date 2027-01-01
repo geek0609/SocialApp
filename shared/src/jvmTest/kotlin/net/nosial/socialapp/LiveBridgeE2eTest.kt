@@ -582,7 +582,7 @@ class LiveBridgeE2eTest {
 
             val aliceReg = backend.prepareRegistration(aliceAddr, aliceDir, dnsMocks)
             val bobReg = backend.prepareRegistration(bobAddr, bobDir, dnsMocks)
-            val alice = backend.completeRegistration(aliceReg.key, aliceReg.recovery, aliceDir, dnsMocks, ::acceptDefaultChallenges)
+            var alice = backend.completeRegistration(aliceReg.key, aliceReg.recovery, aliceDir, dnsMocks, ::acceptDefaultChallenges)
             val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, dnsMocks, ::acceptDefaultChallenges)
             alice.setDiscoverable(true)
             bob.setDiscoverable(true)
@@ -608,7 +608,13 @@ class LiveBridgeE2eTest {
             }
             assertTrue(alice.cancelTransfer("t-up-1"))
             assertTrue(upload.await().isFailure)
+            val sessionPassword = "resume-drive-test"
+            val session = alice.saveSession(sessionPassword)
+            alice.disconnect()
+            alice = backend.resumeSession(session, sessionPassword, aliceDir, dnsMocks)
             val interrupted = alice.files(false).single { it.name == srcFile.name && it.folderId == folder.id }
+            val wrong = File(root, "changed.bin").apply { writeBytes(ByteArray(payload.size)) }
+            assertFails { alice.resumeFileUpload(interrupted.host, interrupted.id, wrong.absolutePath, "t-up-1") }
             val uploaded = alice.resumeFileUpload(interrupted.host, interrupted.id, srcFile.absolutePath, "t-up-1")
             assertEquals(interrupted.id, uploaded.id)
             assertEquals("large.bin", uploaded.name)

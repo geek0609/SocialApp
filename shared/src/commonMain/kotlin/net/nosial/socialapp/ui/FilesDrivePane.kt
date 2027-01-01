@@ -202,6 +202,41 @@ fun FilesDrivePane(
         }
     }
 
+    fun resumeFromSource(entry: FileItem) {
+        if (activeTransferId != null) return
+        scope.launch {
+            val picked = attempt { onPickFilePath("Choose the original file for ${entry.name}") }
+                .onFailure { onToast("Could not open file: ${it.message}") }
+                .getOrNull() ?: return@launch
+            val tid = "resume-${entry.id}"
+            try {
+                if (activeTransferId != null) return@launch
+                if (picked.size != entry.size) {
+                    onToast("Choose the original file. The selected file has a different size.")
+                    return@launch
+                }
+                activeTransferId = tid
+                activeTransferLabel = "Resuming ${entry.name}…"
+                attempt { account.resumeFileUpload(entry.host, entry.id, picked.path, tid) }
+                    .onSuccess {
+                        failedUpload?.takeIf { it.first.host == entry.host && it.first.id == entry.id }?.let {
+                            if (it.second.temporary) PlatformEnv.discardTransferFile(it.second.path)
+                            failedUpload = null
+                        }
+                        onToast("Uploaded ${entry.name}")
+                        loadDrive()
+                    }
+                    .onFailure { onToast("Could not resume upload: ${it.message}") }
+            } finally {
+                if (picked.temporary) PlatformEnv.discardTransferFile(picked.path)
+                if (activeTransferId == tid) {
+                    activeTransferId = null
+                    activeTransferLabel = null
+                }
+            }
+        }
+    }
+
     fun startStreamingDownload(file: FileItem) {
         if (activeTransferId != null) return
         scope.launch {
@@ -587,6 +622,17 @@ fun FilesDrivePane(
                                                     grantsFileTarget = file
                                                 },
                                             )
+                                            if (!file.trashed) {
+                                                DropdownMenuItem(
+                                                    text = { Text("Resume upload from original file") },
+                                                    enabled = activeTransferId == null,
+                                                    leadingIcon = { Icon(Icons.Outlined.Sync, null) },
+                                                    onClick = {
+                                                        menuOpen = false
+                                                        resumeFromSource(file)
+                                                    },
+                                                )
+                                            }
                                             DropdownMenuItem(
                                                 text = { Text("Request copy") },
                                                 leadingIcon = { Icon(Icons.Outlined.Sync, null) },
