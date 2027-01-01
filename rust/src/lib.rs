@@ -5677,6 +5677,102 @@ mod tests {
         Arc::new(Answers(Mutex::new(last_first.to_vec()), Mutex::default()))
     }
 
+    struct PingBot;
+
+    impl rsocialbox::BotHandler for PingBot {
+        fn on_command(
+            &self,
+            command: rsocialbox::client::bot::BotCommandCall,
+        ) -> rsocialbox::BoxFuture<'_, rsocialbox::Result<()>> {
+            Box::pin(async move {
+                if command.name == "ping" {
+                    command.reply(&format!("pong {}", command.arguments)).await?;
+                }
+                Ok(())
+            })
+        }
+    }
+
+    async fn expect_pong(account: &Account, chat: &str, argument: &str) {
+        let reply = format!("pong {argument}");
+        tokio::time::timeout(std::time::Duration::from_secs(45), async {
+            loop {
+                let messages = account.messages(chat.to_owned()).await.unwrap();
+                if messages.iter().any(|m| !m.mine && m.text == reply) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("bot did not send {reply}"));
+    }
+
+    #[test]
+    #[ignore = "needs the test servers"]
+    fn bot_answers_direct_commands_across_a_disconnect() {
+        let mocks = std::env::var("SOCIALBOX_E2E_DNS_MOCKS").expect("missing test resolver");
+        assert!(std::path::Path::new(&mocks).is_file());
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("owner").to_string_lossy().into_owned();
+        let stamp = now_ms();
+        runtime().block_on(async {
+            let prefs = ConnectionPrefs::default();
+            let new = prepare_registration(
+                format!("owner{stamp}@coffee.com"), dir.clone(), mocks.clone(), prefs.clone(),
+            )
+            .await
+            .unwrap();
+            let owner = complete_registration(
+                new.key, new.recovery, dir, mocks.clone(), prefs, answers(&[]),
+            )
+            .await
+            .unwrap();
+            let password = "test bot key";
+            let created = owner
+                .create_bot(format!("ping{stamp}bot"), "Ping".into(), password.into())
+                .await
+                .unwrap();
+            let address = created.bot.address;
+            owner
+                .bot_set_features(address.clone(), vec!["direct_chats".into()])
+                .await
+                .unwrap();
+            owner
+                .bot_set_commands(
+                    address.clone(),
+                    vec![bots_ext::BotCommandItem {
+                        command: "ping".into(),
+                        description: "Reply with pong".into(),
+                    }],
+                )
+                .await
+                .unwrap();
+            let key = Bots::load(&created.key, Some(password)).unwrap();
+            let bot = rsocialbox::SocialboxBot::builder(key, PingBot)
+                .resolver(build_resolver("", "", &mocks).unwrap())
+                .history(root.path().join("bot"))
+                .start()
+                .await
+                .unwrap();
+            let chat = owner.start_chat(address.clone()).await.unwrap().id;
+            owner.send_text(chat.clone(), "/ping online".into(), String::new()).await.unwrap();
+            expect_pong(&owner, &chat, "online").await;
+
+            let connection = bot.client();
+            connection.close();
+            assert!(!connection.is_connected());
+            owner.send_text(chat.clone(), "/ping missed".into(), String::new()).await.unwrap();
+            expect_pong(&owner, &chat, "missed").await;
+            assert!(bot.client().is_connected());
+            owner.send_text(chat.clone(), "/ping back".into(), String::new()).await.unwrap();
+            expect_pong(&owner, &chat, "back").await;
+            bot.close().await;
+            owner.delete_bot(address).await.unwrap();
+            owner.sign_out().await.unwrap();
+        });
+    }
+
     /// Run it with `--ignored` and SOCIALBOX_E2E_DNS_MOCKS set.
     #[test]
     #[ignore = "needs the test servers"]
