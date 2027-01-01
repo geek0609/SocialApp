@@ -1437,6 +1437,52 @@ class LiveBridgeE2eTest {
         assertTrue(stage.listFiles().orEmpty().isEmpty())
     }
 
+    @Test
+    fun submittedReportReachesModeratorsAndCanBeResolved() = runBlocking {
+        val dns = System.getenv("SOCIALBOX_REPORT_TEST_DNS").orEmpty()
+        val hostKey = System.getenv("SOCIALBOX_REPORT_TEST_KEY_FILE").orEmpty()
+        assumeTrue("Requires a disposable reports-enabled server", dns.isNotBlank() || hostKey.isNotBlank())
+        val records = File(dns).readLines().filter { it.startsWith("coffee.com ") }
+        check(records.size == 1 && records.single().contains(";host=127.0.0.1:"))
+        val root = Files.createTempDirectory("socialapp-reports-").toFile()
+        try {
+            val backend = UniffiSocialBackend
+            val stamp = System.currentTimeMillis()
+            val address = "review$stamp@coffee.com"
+            val directory = root.resolve("user").apply { mkdirs() }.absolutePath
+            val registration = backend.prepareRegistration(address, directory, dns)
+            val user = backend.completeRegistration(
+                registration.key, registration.recovery, directory, dns, ::acceptDefaultChallenges,
+            )
+            try {
+                val link = "https://example.invalid/test-$stamp"
+                val key = makeHostKeyBytes("coffee.com", File(hostKey).readText().trim())
+                val admin = backend.signIn(key, "", root.resolve("admin").apply { mkdirs() }.absolutePath, dns)
+                try {
+                    val previous = admin.adminListReports(1).map { it.subject }.toSet()
+                    user.reportLink(link, "spam", "fixture $stamp")
+                    val row = admin.adminListReports(1).single { it.subject !in previous }
+                    val subject = row.subject
+                    assertFails { user.adminGetReportEntries(subject) }
+                    assertEquals(1L, row.reporters)
+                    assertTrue("spam" in row.reasons)
+                    val detail = admin.adminGetReportEntries(subject).single()
+                    assertEquals(address, detail.reporter)
+                    assertEquals("spam", detail.reason)
+                    assertEquals("fixture $stamp", detail.note)
+                    assertTrue(admin.adminDeleteReports(subject, "Resolved test report"))
+                    assertTrue(admin.adminListReports(1).none { it.subject == subject })
+                } finally {
+                    admin.signOut()
+                }
+            } finally {
+                user.signOut()
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     private fun makeHostKeyBytes(domain: String, privateKey: String): ByteArray {
         val out = ByteArrayOutputStream()
         fun writeU16(v: Int) {

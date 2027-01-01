@@ -54,11 +54,13 @@ Verification alone needs only the SDK and the pinned fingerprint. The signing co
 ./gradlew :shared:jvmTest -PdesktopOnly=true
 ```
 
-The live suite creates disposable accounts and exercises administrator operations. Use isolated fixtures with both test domains. The required mode fails if the fixture is missing and always runs against the current servers.
+The live suite creates disposable accounts and exercises administrator operations. Use isolated fixtures with both test domains. For delivery tests, run a separate loopback-only coffee.com fixture with the Socialbox test plugin enabled, registration challenges disabled and host sign-in enabled. Point the report DNS file at that fixture and store its disposable host key as a single line in a restricted file outside the checkout. Never use production keys. Required mode checks all three fixture paths and bypasses test caching.
 
 ```sh
 cargo build --manifest-path rust/Cargo.toml --release --lib --locked
 SOCIALBOX_E2E_DNS_MOCKS=/absolute/path/to/dns-mocks.txt \
+SOCIALBOX_REPORT_TEST_DNS=/absolute/path/to/report-dns.txt \
+SOCIALBOX_REPORT_TEST_KEY_FILE=/absolute/path/to/disposable-key \
   ./gradlew :shared:jvmTest -PdesktopOnly=true -PrequireLiveTests=true
 ```
 

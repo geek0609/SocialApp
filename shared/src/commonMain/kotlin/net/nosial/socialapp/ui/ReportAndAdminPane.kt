@@ -50,6 +50,7 @@ import net.nosial.socialapp.model.AdminHostKeysInfo
 import net.nosial.socialapp.model.AdminInvitationRow
 import net.nosial.socialapp.model.AdminLogRow
 import net.nosial.socialapp.model.AdminReportRow
+import net.nosial.socialapp.model.AdminReportDetailRow
 import net.nosial.socialapp.model.AdminRoleRow
 import net.nosial.socialapp.model.AdminServerSummary
 import net.nosial.socialapp.model.AdminSpaceRow
@@ -140,6 +141,7 @@ fun AdminConsolePane(
     var summary by remember { mutableStateOf<AdminServerSummary?>(null) }
     var accounts by remember { mutableStateOf<List<AdminAccountRow>>(emptyList()) }
     var reports by remember { mutableStateOf<List<AdminReportRow>>(emptyList()) }
+    var review by remember(account, section) { mutableStateOf<String?>(null) }
     var logs by remember { mutableStateOf<List<AdminLogRow>>(emptyList()) }
     var blocks by remember { mutableStateOf<List<AdminBlockRow>>(emptyList()) }
     var admins by remember { mutableStateOf<List<AdminRoleRow>>(emptyList()) }
@@ -181,6 +183,37 @@ fun AdminConsolePane(
     }
 
     LaunchedEffect(account, section) { loadSection(section) }
+
+    review?.let { subject ->
+        var entries by remember(subject) { mutableStateOf<List<AdminReportDetailRow>?>(null) }
+        var failure by remember(subject) { mutableStateOf<String?>(null) }
+        LaunchedEffect(account, subject) {
+            attempt { account.adminGetReportEntries(subject) }
+                .onSuccess { entries = it }
+                .onFailure { failure = it.message ?: "Could not load reports" }
+        }
+        AlertDialog(
+            onDismissRequest = { review = null },
+            title = { Text("Report details") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(subject, fontWeight = FontWeight.SemiBold)
+                    when {
+                        failure != null -> Text(failure.orEmpty(), color = SocialColors.Danger)
+                        entries == null -> LinearProgressIndicator()
+                        entries.isNullOrEmpty() -> Text("No reports remain for this subject.")
+                        else -> entries.orEmpty().forEach { entry ->
+                            HorizontalDivider()
+                            Text(entry.reporter, fontWeight = FontWeight.Medium)
+                            Text(entry.reason)
+                            if (entry.note.isNotBlank()) Text(entry.note, color = SocialColors.TextSecondary)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { review = null }) { Text("Done") } },
+        )
+    }
 
     Scaffold(
         containerColor = SocialColors.SurfaceBg,
@@ -375,11 +408,16 @@ fun AdminConsolePane(
                         ListItem(
                             colors = ListItemDefaults.colors(containerColor = SocialColors.CardBg),
                             headlineContent = { Text(r.subject) },
-                            supportingContent = { Text("${r.reporters} reporter(s) · ${r.reasons.joinToString()}", fontSize = 12.sp) },
+                            supportingContent = {
+                                Column {
+                                    Text("${r.reporters} reporter(s) · ${r.reasons.joinToString()}", fontSize = 12.sp)
+                                    TextButton(onClick = { review = r.subject }) { Text("Review reports") }
+                                }
+                            },
                             trailingContent = {
                                 TextButton(onClick = {
                                     confirmAction = "Dismiss reports for ${r.subject}?" to {
-                                        account.adminDeleteReports(r.subject, reason)
+                                        check(account.adminDeleteReports(r.subject, reason)) { "The server did not clear these reports." }
                                         loadSection("Reports")
                                     }
                                 }) { Text("Clear", color = SocialColors.Danger) }

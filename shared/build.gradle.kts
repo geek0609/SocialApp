@@ -124,6 +124,8 @@ compose.resources {
 tasks.withType<Test>().configureEach {
     val requireLive = providers.gradleProperty("requireLiveTests").orNull == "true"
     val mocks = providers.environmentVariable("SOCIALBOX_E2E_DNS_MOCKS").orNull.orEmpty()
+    val reportDns = providers.environmentVariable("SOCIALBOX_REPORT_TEST_DNS").orNull.orEmpty()
+    val reportKey = providers.environmentVariable("SOCIALBOX_REPORT_TEST_KEY_FILE").orNull.orEmpty()
     if (requireLive) {
         filter {
             includeTestsMatching("net.nosial.socialapp.LiveBridgeE2eTest")
@@ -133,9 +135,14 @@ tasks.withType<Test>().configureEach {
             check(mocks.isNotBlank() && File(mocks).let { it.isFile && it.canRead() && it.length() > 0 }) {
                 "Set SOCIALBOX_E2E_DNS_MOCKS to a readable, nonempty isolated test fixture."
             }
+            check(listOf(reportDns, reportKey).all { path ->
+                path.isNotBlank() && File(path).let { it.isFile && it.canRead() && it.length() > 0 }
+            }) {
+                "Set SOCIALBOX_REPORT_TEST_DNS and SOCIALBOX_REPORT_TEST_KEY_FILE for the isolated reports fixture."
+            }
         }
     }
-    if (requireLive || mocks.isNotBlank()) {
+    if (requireLive || mocks.isNotBlank() || reportDns.isNotBlank() || reportKey.isNotBlank()) {
         // The fixture servers, native library and account state can change between runs.
         outputs.upToDateWhen { false }
         outputs.doNotCacheIf("Live Socialbox tests") { true }

@@ -2446,6 +2446,13 @@ class SocialAppUiTest {
                 savedBotCmd = commands.lastOrNull()?.command
             }
             override suspend fun adminIsAvailable() = true
+            override suspend fun adminListReports(page: Int) = listOf(
+                net.nosial.socialapp.model.AdminReportRow("report:link:fixture", 1, listOf("spam")),
+            )
+            override suspend fun adminGetReportEntries(subject: String): List<net.nosial.socialapp.model.AdminReportDetailRow> {
+                check(subject == "report:link:fixture")
+                return listOf(net.nosial.socialapp.model.AdminReportDetailRow("user@coffee.com", "spam", "Repeated links"))
+            }
             override suspend fun adminServerSummary() = net.nosial.socialapp.model.AdminServerSummary(
                 domain = "coffee.com",
                 version = "0.5.0",
@@ -2603,6 +2610,16 @@ class SocialAppUiTest {
             }
             onNodeWithText("Confirm").performClick()
             waitUntil(timeoutMillis = 5_000) { confirmedAnnounce }
+            onNodeWithText("Reports").performScrollTo().performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Review reports").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Review reports").performScrollTo().performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Repeated links").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("user@coffee.com").assertExists()
+            onNodeWithText("Done").performClick()
         }
     }
 }
