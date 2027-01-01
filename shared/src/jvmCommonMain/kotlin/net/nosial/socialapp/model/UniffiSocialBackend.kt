@@ -462,6 +462,7 @@ object UniffiSocialBackend : SocialBackend {
         val backup = uniffi.socialapp_core.openBackupFile(path, stagingDir, password)
         object : CheckedBackup {
             override val address = backup.address()
+            override fun sealedIdentity() = mapErrors { backup.sealedIdentity() }
             override fun sessionBytes() = mapErrors { backup.sessionBytes() }
             override suspend fun mergeInto(account: SocialAccount, password: String): Long = withContext(Dispatchers.IO) {
                 require(account is UniffiSocialAccount)
@@ -595,6 +596,11 @@ private class UniffiSocialAccount(val raw: Account) : SocialAccount {
             raw.writeBackupFile(path, password).let {
                 BackupManifestSummary(it.directory, it.sessionExported, it.archives, it.totalBytes.toLong(), it.note)
             }
+        }
+    }
+    override suspend fun writeDesktopBackup(path: String, key: ByteArray, keyPassword: String, password: String) = mapErrors {
+        raw.writeDesktopBackup(path, key, keyPassword, password).let {
+            BackupManifestSummary(it.directory, it.sessionExported, it.archives, it.totalBytes.toLong(), it.note)
         }
     }
     override suspend fun importMailFile(bytes: ByteArray, password: String) = mapErrors {

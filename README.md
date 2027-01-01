@@ -66,7 +66,9 @@ SOCIALBOX_E2E_DNS_MOCKS=/absolute/path/to/dns-mocks.txt \
 
 Choose **History archives & backups → Export full backup** to save a passphrase-protected `.sbbackup` file. It includes the current session, local history and files embedded in the archives. Keep your account key and recovery material separately. Remote-only files and device settings are outside the backup.
 
-On a fresh installation, use **Sign in → Restore backup** while the session is still valid. If the session has expired or been revoked, sign in separately and use **Restore history** on the same account. Imports keep existing records. If a write fails, free space and retry the merge. SocialApp backups and SocialDesktop `.sbxa` files use different formats.
+On a fresh installation, use **Sign in → Restore backup** while the session is still valid. If the session has expired or been revoked, sign in separately and use **Restore history** on the same account. Imports keep existing records. If a write fails, free space and retry the merge.
+
+**Export for SocialDesktop** creates a `.sbxa` with the account key and local archives. Select the matching `.sbkey` and choose a strong archive passphrase. Treat this file like your private account key. Open it with **Restore backup** for a new sign-in or **Restore history** to merge records. The desktop format is limited to 32 MB here because its codec holds the complete bundle in memory.
 
 ### Regenerating UniFFI bindings
 

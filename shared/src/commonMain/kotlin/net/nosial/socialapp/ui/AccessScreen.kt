@@ -451,11 +451,14 @@ fun AccessScreen(
                     check(!existing.exists()) {
                         "A saved session already exists. Unlock it and choose Restore history in Backups."
                     }
-                    val bytes = withContext(Dispatchers.Default) { backup.sessionBytes() }
-                    val acct = backend.resumeSession(
-                        bytes, password, store?.directoryFor(backup.address) ?: PlatformEnv.appDataDir(),
-                        dnsMocksPath.trim(), currentConnectionPrefs(null),
-                    )
+                    val directory = store?.directoryFor(backup.address) ?: PlatformEnv.appDataDir()
+                    val identity = backup.sealedIdentity()
+                    val acct = if (identity != null) {
+                        backend.signIn(identity, password, directory, dnsMocksPath.trim(), ::ask, currentConnectionPrefs(null))
+                    } else {
+                        val bytes = withContext(Dispatchers.Default) { backup.sessionBytes() }
+                        backend.resumeSession(bytes, password, directory, dnsMocksPath.trim(), currentConnectionPrefs(null))
+                    }
                     try {
                         val count = backup.mergeInto(acct, password)
                         val slot = store?.registerAccount(backup.address)
@@ -463,7 +466,9 @@ fun AccessScreen(
                         restoringBackup = false
                         finishAuth(acct, slot?.slotId, existing, notice ?: "Restored $count new records.")
                     } catch (failure: Throwable) {
-                        withContext(NonCancellable) { runCatching { acct.disconnect() } }
+                        withContext(NonCancellable) {
+                            runCatching { if (identity != null) acct.signOut() else acct.disconnect() }
+                        }
                         throw failure
                     }
                 }
@@ -478,7 +483,7 @@ fun AccessScreen(
     if (restoringBackup) {
         TextPromptDialog(
             title = "Restore backup",
-            message = "Enter the passphrase, then choose your .sbbackup file. The saved session must still be active.",
+            message = "Choose a .sbbackup to resume an active session or a SocialDesktop .sbxa to sign in with its account key.",
             label = "Backup passphrase",
             minLength = 1,
             confirmLabel = "Choose backup",

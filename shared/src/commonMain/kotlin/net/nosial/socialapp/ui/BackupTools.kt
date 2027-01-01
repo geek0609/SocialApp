@@ -138,7 +138,7 @@ internal suspend fun <T> withSelectedBackup(
     password: String,
     use: suspend (CheckedBackup) -> T,
 ): T? {
-    val picked = PlatformEnv.pickFilePath("Choose a .sbbackup file") ?: return null
+    val picked = PlatformEnv.pickFilePath("Choose a .sbbackup or .sbxa file") ?: return null
     var checked: CheckedBackup? = null
     try {
         val backup = withContext(Dispatchers.Default) {
@@ -152,10 +152,17 @@ internal suspend fun <T> withSelectedBackup(
 }
 
 private suspend fun saveBackup(account: SocialAccount, password: String): BackupManifestSummary? {
-    val path = PlatformEnv.tempTransferFile("backup-", ".sbbackup")
+    return saveArchive("sbbackup") { account.writeBackupFile(it, password) }
+}
+
+private suspend fun saveArchive(
+    extension: String,
+    write: suspend (String) -> BackupManifestSummary,
+): BackupManifestSummary? {
+    val path = PlatformEnv.tempTransferFile("backup-", ".$extension")
     try {
-        val summary = account.writeBackupFile(path, password)
-        val saved = PlatformEnv.saveFileFromPath("SocialApp.sbbackup", path) ?: return null
+        val summary = write(path)
+        val saved = PlatformEnv.saveFileFromPath("SocialApp.$extension", path) ?: return null
         return summary.copy(directory = saved)
     } finally {
         PlatformEnv.discardTransferFile(path)
@@ -173,6 +180,8 @@ fun BackupAndArchivesDialog(
     val scope = rememberCoroutineScope()
     var exporting by remember { mutableStateOf(false) }
     var restoring by remember { mutableStateOf(false) }
+    var desktopKey by remember(account) { mutableStateOf<ByteArray?>(null) }
+    var keyPassword by remember(account) { mutableStateOf<String?>(null) }
     var archives by remember { mutableStateOf<List<HistoryArchiveItem>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -197,19 +206,61 @@ fun BackupAndArchivesDialog(
 
     LaunchedEffect(account) { reload() }
 
+    fun clearExport() {
+        desktopKey?.fill(0)
+        desktopKey = null
+        keyPassword = null
+        exporting = false
+        restoring = false
+        error = null
+    }
+
+    val identity = desktopKey
+    if (identity != null && keyPassword == null) {
+        TextPromptDialog(
+            title = "Unlock account key",
+            message = "Enter the passphrase for your .sbkey file. The archive will have a separate passphrase.",
+            label = "Key passphrase",
+            obscure = true,
+            busy = busy,
+            minLength = 1,
+            confirmLabel = "Continue",
+            error = error,
+            onDismiss = ::clearExport,
+            onConfirm = { pass ->
+                busy = true
+                scope.launch {
+                    attempt {
+                        val info = withContext(Dispatchers.Default) { backend.inspectKeyFile(identity, pass) }
+                        check(info.kind == "account" && info.address == account.profile().address) {
+                            "Choose this account’s .sbkey file."
+                        }
+                        error = null
+                        keyPassword = pass
+                    }.onFailure { error = it.message }
+                    busy = false
+                }
+            },
+        )
+        return
+    }
+
     if (exporting || restoring) {
         TextPromptDialog(
             title = if (exporting) "Protect backup" else "Restore history",
             label = "Backup passphrase",
-            message = if (exporting) "Use at least 12 characters. Anyone with the backup and passphrase can use this session."
-                else "Choose a .sbbackup file for this account. Existing records will be kept.",
+            message = when {
+                identity != null -> "This SocialDesktop archive includes your private account key and history. Choose at least 12 characters. Maximum size 32 MB."
+                exporting -> "Use at least 12 characters. Anyone with the backup and passphrase can use this session."
+                else -> "Choose a .sbbackup or .sbxa file for this account. Existing records will be kept."
+            },
             confirmFieldLabel = if (exporting) "Confirm passphrase" else null,
             minLength = if (exporting) 12 else 1,
             confirmLabel = if (exporting) "Save backup" else "Choose backup",
             obscure = true,
             busy = busy,
             error = error,
-            onDismiss = { exporting = false; restoring = false; error = null },
+            onDismiss = ::clearExport,
             onConfirm = { pass ->
                 busy = true
                 error = null
@@ -217,10 +268,12 @@ fun BackupAndArchivesDialog(
                     attempt {
                         if (exporting) {
                             summary = null
-                            val saved = onSaveBackup(account, pass) ?: return@attempt
+                            val saved = if (identity == null) onSaveBackup(account, pass)
+                            else saveArchive("sbxa") { account.writeDesktopBackup(it, identity, keyPassword.orEmpty(), pass) }
+                            if (saved == null) return@attempt
                             summary = saved
                             onToast("Backup saved")
-                            exporting = false
+                            clearExport()
                         } else {
                             val count = withSelectedBackup(backend, pass) { it.mergeInto(account, pass) } ?: return@attempt
                             onToast("Restored $count new records")
@@ -248,21 +301,36 @@ fun BackupAndArchivesDialog(
 
                 Text("Save your session, local history and embedded files in an encrypted .sbbackup file.", fontSize = 13.sp)
                 Button(enabled = !busy, onClick = { error = null; exporting = true }) { Text("Export full backup") }
+                OutlinedButton(enabled = !busy, onClick = {
+                    busy = true
+                    error = null
+                    scope.launch {
+                        attempt {
+                            val key = PlatformEnv.pickFile("Choose your account .sbkey file") ?: return@attempt
+                            val info = withContext(Dispatchers.Default) { backend.inspectKeyFile(key.bytes, "") }
+                            check(info.locked || (info.kind == "account" && info.address == account.profile().address)) {
+                                "Choose this account’s .sbkey file."
+                            }
+                            keyPassword = if (info.locked) null else ""
+                            desktopKey = key.bytes
+                            exporting = true
+                        }.onFailure { error = it.message }
+                        busy = false
+                    }
+                }) { Text("Export for SocialDesktop") }
                 OutlinedButton(enabled = !busy, onClick = { error = null; restoring = true }) { Text("Restore history") }
                 summary?.let { s ->
                     Card(colors = CardDefaults.cardColors(containerColor = SocialColors.CardBg)) {
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Backup inventory", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             Text("Saved as ${s.directory}", fontSize = 12.sp)
-                            Text("Session file: ${if (s.sessionExported) "included" else "not exported"}", fontSize = 12.sp)
+                            Text(if (s.sessionExported) "Session included" else "Account key included", fontSize = 12.sp)
                             Text("Archives (${s.archives.size}): ${s.archives.joinToString()}", fontSize = 12.sp)
                             Text("Size: ${formatBytes(s.totalBytes)}", fontSize = 12.sp)
                             Text(s.note, color = SocialColors.TextMuted, fontSize = 11.sp)
                         }
                     }
                 }
-
-
                 HorizontalDivider(color = SocialColors.Divider)
                 Text("Local .sba history archives (${archives.size})", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 for (a in archives) {

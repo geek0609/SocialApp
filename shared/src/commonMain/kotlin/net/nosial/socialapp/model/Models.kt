@@ -520,6 +520,7 @@ data class HistoryArchiveItem(val name: String, val fileName: String, val bytes:
 
 interface CheckedBackup : AutoCloseable {
     val address: String
+    fun sealedIdentity(): ByteArray?
     fun sessionBytes(): ByteArray
     suspend fun mergeInto(account: SocialAccount, password: String): Long
 }
@@ -577,6 +578,8 @@ interface SocialAccount {
         error("Account backup unavailable")
     suspend fun writeBackupFile(path: String, password: String): BackupManifestSummary =
         error("Account backup unavailable")
+    suspend fun writeDesktopBackup(path: String, key: ByteArray, keyPassword: String, password: String): BackupManifestSummary =
+        error("SocialDesktop export unavailable")
     suspend fun importMailFile(bytes: ByteArray, password: String = ""): PortablePreview =
         error("Mail import unavailable")
 

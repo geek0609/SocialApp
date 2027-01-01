@@ -2468,7 +2468,7 @@ class SocialAppUiTest {
             onNodeWithText("Confirm passphrase").assertMasked(15)
             onNodeWithText("Save backup").performClick()
             waitUntil(timeoutMillis = 5_000) { exportedFull }
-            onNodeWithText("Backup inventory").assertIsDisplayed()
+            onNodeWithText("Backup inventory").performScrollTo().assertIsDisplayed()
         }
 
         runComposeUiTest {

@@ -14,6 +14,8 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 use std::sync::Arc;
 
+mod desktop;
+
 #[derive(uniffi::Record)]
 pub struct KeyFileInspection {
     pub kind: String,
@@ -268,14 +270,19 @@ impl Index {
 #[derive(uniffi::Object)]
 pub struct CheckedBackup {
     staging: tempfile::TempDir,
-    index: Index,
+    address: String,
+    names: Vec<String>,
+    identity: Option<Vec<u8>>,
 }
 
 fn unpack(input: &mut File, parent: &Path, password: String) -> CoreResult<CheckedBackup> {
     let mut magic = [0; 8];
     input.read_exact(&mut magic)?;
+    if magic == rsocialbox::files::MAGIC {
+        return desktop::open(input, parent, password);
+    }
     if &magic != BACKUP_MAGIC {
-        return Err(err("Choose a SocialApp .sbbackup file."));
+        return Err(err("Choose a .sbbackup or .sbxa file."));
     }
     let mut length = [0; 4];
     input.read_exact(&mut length)?;
@@ -327,7 +334,12 @@ fn unpack(input: &mut File, parent: &Path, password: String) -> CoreResult<Check
             return Err(err("Archive part count mismatch."));
         }
     }
-    Ok(CheckedBackup { staging, index })
+    Ok(CheckedBackup {
+        staging,
+        address: index.address,
+        names: index.archives.into_iter().map(|a| a.name).collect(),
+        identity: None,
+    })
 }
 
 #[uniffi::export]
@@ -346,7 +358,11 @@ pub fn open_backup_file(
 #[uniffi::export]
 impl CheckedBackup {
     pub fn address(&self) -> String {
-        self.index.address.clone()
+        self.address.clone()
+    }
+
+    pub fn sealed_identity(&self) -> Option<Vec<u8>> {
+        self.identity.clone()
     }
 
     pub fn session_bytes(&self) -> CoreResult<Vec<u8>> {
@@ -360,7 +376,7 @@ impl CheckedBackup {
             .address()
             .map(ToString::to_string)
             .as_ref()
-            != Some(&self.index.address)
+            != Some(&self.address)
         {
             return Err(err("Sign in to the account that created this backup."));
         }
@@ -370,10 +386,11 @@ impl CheckedBackup {
             .history()
             .ok_or_else(|| err("Local history is not open."))?;
         let mut count = 0;
-        for archive in &self.index.archives {
-            let mut direct = (archive.name == stream::DIRECT)
-                .then(|| account.inner.keeper.restored.blocking_lock());
-            let imported = history.import(&archive.name, self.staging.path(), Some(&password))?;
+        let pass = self.identity.is_none().then_some(password.as_str());
+        for name in &self.names {
+            let mut direct =
+                (name == stream::DIRECT).then(|| account.inner.keeper.restored.blocking_lock());
+            let imported = history.import(name, self.staging.path(), pass)?;
             if let Some(restored) = direct.as_mut() {
                 **restored = false;
             }

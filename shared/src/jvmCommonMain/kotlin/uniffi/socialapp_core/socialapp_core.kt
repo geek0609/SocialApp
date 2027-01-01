@@ -1130,6 +1130,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_write_backup_file(
     ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_write_desktop_backup(
+    ): Int
     external fun uniffi_socialapp_core_checksum_method_account_bot_detail(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_bot_issue_key(
@@ -1349,6 +1351,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_socialapp_core_checksum_method_checkedbackup_address(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_checkedbackup_merge(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_checkedbackup_sealed_identity(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_checkedbackup_session_bytes(
     ): Int
@@ -1712,6 +1716,8 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_write_backup_file(`ptr`: Long,`path`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_socialapp_core_fn_method_account_write_desktop_backup(`ptr`: Long,`path`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,`keyPassword`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,
+    ): Long
     external fun uniffi_socialapp_core_fn_method_account_bot_detail(`ptr`: Long,`address`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_bot_issue_key(`ptr`: Long,`address`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,
@@ -1946,6 +1952,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_socialapp_core_fn_method_checkedbackup_merge(`ptr`: Long,`account`: Long,`password`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_socialapp_core_fn_method_checkedbackup_sealed_identity(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_socialapp_core_fn_method_checkedbackup_session_bytes(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_socialapp_core_fn_func_choose_file(`title`: RustBuffer.ByValue,`saveAs`: RustBuffer.ByValue,`window`: Long,uniffi_out_err: Pointer, 
@@ -2653,6 +2661,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_socialapp_core_checksum_method_account_write_backup_file() and 0xFFFF) != 23808) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_write_desktop_backup() and 0xFFFF) != 48829) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_socialapp_core_checksum_method_account_bot_detail() and 0xFFFF) != 15404) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2981,6 +2992,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_checkedbackup_merge() and 0xFFFF) != 48083) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_checkedbackup_sealed_identity() and 0xFFFF) != 14409) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_checkedbackup_session_bytes() and 0xFFFF) != 20727) {
@@ -3929,6 +3943,8 @@ public interface AccountInterface {
     suspend fun `listHistoryArchives`(): List<HistoryArchiveItem>
     
     fun `writeBackupFile`(`path`: kotlin.String, `password`: kotlin.String): BackupManifestSummary
+    
+    suspend fun `writeDesktopBackup`(`path`: kotlin.String, `key`: kotlin.ByteArray, `keyPassword`: kotlin.String, `password`: kotlin.String): BackupManifestSummary
     
     suspend fun `botDetail`(`address`: kotlin.String): BotDetail
     
@@ -7979,6 +7995,31 @@ open class Account: Disposable, AutoCloseable, AccountInterface
     
     @Throws(CoreException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `writeDesktopBackup`(`path`: kotlin.String, `key`: kotlin.ByteArray, `keyPassword`: kotlin.String, `password`: kotlin.String) : BackupManifestSummary {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_socialapp_core_fn_method_account_write_desktop_backup(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`path`),
+        FfiConverterByteArray.lower(`key`),
+        FfiConverterString.lower(`keyPassword`),
+        FfiConverterString.lower(`password`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_socialapp_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_socialapp_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_socialapp_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeBackupManifestSummary.lift(it) },
+        // Error FFI converter
+        CoreException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(CoreException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `botDetail`(`address`: kotlin.String) : BotDetail {
         return uniffiRustCallAsync(
         callWithHandle { uniffiHandle ->
@@ -10474,6 +10515,8 @@ public interface CheckedBackupInterface {
     
     fun `merge`(`account`: Account, `password`: kotlin.String): kotlin.ULong
     
+    fun `sealedIdentity`(): kotlin.ByteArray?
+    
     fun `sessionBytes`(): kotlin.ByteArray
     
     companion object
@@ -10608,6 +10651,19 @@ open class CheckedBackup: Disposable, AutoCloseable, CheckedBackupInterface
         
         FfiConverterTypeAccount.lower(`account`),
         FfiConverterString.lower(`password`),_status)
+}
+    }
+    )
+    }
+    
+
+    override fun `sealedIdentity`(): kotlin.ByteArray? {
+            return FfiConverterOptionalByteArray.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_socialapp_core_fn_method_checkedbackup_sealed_identity(
+        it,
+        _status)
 }
     }
     )

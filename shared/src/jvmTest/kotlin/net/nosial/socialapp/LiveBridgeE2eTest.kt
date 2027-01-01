@@ -1323,6 +1323,7 @@ class LiveBridgeE2eTest {
             hostAdmin.signOut()
             val bundle = tempRoot.resolve("portable.sbbackup")
             val stage = tempRoot.resolve("staging").apply { mkdirs() }
+            checkDesktopRestore(tempRoot, pass, dnsMocks, alice, bob, sealedAliceKey, bobReg.key, chat.id, bobChat.id)
             alice.writeBackupFile(bundle.absolutePath, pass)
             fun openBackup(password: String) = backend.openBackupFile(bundle.absolutePath, stage.absolutePath, password)
             assertFails { openBackup("wrong password").close() }
@@ -1336,6 +1337,7 @@ class LiveBridgeE2eTest {
             alice.disconnect()
             openBackup(pass).use { backup ->
                 assertEquals(aliceAddr, backup.address)
+                assertEquals(null, backup.sealedIdentity())
                 assertFails { backup.mergeInto(bob, pass) }
                 val fresh = tempRoot.resolve("fresh").apply { mkdirs() }
                 val restored = backend.resumeSession(backup.sessionBytes(), pass, fresh.absolutePath, dnsMocks)
@@ -1351,6 +1353,42 @@ class LiveBridgeE2eTest {
         } finally {
             tempRoot.deleteRecursively()
         }
+    }
+
+    private suspend fun checkDesktopRestore(
+        tempRoot: File,
+        pass: String,
+        dnsMocks: String,
+        alice: SocialAccount,
+        bob: SocialAccount,
+        sealedAliceKey: ByteArray,
+        otherKey: ByteArray,
+        chatId: String,
+        bobChatId: String,
+    ) {
+        val backend = UniffiSocialBackend
+        val aliceAddr = alice.profile().address
+        val stage = tempRoot.resolve("desktop-staging").apply { mkdirs() }
+        val desktop = tempRoot.resolve("desktop.sbxa").absolutePath
+        assertFails { alice.writeDesktopBackup(desktop, otherKey, "", pass) }
+        val desktopSummary = alice.writeDesktopBackup(desktop, sealedAliceKey, pass, pass)
+        assertTrue(!desktopSummary.sessionExported && desktopSummary.archives.isNotEmpty())
+        assertFails { backend.openBackupFile(desktop, stage.absolutePath, "incorrect").close() }
+        backend.openBackupFile(desktop, stage.absolutePath, pass).use { backup ->
+            val identity = requireNotNull(backup.sealedIdentity())
+            assertTrue(backend.inspectKeyFile(identity, "").locked)
+            assertEquals(aliceAddr, backup.address)
+            assertFails { backup.mergeInto(bob, pass) }
+            val target = tempRoot.resolve("from-desktop").apply { mkdirs() }
+            val imported = backend.signIn(identity, pass, target.absolutePath, dnsMocks, ::acceptDefaultChallenges)
+            assertTrue(backup.mergeInto(imported, pass) > 0L)
+            assertEquals(0L, backup.mergeInto(imported, pass))
+            assertTrue(imported.messages(chatId).any { it.text == "reply from bob" })
+            imported.sendText(chatId, "Desktop import")
+            assertTrue(bob.messages(bobChatId).any { it.text == "Desktop import" })
+            imported.signOut()
+        }
+        assertTrue(stage.listFiles().orEmpty().isEmpty())
     }
 
     private fun makeHostKeyBytes(domain: String, privateKey: String): ByteArray {
