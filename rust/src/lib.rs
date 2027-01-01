@@ -3320,17 +3320,21 @@ impl AccountInner {
     ) -> CoreResult<PortablePreview> {
         let file =
             PortableFile::read(&bytes, (!password.is_empty()).then_some(password.as_str()))?;
+        self.verify_portable(&file).await
+    }
+
+    async fn verify_portable(&self, file: &PortableFile) -> CoreResult<PortablePreview> {
         if !file.check() {
-            return preview_portable(&file, "Signature check failed", false);
+            return preview_portable(file, "Signature check failed", false);
         }
-        let status = self.client.archive().check(&file).await;
+        let status = self.client.archive().check(file).await;
         let (label, verified) = match status {
             PortableStatus::Confirmed => ("Confirmed by authors' servers", true),
             PortableStatus::Offline => ("Signatures valid (offline proof)", true),
             PortableStatus::Revoked => ("Signed by a revoked session", false),
             PortableStatus::Forked => ("Conflicting author log detected", false),
         };
-        preview_portable(&file, label, verified)
+        preview_portable(file, label, verified)
     }
 
     pub async fn refresh_chats(&self) -> CoreResult<Vec<Conversation>> {
@@ -4018,9 +4022,7 @@ impl AccountInner {
             Default::default()
         };
         let label_filter = folder.strip_prefix("label:");
-        let mut list = if !online {
-            mail.list_kept_entries().await?
-        } else if folder == "All" || folder == "Flagged" || label_filter.is_some() {
+        let mut list = if !online || folder == "All" || folder == "Flagged" || label_filter.is_some() {
             mail.list_entries().await
         } else {
             let folder_uuid = if let Ok(uuid) = Uuid::parse_str(&folder) {
@@ -4040,6 +4042,9 @@ impl AccountInner {
             };
             mail.list_entries_in(&folder_uuid).await?
         };
+        if !online || folder == "All" {
+            list.extend(mail.list_kept_entries().await?);
+        }
         if folder == "Flagged" {
             list.retain(|e| {
                 states
@@ -5550,12 +5555,11 @@ impl AccountInner {
     }
 
     async fn find_mail(&self, id: &str) -> CoreResult<MailboxEntry> {
-        self.client
-            .inbox()
-            .list_entries()
-            .await
-            .into_iter()
-            .find(|m| m.state_name() == id)
+        let mail = self.client.inbox();
+        if let Some(entry) = mail.list_entries().await.into_iter().find(|m| m.state_name() == id) {
+            return Ok(entry);
+        }
+        mail.list_kept_entries().await?.into_iter().find(|m| m.state_name() == id)
             .ok_or_else(|| err("Message missing"))
     }
 }
@@ -5610,6 +5614,11 @@ mod tests {
     #[async_trait::async_trait]
     impl Questions for Answers {
         async fn answer(&self, question: ServerQuestion) -> Option<String> {
+            match question.kind {
+                QuestionKind::Document => return Some(String::new()),
+                QuestionKind::ProfileField => return Some("Test User".to_owned()),
+                _ => {}
+            }
             locked(&self.1).push((question.kind, question.refused));
             locked(&self.0).pop().map(str::to_owned)
         }

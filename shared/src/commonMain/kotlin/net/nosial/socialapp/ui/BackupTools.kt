@@ -33,7 +33,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import net.nosial.socialapp.model.CheckedBackup
 import net.nosial.socialapp.PendingExternalFile
 import net.nosial.socialapp.model.BackupManifestSummary
 import net.nosial.socialapp.model.HistoryArchiveItem
@@ -61,7 +64,7 @@ fun ExternalFileHost(
         var error by remember(pending) { mutableStateOf<String?>(null) }
 
         LaunchedEffect(pending) {
-            attempt { backend.inspectKeyFile(pending.bytes, "") }
+            attempt { withContext(Dispatchers.Default) { backend.inspectKeyFile(pending.bytes, "") } }
                 .onSuccess {
                     if (it.locked) {
                         inspection = it
@@ -93,7 +96,7 @@ fun ExternalFileHost(
                     checking = true
                     error = null
                     scope.launch {
-                        attempt { backend.inspectKeyFile(pending.bytes, pass) }
+                        attempt { withContext(Dispatchers.Default) { backend.inspectKeyFile(pending.bytes, pass) } }
                             .onSuccess {
                                 inspection = it
                                 askPassphrase = false
@@ -130,14 +133,46 @@ fun ExternalFileHost(
     }
 }
 
+internal suspend fun <T> withSelectedBackup(
+    backend: SocialBackend,
+    password: String,
+    use: suspend (CheckedBackup) -> T,
+): T? {
+    val picked = PlatformEnv.pickFilePath("Choose a .sbbackup file") ?: return null
+    var checked: CheckedBackup? = null
+    try {
+        val backup = withContext(Dispatchers.Default) {
+            backend.openBackupFile(picked.path, PlatformEnv.appDataDir(), password).also { checked = it }
+        }
+        return use(backup)
+    } finally {
+        checked?.close()
+        if (picked.temporary) PlatformEnv.discardTransferFile(picked.path)
+    }
+}
+
+private suspend fun saveBackup(account: SocialAccount, password: String): BackupManifestSummary? {
+    val path = PlatformEnv.tempTransferFile("backup-", ".sbbackup")
+    try {
+        val summary = account.writeBackupFile(path, password)
+        val saved = PlatformEnv.saveFileFromPath("SocialApp.sbbackup", path) ?: return null
+        return summary.copy(directory = saved)
+    } finally {
+        PlatformEnv.discardTransferFile(path)
+    }
+}
+
 @Composable
 fun BackupAndArchivesDialog(
     account: SocialAccount,
     backend: SocialBackend,
     onDismiss: () -> Unit,
     onToast: (String) -> Unit,
+    onSaveBackup: suspend (SocialAccount, String) -> BackupManifestSummary? = ::saveBackup,
 ) {
     val scope = rememberCoroutineScope()
+    var exporting by remember { mutableStateOf(false) }
+    var restoring by remember { mutableStateOf(false) }
     var archives by remember { mutableStateOf<List<HistoryArchiveItem>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -162,6 +197,44 @@ fun BackupAndArchivesDialog(
 
     LaunchedEffect(account) { reload() }
 
+    if (exporting || restoring) {
+        TextPromptDialog(
+            title = if (exporting) "Protect backup" else "Restore history",
+            label = "Backup passphrase",
+            message = if (exporting) "Use at least 12 characters. Anyone with the backup and passphrase can use this session."
+                else "Choose a .sbbackup file for this account. Existing records will be kept.",
+            confirmFieldLabel = if (exporting) "Confirm passphrase" else null,
+            minLength = if (exporting) 12 else 1,
+            confirmLabel = if (exporting) "Save backup" else "Choose backup",
+            obscure = true,
+            busy = busy,
+            error = error,
+            onDismiss = { exporting = false; restoring = false; error = null },
+            onConfirm = { pass ->
+                busy = true
+                error = null
+                scope.launch {
+                    attempt {
+                        if (exporting) {
+                            summary = null
+                            val saved = onSaveBackup(account, pass) ?: return@attempt
+                            summary = saved
+                            onToast("Backup saved")
+                            exporting = false
+                        } else {
+                            val count = withSelectedBackup(backend, pass) { it.mergeInto(account, pass) } ?: return@attempt
+                            onToast("Restored $count new records")
+                            restoring = false
+                            archives = account.listHistoryArchives()
+                        }
+                    }.onFailure { error = it.message ?: "Could not complete backup." }
+                    busy = false
+                }
+            },
+        )
+        return
+    }
+
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text("History archives & backups") },
@@ -173,6 +246,24 @@ fun BackupAndArchivesDialog(
                 if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 error?.let { Text(it, color = SocialColors.Danger, fontSize = 13.sp) }
 
+                Text("Save your session, local history and embedded files in an encrypted .sbbackup file.", fontSize = 13.sp)
+                Button(enabled = !busy, onClick = { error = null; exporting = true }) { Text("Export full backup") }
+                OutlinedButton(enabled = !busy, onClick = { error = null; restoring = true }) { Text("Restore history") }
+                summary?.let { s ->
+                    Card(colors = CardDefaults.cardColors(containerColor = SocialColors.CardBg)) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Backup inventory", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Text("Saved as ${s.directory}", fontSize = 12.sp)
+                            Text("Session file: ${if (s.sessionExported) "included" else "not exported"}", fontSize = 12.sp)
+                            Text("Archives (${s.archives.size}): ${s.archives.joinToString()}", fontSize = 12.sp)
+                            Text("Size: ${formatBytes(s.totalBytes)}", fontSize = 12.sp)
+                            Text(s.note, color = SocialColors.TextMuted, fontSize = 11.sp)
+                        }
+                    }
+                }
+
+
+                HorizontalDivider(color = SocialColors.Divider)
                 Text("Local .sba history archives (${archives.size})", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 for (a in archives) {
                     ListItem(
@@ -182,12 +273,12 @@ fun BackupAndArchivesDialog(
                             Text("${a.fileName} · ${formatBytes(a.bytes)} · ${a.parts} part(s)", color = SocialColors.TextMuted, fontSize = 12.sp)
                         },
                         trailingContent = {
-                            TextButton(enabled = !busy, onClick = {
+                            TextButton(enabled = !busy && passphrase.text.length >= 12 && exportDir.isNotBlank(), onClick = {
                                 scope.launch {
                                     busy = true
                                     error = null
                                     attempt {
-                                        account.exportHistoryArchive(a.name, exportDir.trim(), passphrase.text.toString(), true)
+                                        account.exportHistoryArchive(a.name, exportDir.trim(), passphrase.text.toString(), false)
                                     }.onSuccess { fname ->
                                         onToast("Exported $fname to $exportDir")
                                     }.onFailure { error = it.message }
@@ -202,33 +293,22 @@ fun BackupAndArchivesDialog(
                 OutlinedTextField(
                     value = exportDir,
                     onValueChange = { exportDir = it },
-                    label = { Text("Backup / export directory") },
+                    label = { Text("Archive export directory") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                PassphraseField(passphrase, "Passphrase (optional)", enabled = !busy)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = !busy && exportDir.trim().isNotEmpty(), onClick = {
-                        scope.launch {
-                            busy = true
-                            error = null
-                            attempt { account.exportFullBackup(exportDir.trim(), passphrase.text.toString()) }
-                                .onSuccess {
-                                    summary = it
-                                    onToast("Backup saved (${it.archives.size} archive(s))")
-                                }
-                                .onFailure { error = it.message }
-                            busy = false
-                        }
-                    }) { Text("Export full backup") }
-                }
+                PassphraseField(passphrase, "Archive or file passphrase", enabled = !busy)
+                Text("Archive exports require at least 12 characters and an unused destination.", fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(enabled = !busy, onClick = {
                         scope.launch {
                             val picked = pickFile("Inspect .sbkey file") { error = it } ?: return@launch
-                            attempt { backend.inspectKeyFile(picked.bytes, passphrase.text.toString()) }
+                            busy = true
+                            val pass = passphrase.text.toString()
+                            attempt { withContext(Dispatchers.Default) { backend.inspectKeyFile(picked.bytes, pass) } }
                                 .onSuccess { keyInfo = it }
                                 .onFailure { error = it.message }
+                            busy = false
                         }
                     }) { Text("Inspect .sbkey") }
                     OutlinedButton(enabled = !busy, onClick = {
@@ -237,24 +317,11 @@ fun BackupAndArchivesDialog(
                             busy = true
                             error = null
                             attempt { account.importMailFile(picked.bytes, passphrase.text.toString()) }
-                                .onSuccess { onToast("Imported mail: $it") }
+                                .onSuccess { onToast("Saved mail to local history") }
                                 .onFailure { error = it.message }
                             busy = false
                         }
                     }) { Text("Import .sbmail") }
-                }
-
-                summary?.let { s ->
-                    Card(colors = CardDefaults.cardColors(containerColor = SocialColors.CardBg)) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Backup inventory", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                            Text("Directory: ${s.directory}", fontSize = 12.sp)
-                            Text("Session file: ${if (s.sessionExported) "included" else "not exported"}", fontSize = 12.sp)
-                            Text("Archives (${s.archives.size}): ${s.archives.joinToString()}", fontSize = 12.sp)
-                            Text("Size: ${formatBytes(s.totalBytes)}", fontSize = 12.sp)
-                            Text(s.note, color = SocialColors.TextMuted, fontSize = 11.sp)
-                        }
-                    }
                 }
 
                 keyInfo?.let { k ->

@@ -1,5 +1,7 @@
 package net.nosial.socialapp.model
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import uniffi.socialapp_core.Account
 import uniffi.socialapp_core.ConnectionPrefs as CoreConnectionPrefs
 import uniffi.socialapp_core.CoreException
@@ -456,6 +458,19 @@ object UniffiSocialBackend : SocialBackend {
         }
     }
 
+    override fun openBackupFile(path: String, stagingDir: String, password: String): CheckedBackup = mapErrors {
+        val backup = uniffi.socialapp_core.openBackupFile(path, stagingDir, password)
+        object : CheckedBackup {
+            override val address = backup.address()
+            override fun sessionBytes() = mapErrors { backup.sessionBytes() }
+            override suspend fun mergeInto(account: SocialAccount, password: String): Long = withContext(Dispatchers.IO) {
+                require(account is UniffiSocialAccount)
+                mapErrors { backup.merge(account.raw, password).toLong() }
+            }
+            override fun close() = backup.close()
+        }
+    }
+
     override suspend fun resumeSession(
         bytes: ByteArray,
         password: String,
@@ -508,7 +523,7 @@ object UniffiSocialBackend : SocialBackend {
     }
 }
 
-private class UniffiSocialAccount(private val raw: Account) : SocialAccount {
+private class UniffiSocialAccount(val raw: Account) : SocialAccount {
     override suspend fun waitUpdates(afterSeq: Long, timeoutMs: Int): List<AccountDelta> = mapErrors {
         raw.waitUpdates(afterSeq.coerceAtLeast(0L).toULong(), timeoutMs.coerceIn(50, 30_000).toUInt())
             .map { it.toModel() }
@@ -573,6 +588,13 @@ private class UniffiSocialAccount(private val raw: Account) : SocialAccount {
     override suspend fun exportFullBackup(targetDir: String, password: String) = mapErrors {
         raw.exportFullBackup(targetDir, password).let {
             BackupManifestSummary(it.directory, it.sessionExported, it.archives, it.totalBytes.toLong(), it.note)
+        }
+    }
+    override suspend fun writeBackupFile(path: String, password: String) = withContext(Dispatchers.IO) {
+        mapErrors {
+            raw.writeBackupFile(path, password).let {
+                BackupManifestSummary(it.directory, it.sessionExported, it.archives, it.totalBytes.toLong(), it.note)
+            }
         }
     }
     override suspend fun importMailFile(bytes: ByteArray, password: String) = mapErrors {

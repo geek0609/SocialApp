@@ -12,9 +12,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import net.nosial.socialapp.platform.AccountStore
 import net.nosial.socialapp.platform.AndroidPlatformBridge
 import net.nosial.socialapp.platform.NotificationTapTarget
@@ -23,6 +27,20 @@ import net.nosial.socialapp.platform.PlatformEnv
 /** Keeps the open account when Android recreates the activity, and disconnects it when the app is closed. */
 class AppHolder : ViewModel() {
     val state = AppState(store = AccountStore(PlatformEnv.appDataDir()))
+    private var fileJob: Job? = null
+
+    fun openFile(read: suspend () -> PendingExternalFile) {
+        fileJob?.cancel()
+        fileJob = viewModelScope.launch {
+            try {
+                val file = withContext(Dispatchers.IO) { read() }
+                state.pendingExternalFile = file
+            } catch (e: Exception) {
+                ensureActive()
+                state.notice = "Could not open this file. Choose a Socialbox file up to 16 MB."
+            }
+        }
+    }
 
     override fun onCleared() = state.close()
 }
@@ -56,7 +74,7 @@ class MainActivity : ComponentActivity() {
             holder.state.notifyResumed()
         }
         handleNotificationIntent(intent)
-        handleIncomingFileIntent(intent)
+        if (savedInstanceState == null) handleIncomingFileIntent(intent)
         setContent {
             SocialAppRoot(session = holder.state.session, state = holder.state)
         }
@@ -86,36 +104,29 @@ class MainActivity : ComponentActivity() {
             }
             else -> null
         }
-        if (uri == null) return
-        val name = queryDisplayName(uri) ?: uri.lastPathSegment ?: "file"
-        CoroutineScope(Dispatchers.IO).launch {
-            val bytes = runCatching {
-                contentResolver.openInputStream(uri)?.use { stream ->
-                    val maxBytes = 16 * 1024 * 1024
-                    val buf = java.io.ByteArrayOutputStream()
-                    val chunk = ByteArray(16 * 1024)
-                    var total = 0
-                    while (true) {
-                        val n = stream.read(chunk)
-                        if (n <= 0) break
-                        total += n
-                        if (total > maxBytes) return@use null
-                        buf.write(chunk, 0, n)
-                    }
-                    buf.toByteArray()
+        if (uri?.scheme != "content") return
+        val resolver = applicationContext.contentResolver
+        holder.openFile {
+            val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            } ?: uri.lastPathSegment.orEmpty()
+            require(name.substringAfterLast('.').lowercase() in setOf("sbkey", "sbmail", "sbchat", "sbpost"))
+            val bytes = requireNotNull(resolver.openInputStream(uri)).use { stream ->
+                val buf = java.io.ByteArrayOutputStream()
+                val chunk = ByteArray(16 * 1024)
+                while (true) {
+                    kotlin.coroutines.coroutineContext.ensureActive()
+                    val n = stream.read(chunk)
+                    if (n < 0) break
+                    require(buf.size() + n <= 16 * 1024 * 1024)
+                    buf.write(chunk, 0, n)
                 }
-            }.getOrNull()
-            if (bytes != null && bytes.isNotEmpty()) {
-                runOnUiThread { holder.state.openExternalFile(name, bytes) }
+                require(buf.size() > 0)
+                buf.toByteArray()
             }
+            PendingExternalFile(name, bytes)
         }
     }
-
-    private fun queryDisplayName(uri: Uri): String? = runCatching {
-        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getString(0) else null
-        }
-    }.getOrNull()
 
     private fun handleNotificationIntent(intent: Intent?) {
         if (intent == null) return

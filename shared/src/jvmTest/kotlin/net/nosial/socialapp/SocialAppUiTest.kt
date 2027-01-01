@@ -2308,6 +2308,42 @@ class SocialAppUiTest {
     }
 
     @Test
+    fun groupCallMustBeJoinedBeforeItCanBeLeft() = runComposeUiTest {
+        val events = mutableListOf<String>()
+        val fake = object : SocialAccount by FakeAccount() {
+            override suspend fun p2pGetCall(spaceAddress: String, callId: String): net.nosial.socialapp.model.ActiveCallInfo {
+                assertEquals("!team@coffee.com", spaceAddress)
+                return net.nosial.socialapp.model.ActiveCallInfo("group", "ongoing", 1L, emptyList())
+            }
+
+            override suspend fun p2pJoinGroupCall(spaceAddress: String, callId: String, media: List<String>): String {
+                events += "join $spaceAddress $callId"
+                return callId
+            }
+
+            override suspend fun p2pSignalGroup(spaceAddress: String, callId: String, kind: String) {
+                events += "$kind $spaceAddress $callId"
+            }
+        }
+        setContent {
+            SocialAppTheme(useCustomFont = false) {
+                net.nosial.socialapp.ui.CallSignalingDialog(
+                    fake, Conversation("id", "!team@coffee.com", "Team", true, "Open"),
+                    onDismiss = { events += "close" }, onToast = {},
+                )
+            }
+        }
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Join call").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("Leave call").assertDoesNotExist()
+        assertTrue(events.isEmpty())
+        onNodeWithText("Join call").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("End and close").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("End and close").performClick()
+        waitForIdle()
+        assertEquals(listOf("join !team@coffee.com ongoing", "leave !team@coffee.com ongoing", "close"), events)
+    }
+
+    @Test
     fun backupCallsBotManagementReportAndAdminDialogsWork() = withSession { session ->
         var exportedFull = false
         var rangCall = false
@@ -2380,6 +2416,10 @@ class SocialAppUiTest {
                         backend = fakeBackend,
                         onDismiss = {},
                         onToast = {},
+                        onSaveBackup = { account, pass ->
+                            assertEquals("passphrase-test", pass)
+                            account.exportFullBackup("test", pass)
+                        },
                     )
                 }
             }
@@ -2387,6 +2427,13 @@ class SocialAppUiTest {
                 onAllNodesWithText("inbox").fetchSemanticsNodes().isNotEmpty()
             }
             onNodeWithText("Export full backup").performClick()
+            onNodeWithText("Save backup").assertIsNotEnabled()
+            onNodeWithText("Backup passphrase").performTextInput("passphrase-test")
+            onNodeWithText("Backup passphrase").assertMasked(15)
+            onNodeWithText("Save backup").assertIsNotEnabled()
+            onNodeWithText("Confirm passphrase").performTextInput("passphrase-test")
+            onNodeWithText("Confirm passphrase").assertMasked(15)
+            onNodeWithText("Save backup").performClick()
             waitUntil(timeoutMillis = 5_000) { exportedFull }
             onNodeWithText("Backup inventory").assertIsDisplayed()
         }

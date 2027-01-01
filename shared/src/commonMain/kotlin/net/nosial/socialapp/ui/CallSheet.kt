@@ -27,7 +27,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import net.nosial.socialapp.model.ActiveCallInfo
 import net.nosial.socialapp.model.Conversation
 import net.nosial.socialapp.model.IceServerItem
@@ -46,26 +50,68 @@ fun CallSignalingDialog(
     var activeCallId by remember { mutableStateOf<String?>(null) }
     var groupCallInfo by remember { mutableStateOf<ActiveCallInfo?>(null) }
     var includeVideo by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Ready") }
+    var busy by remember { mutableStateOf(true) }
+    var status by remember { mutableStateOf("Checking availability…") }
     var error by remember { mutableStateOf<String?>(null) }
 
     val capabilityNote = remember(account) { account.p2pMediaCapability() }
 
-    LaunchedEffect(account, chat.id) {
-        runCatching { account.p2pIceServers() }.onSuccess { iceServers = it }
+    val mediaList = if (includeVideo) listOf("audio", "video") else listOf("audio")
+
+    suspend fun endCall() {
+        val cid = activeCallId ?: return
         if (chat.isGroup) {
-            runCatching { account.p2pGetCall(chat.id, "") }.onSuccess {
-                groupCallInfo = it
-                activeCallId = it?.callId
+            account.p2pSignalGroup(chat.peer, cid, "leave")
+        } else {
+            account.p2pSignalDirect(chat.id, cid, "cancel")
+        }
+        activeCallId = null
+        status = "Ended"
+        if (!chat.isGroup) {
+            attempt { account.p2pRecordCall(chat.id, cid, "cancelled", 0L, mediaList) }
+                .onFailure { onToast("Call ended, but history could not be saved") }
+        } else {
+            groupCallInfo = null
+            attempt { account.p2pGetCall(chat.peer, "") }.onSuccess { groupCallInfo = it }
+        }
+    }
+
+    fun finish(close: Boolean) {
+        if (busy) return
+        if (activeCallId == null) {
+            if (close) onDismiss()
+            return
+        }
+        busy = true
+        error = null
+        scope.launch {
+            attempt { endCall() }
+                .onSuccess { if (close) onDismiss() else onToast("Call ended") }
+                .onFailure { error = it.message ?: "Could not end the call. Try again." }
+            busy = false
+        }
+    }
+
+    LaunchedEffect(account, chat.id) {
+        try {
+            attempt { account.p2pIceServers() }.onSuccess { iceServers = it }
+            if (chat.isGroup) {
+                attempt { account.p2pGetCall(chat.peer, "") }
+                    .onSuccess { groupCallInfo = it }
+                    .onFailure { error = it.message }
+            }
+            status = if (groupCallInfo == null) "Ready" else "Call in progress"
+            busy = false
+            awaitCancellation()
+        } finally {
+            withContext(NonCancellable) {
+                withTimeoutOrNull(5_000) { runCatching { endCall() } }
             }
         }
     }
 
-    val mediaList = if (includeVideo) listOf("audio", "video") else listOf("audio")
-
     AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
+        onDismissRequest = { finish(close = true) },
         title = { Text(if (chat.isGroup) "Group call · ${chat.title}" else "Call · ${chat.title}") },
         text = {
             Column(
@@ -87,8 +133,8 @@ fun CallSignalingDialog(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = !includeVideo, onClick = { includeVideo = false }, label = { Text("Audio only") })
-                    FilterChip(selected = includeVideo, onClick = { includeVideo = true }, label = { Text("Audio + Video") })
+                    FilterChip(enabled = !busy && activeCallId == null, selected = !includeVideo, onClick = { includeVideo = false }, label = { Text("Audio only") })
+                    FilterChip(enabled = !busy && activeCallId == null, selected = includeVideo, onClick = { includeVideo = true }, label = { Text("Audio + Video") })
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -99,10 +145,11 @@ fun CallSignalingDialog(
                             scope.launch {
                                 attempt {
                                     if (chat.isGroup) {
-                                        val cid = account.p2pJoinGroupCall(chat.id, "", mediaList)
+                                        val current = account.p2pGetCall(chat.peer, "")
+                                        val cid = account.p2pJoinGroupCall(chat.peer, current?.callId.orEmpty(), mediaList)
                                         activeCallId = cid
-                                        groupCallInfo = account.p2pGetCall(chat.id, cid)
                                         status = "Joined group call"
+                                        groupCallInfo = account.p2pGetCall(chat.peer, cid)
                                     } else {
                                         val cid = account.p2pRing(chat.id, mediaList)
                                         activeCallId = cid
@@ -111,33 +158,19 @@ fun CallSignalingDialog(
                                 }.onFailure { error = it.message }
                                 busy = false
                             }
-                        }) { Text(if (chat.isGroup) "Start / Join call" else "Ring") }
+                        }) { Text(if (!chat.isGroup) "Ring" else if (groupCallInfo != null) "Join call" else "Start call") }
                     } else {
-                        OutlinedButton(enabled = !busy, onClick = {
-                            val cid = activeCallId ?: return@OutlinedButton
-                            busy = true
-                            error = null
-                            scope.launch {
-                                attempt {
-                                    if (chat.isGroup) {
-                                        account.p2pSignalGroup(chat.id, cid, "leave")
-                                    } else {
-                                        account.p2pSignalDirect(chat.id, cid, "cancel")
-                                        runCatching { account.p2pRecordCall(chat.id, cid, "cancelled", 0L, mediaList) }
-                                    }
-                                    activeCallId = null
-                                    status = "Ended"
-                                    onToast("Call ended")
-                                }.onFailure { error = it.message }
-                                busy = false
-                            }
-                        }) { Text(if (chat.isGroup) "Leave call" else "Cancel / Hang up", color = SocialColors.Danger) }
+                        OutlinedButton(enabled = !busy, onClick = { finish(close = false) }) {
+                            Text(if (chat.isGroup) "Leave call" else "Cancel / Hang up", color = SocialColors.Danger)
+                        }
                     }
                 }
 
                 Text(capabilityNote, color = SocialColors.TextMuted, fontSize = 11.5.sp)
             }
         },
-        confirmButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Close") } },
+        confirmButton = { TextButton(enabled = !busy, onClick = { finish(close = true) }) {
+            Text(if (activeCallId == null) "Close" else "End and close")
+        } },
     )
 }

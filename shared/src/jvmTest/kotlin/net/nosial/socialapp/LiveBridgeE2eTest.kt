@@ -1210,13 +1210,25 @@ class LiveBridgeE2eTest {
             assertEquals(0, duplicateCount, "re-importing identical archive should add 0 duplicates")
 
             val fullBackupDir = File(tempRoot, "full-backup").apply { mkdirs() }.absolutePath
+            assertFails { alice.exportFullBackup(fullBackupDir, "") }
+            assertTrue(File(fullBackupDir).listFiles().orEmpty().isEmpty())
             val manifest = alice.exportFullBackup(fullBackupDir, pass)
             assertTrue(manifest.sessionExported)
             assertTrue(manifest.archives.isNotEmpty())
-            assertTrue(File(fullBackupDir, "backup-manifest.json").exists())
+            val snapshot = File(manifest.directory)
+            assertTrue(snapshot.resolve("backup-manifest.json").exists())
+            assertTrue(backend.inspectKeyFile(snapshot.resolve("session.sbkey").readBytes(), "").locked)
+            val bytes = snapshot.listFiles().orEmpty().filter { it.extension in listOf("sbkey", "sba") }.sumOf { it.length() }
+            assertEquals(bytes, manifest.totalBytes)
+            assertNotEquals(manifest.directory, alice.exportFullBackup(fullBackupDir, pass).directory)
+            assertTrue(snapshot.resolve("session.sbkey").exists())
 
-            val importedMail = alice.importMailFile(exportedMail, pass)
-            assertTrue(importedMail.summary.isNotBlank() || importedMail.kind.isNotBlank())
+            assertFails { alice.importMailFile(exportedMail, pass) }
+            assertFails { bob.importMailFile(exportedMail, "wrong passphrase") }
+            val importedMail = bob.importMailFile(exportedMail, pass)
+            assertTrue(importedMail.verified)
+            bob.importMailFile(exportedMail, pass)
+            assertEquals(1, bob.mailbox("All").count { it.subject == "Archive test" })
 
             // --- M12: P2P ICE discovery, direct signaling/record, and group call join/leave ---
             val ice = alice.p2pIceServers()
@@ -1239,6 +1251,7 @@ class LiveBridgeE2eTest {
             val botKeyInspect = backend.inspectKeyFile(createdBot.key, pass)
             assertEquals("bot", botKeyInspect.kind)
             assertEquals(createdBot.bot.address, botKeyInspect.address)
+            assertTrue(botKeyInspect.fingerprint.matches(Regex("[0-9a-fA-F]{64}")))
 
             val updatedFeat = alice.botSetFeatures(createdBot.bot.address, listOf("inbox", "direct_chats"))
             assertTrue(updatedFeat.enabledFeatures.contains("direct_chats"))
@@ -1297,7 +1310,32 @@ class LiveBridgeE2eTest {
             assertTrue(auditLog.isNotEmpty(), "admin actions must appear in audit log")
 
             hostAdmin.signOut()
-            alice.signOut()
+            val bundle = tempRoot.resolve("portable.sbbackup")
+            val stage = tempRoot.resolve("staging").apply { mkdirs() }
+            alice.writeBackupFile(bundle.absolutePath, pass)
+            fun openBackup(password: String) = backend.openBackupFile(bundle.absolutePath, stage.absolutePath, password)
+            assertFails { openBackup("wrong password").close() }
+            val saved = bundle.readBytes()
+            bundle.writeBytes(saved.copyOf(saved.size - 1))
+            assertFails { openBackup(pass).close() }
+            bundle.writeBytes(saved.copyOf().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() })
+            assertFails { openBackup(pass).close() }
+            assertTrue(stage.listFiles().orEmpty().isEmpty())
+            bundle.writeBytes(saved)
+            alice.disconnect()
+            openBackup(pass).use { backup ->
+                assertEquals(aliceAddr, backup.address)
+                assertFails { backup.mergeInto(bob, pass) }
+                val fresh = tempRoot.resolve("fresh").apply { mkdirs() }
+                val restored = backend.resumeSession(backup.sessionBytes(), pass, fresh.absolutePath, dnsMocks)
+                backup.mergeInto(restored, pass)
+                assertEquals(0L, backup.mergeInto(restored, pass))
+                assertTrue(restored.messages(chat.id).any { it.text == "reply from bob" })
+                restored.sendText(chat.id, "After restore")
+                assertTrue(bob.messages(bobChat.id).any { it.text == "After restore" })
+                restored.signOut()
+            }
+            assertTrue(stage.listFiles().orEmpty().isEmpty())
             bob.signOut()
         } finally {
             tempRoot.deleteRecursively()

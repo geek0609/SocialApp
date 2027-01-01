@@ -270,6 +270,6 @@ impl Account {
     }
 
     pub fn p2p_media_capability(&self) -> String {
-        "Signaling, ICE discovery, group call join and call history are active via rSocialbox P2P. Native WebRTC + SFrame audio/video media transport requires an interoperable WebRTC+SFrame engine (tracked open in M12).".into()
+        "Ringing sends a real call invitation. This build cannot send or receive audio or video.".into()
     }
 }

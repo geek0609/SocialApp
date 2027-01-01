@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -250,6 +251,8 @@ fun AccessScreen(
 
     val unlockPass = remember { TextFieldState() }
     var keyBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var restoringBackup by remember { mutableStateOf(false) }
+    var restoreError by remember { mutableStateOf<String?>(null) }
     var keyName by remember { mutableStateOf<String?>(null) }
     val signInPass = remember { TextFieldState() }
 
@@ -437,6 +440,56 @@ fun AccessScreen(
         else -> regPass.text.length >= MIN_PASSPHRASE && regPassAgain.matches(regPass)
     }
 
+    fun restoreBackup(password: String) {
+        if (busy) return
+        busy = true
+        restoreError = null
+        scope.launch {
+            try {
+                withSelectedBackup(backend, password) { backup ->
+                    val existing = store?.sessionForAddress(backup.address) ?: session
+                    check(!existing.exists()) {
+                        "A saved session already exists. Unlock it and choose Restore history in Backups."
+                    }
+                    val bytes = withContext(Dispatchers.Default) { backup.sessionBytes() }
+                    val acct = backend.resumeSession(
+                        bytes, password, store?.directoryFor(backup.address) ?: PlatformEnv.appDataDir(),
+                        dnsMocksPath.trim(), currentConnectionPrefs(null),
+                    )
+                    try {
+                        val count = backup.mergeInto(acct, password)
+                        val slot = store?.registerAccount(backup.address)
+                        val notice = saveNewSession(acct, password, existing, allowOverwriteExisting = false)
+                        restoringBackup = false
+                        finishAuth(acct, slot?.slotId, existing, notice ?: "Restored $count new records.")
+                    } catch (failure: Throwable) {
+                        withContext(NonCancellable) { runCatching { acct.disconnect() } }
+                        throw failure
+                    }
+                }
+            } catch (failure: Throwable) {
+                restoreError = failure.message ?: "Could not restore the backup."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    if (restoringBackup) {
+        TextPromptDialog(
+            title = "Restore backup",
+            message = "Enter the passphrase, then choose your .sbbackup file. The saved session must still be active.",
+            label = "Backup passphrase",
+            minLength = 1,
+            confirmLabel = "Choose backup",
+            obscure = true,
+            busy = busy,
+            error = restoreError,
+            onDismiss = { restoringBackup = false },
+            onConfirm = ::restoreBackup,
+        )
+    }
+
     fun doSignIn() {
         val bytes = keyBytes
         val password = signInPass.text.toString()
@@ -446,7 +499,10 @@ fun AccessScreen(
             error = null
             cancelled = false
             try {
-                val peekedAddress = withContext(Dispatchers.Default) {
+                val info = withContext(Dispatchers.Default) {
+                    runCatching { backend.inspectKeyFile(bytes, password) }.getOrNull()
+                }
+                val peekedAddress = info?.address ?: withContext(Dispatchers.Default) {
                     runCatching { backend.peekIdentityAddress(bytes, password) }.getOrNull()
                 }
                 val targetDir = if (store != null && !peekedAddress.isNullOrBlank()) {
@@ -454,7 +510,12 @@ fun AccessScreen(
                 } else {
                     PlatformEnv.appDataDir()
                 }
-                val acct = backend.signIn(
+                val acct = if (info?.isSession == true) {
+                    check(!(store?.sessionForAddress(info.address) ?: session).exists()) {
+                        "This account already has a saved session. Unlock it to continue."
+                    }
+                    backend.resumeSession(bytes, password, targetDir, dnsMocksPath.trim(), currentConnectionPrefs(null))
+                } else backend.signIn(
                     key = bytes,
                     password = password,
                     directory = targetDir,
@@ -904,6 +965,10 @@ fun AccessScreen(
                                     }
                                     Text("Sign in")
                                 }
+                                TextButton(
+                                    enabled = !busy,
+                                    onClick = { restoreError = null; restoringBackup = true },
+                                ) { Text("Restore backup") }
                             }
 
                             AccessMode.Register -> {

@@ -517,6 +517,13 @@ data class KeyFileInspection(
     val fingerprint: String,
 )
 data class HistoryArchiveItem(val name: String, val fileName: String, val bytes: Long, val parts: Int)
+
+interface CheckedBackup : AutoCloseable {
+    val address: String
+    fun sessionBytes(): ByteArray
+    suspend fun mergeInto(account: SocialAccount, password: String): Long
+}
+
 data class BackupManifestSummary(
     val directory: String,
     val sessionExported: Boolean,
@@ -568,6 +575,8 @@ interface SocialAccount {
         error("History import unavailable")
     suspend fun exportFullBackup(targetDir: String, password: String = ""): BackupManifestSummary =
         error("Account backup unavailable")
+    suspend fun writeBackupFile(path: String, password: String): BackupManifestSummary =
+        error("Account backup unavailable")
     suspend fun importMailFile(bytes: ByteArray, password: String = ""): PortablePreview =
         error("Mail import unavailable")
 
@@ -581,7 +590,7 @@ interface SocialAccount {
     suspend fun p2pGetCall(spaceAddress: String, callId: String): ActiveCallInfo? = null
     suspend fun p2pRecordCall(chatId: String, callId: String, outcome: String, durationSecs: Long = 0L, media: List<String> = listOf("audio")): Unit =
         error("Call history unavailable")
-    fun p2pMediaCapability(): String = "P2P signaling ready; native WebRTC+SFrame media pending."
+    fun p2pMediaCapability(): String = "This build cannot send or receive audio or video."
 
     // M13 Bots management
     suspend fun botDetail(address: String): BotDetail = error("Bot details unavailable")
@@ -1007,6 +1016,9 @@ interface SocialBackend {
     /** Inspects any Socialbox .sbkey file (account, bot, host, or saved session). */
     fun inspectKeyFile(bytes: ByteArray, password: String = ""): KeyFileInspection =
         error("Key inspection unavailable")
+
+    fun openBackupFile(path: String, stagingDir: String, password: String): CheckedBackup =
+        error("Backup restore unavailable")
 
     suspend fun resumeSession(
         bytes: ByteArray,

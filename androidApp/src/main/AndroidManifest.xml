@@ -25,18 +25,10 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="content" android:mimeType="*/*" android:pathPattern=".*\\.sbkey" />
-                <data android:scheme="content" android:mimeType="*/*" android:pathPattern=".*\\.sbmail" />
-                <data android:scheme="content" android:mimeType="*/*" android:pathPattern=".*\\.sbchat" />
-                <data android:scheme="content" android:mimeType="*/*" android:pathPattern=".*\\.sbpost" />
-                <data android:scheme="content" android:mimeType="*/*" android:pathPattern=".*\\.sba" />
-                <data android:scheme="content" android:mimeType="*/*" android:pathPattern=".*\\.sbxa" />
-                <data android:scheme="file" android:mimeType="*/*" android:pathPattern=".*\\.sbkey" />
-                <data android:scheme="file" android:mimeType="*/*" android:pathPattern=".*\\.sbmail" />
-                <data android:scheme="file" android:mimeType="*/*" android:pathPattern=".*\\.sbchat" />
-                <data android:scheme="file" android:mimeType="*/*" android:pathPattern=".*\\.sbpost" />
-                <data android:scheme="file" android:mimeType="*/*" android:pathPattern=".*\\.sba" />
-                <data android:scheme="file" android:mimeType="*/*" android:pathPattern=".*\\.sbxa" />
+                <data android:scheme="content" android:host="*" android:mimeType="*/*" android:pathPattern=".*\\.sbkey" />
+                <data android:scheme="content" android:host="*" android:mimeType="*/*" android:pathPattern=".*\\.sbmail" />
+                <data android:scheme="content" android:host="*" android:mimeType="*/*" android:pathPattern=".*\\.sbchat" />
+                <data android:scheme="content" android:host="*" android:mimeType="*/*" android:pathPattern=".*\\.sbpost" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
