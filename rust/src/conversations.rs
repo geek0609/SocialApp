@@ -1,8 +1,8 @@
 use super::{
-    Account, ChatAttachment, ChatMessage, Conversation, CoreResult, PeerAddress, SpaceAddress,
-    Uuid, err, map_message, on_rt,
+    err, map_message, on_rt, Account, ChatAttachment, ChatMessage, Conversation, CoreResult,
+    PeerAddress, SpaceAddress, Uuid,
 };
-use rsocialbox::objects::{ChatContent, ChatForward, direct_chat, parse_direct_chat};
+use rsocialbox::objects::{direct_chat, parse_direct_chat, ChatContent, ChatForward};
 
 fn sync_name(id: &str) -> String {
     Uuid::parse_str(id)
@@ -31,7 +31,11 @@ impl Account {
             pins.sort_by_key(|(_, time)| std::cmp::Reverse(*time));
             Ok(pins
                 .into_iter()
-                .map(|(id, _)| parse_direct_chat(&id).map(|uuid| uuid.to_string()).unwrap_or(id))
+                .map(|(id, _)| {
+                    parse_direct_chat(&id)
+                        .map(|uuid| uuid.to_string())
+                        .unwrap_or(id)
+                })
                 .collect())
         })
         .await
@@ -77,7 +81,10 @@ impl Account {
             } else {
                 Some(Uuid::parse_str(&reply)?)
             };
-            client.chats().save_draft(&sync_name(&id), &text, target).await?;
+            client
+                .chats()
+                .save_draft(&sync_name(&id), &text, target)
+                .await?;
             Ok(())
         })
         .await
@@ -189,7 +196,9 @@ impl Account {
             if let Ok(dest_uuid) = Uuid::parse_str(&to_chat) {
                 chats.send_direct(&dest_uuid, content, None).await?;
             } else {
-                chats.send(&SpaceAddress::parse(&to_chat)?, content, None).await?;
+                chats
+                    .send(&SpaceAddress::parse(&to_chat)?, content, None)
+                    .await?;
             }
             Ok(())
         })
@@ -283,7 +292,10 @@ impl Account {
                     .into_iter()
                     .filter_map(|row| map_message(row, inner.client.address(), &inner.file_refs))
                     .collect();
-                return Ok(HistoryPage { messages, before: 0 });
+                return Ok(HistoryPage {
+                    messages,
+                    before: 0,
+                });
             }
             let mut rows = inner
                 .client

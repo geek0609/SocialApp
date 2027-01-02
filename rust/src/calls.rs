@@ -1,4 +1,4 @@
-use super::{Account, CoreResult, SpaceAddress, Uuid, err, on_rt};
+use super::{err, on_rt, Account, CoreResult, SpaceAddress, Uuid};
 use rsocialbox::objects::{
     ChatCall, P2pCallOutcome, P2pCallSettings, P2pCapacity, P2pMediaType, P2pPayload, P2pPolicy,
     P2pSignalType,
@@ -292,6 +292,7 @@ impl Account {
     }
 
     pub fn p2p_media_capability(&self) -> String {
-        "Ringing sends a real call invitation. This build cannot send or receive audio or video.".into()
+        "Ringing sends a real call invitation. This build cannot send or receive audio or video."
+            .into()
     }
 }

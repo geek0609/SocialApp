@@ -1,4 +1,7 @@
-use super::{Account, CoreResult, PeerAddress, SpaceAddress, Uuid, check_size, device_fingerprint, err, on_rt};
+use super::{
+    check_size, device_fingerprint, err, on_rt, Account, BotSummary, CoreResult, CreatedBot,
+    PeerAddress, SpaceAddress, Uuid,
+};
 use rsocialbox::client::{Bots, Pictures};
 use rsocialbox::crypto::TypedKey;
 use rsocialbox::objects::{BotCommand, BotFeature, BotRequirements, SpacePermission, SpaceType};
@@ -56,8 +59,16 @@ fn map_bot_info(info: rsocialbox::objects::BotInfo) -> BotDetail {
     BotDetail {
         address: info.address.to_string(),
         created: info.created,
-        enabled_features: info.enabled.iter().map(|f| feature_name(f).to_owned()).collect(),
-        allowed_features: info.features.iter().map(|f| feature_name(f).to_owned()).collect(),
+        enabled_features: info
+            .enabled
+            .iter()
+            .map(|f| feature_name(f).to_owned())
+            .collect(),
+        allowed_features: info
+            .features
+            .iter()
+            .map(|f| feature_name(f).to_owned())
+            .collect(),
         commands: info
             .commands
             .into_iter()
@@ -76,7 +87,10 @@ impl Account {
     pub async fn bot_detail(&self, address: String) -> CoreResult<BotDetail> {
         let client = self.inner.client.clone();
         on_rt(async move {
-            let info = client.bots().get(&PeerAddress::parse(address.trim())?).await?;
+            let info = client
+                .bots()
+                .get(&PeerAddress::parse(address.trim())?)
+                .await?;
             Ok(map_bot_info(info))
         })
         .await
@@ -93,8 +107,13 @@ impl Account {
             let native: Vec<BotCommand> = commands
                 .into_iter()
                 .map(|c| BotCommand {
-                    command: c.command.trim().trim_start_matches('/').to_ascii_lowercase(),
-                    description: (!c.description.trim().is_empty()).then_some(c.description.trim().to_owned()),
+                    command: c
+                        .command
+                        .trim()
+                        .trim_start_matches('/')
+                        .to_ascii_lowercase(),
+                    description: (!c.description.trim().is_empty())
+                        .then_some(c.description.trim().to_owned()),
                 })
                 .collect();
             client.bots().set_commands(&peer, &native).await?;
@@ -156,11 +175,7 @@ impl Account {
         .await
     }
 
-    pub async fn bot_issue_key(
-        &self,
-        address: String,
-        password: String,
-    ) -> CoreResult<Vec<u8>> {
+    pub async fn bot_issue_key(&self, address: String, password: String) -> CoreResult<Vec<u8>> {
         let client = self.inner.client.clone();
         on_rt(async move {
             let peer = PeerAddress::parse(address.trim())?;
@@ -175,8 +190,8 @@ impl Account {
         let client = self.inner.client.clone();
         on_rt(async move {
             let peer = PeerAddress::parse(address.trim())?;
-            let parsed = TypedKey::parse(raw_key.trim())
-                .map_err(|e| err(format!("Invalid key: {e}")))?;
+            let parsed =
+                TypedKey::parse(raw_key.trim()).map_err(|e| err(format!("Invalid key: {e}")))?;
             Ok(client.bots().revoke_key(&peer, &parsed).await?)
         })
         .await
@@ -221,7 +236,11 @@ impl Account {
                 let view = direct
                     .messages
                     .into_iter()
-                    .find(|m| m.message.as_ref().is_some_and(|msg| msg.message_uuid == msg_uuid))
+                    .find(|m| {
+                        m.message
+                            .as_ref()
+                            .is_some_and(|msg| msg.message_uuid == msg_uuid)
+                    })
                     .ok_or_else(|| err("Message not found"))?;
                 view.edit
                     .as_ref()
@@ -249,7 +268,13 @@ impl Account {
                             .next()
                     };
                     let view = item.ok_or_else(|| err("Post not found"))?;
-                    Some(view.edit.as_ref().unwrap_or(&view.item).content_sha256.clone())
+                    Some(
+                        view.edit
+                            .as_ref()
+                            .unwrap_or(&view.item)
+                            .content_sha256
+                            .clone(),
+                    )
                 } else {
                     let msg = if addr.is_private() {
                         inner
@@ -259,7 +284,11 @@ impl Account {
                             .await?
                             .messages
                             .into_iter()
-                            .find(|m| m.message.as_ref().is_some_and(|x| x.message_uuid == msg_uuid))
+                            .find(|m| {
+                                m.message
+                                    .as_ref()
+                                    .is_some_and(|x| x.message_uuid == msg_uuid)
+                            })
                     } else {
                         inner
                             .client
@@ -293,5 +322,73 @@ impl Account {
             Ok(())
         })
         .await
+    }
+}
+
+#[uniffi::export]
+impl Account {
+    pub async fn bots(&self) -> CoreResult<Vec<BotSummary>> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.bots().await }).await
+    }
+
+    pub async fn create_bot(
+        &self,
+        username: String,
+        display_name: String,
+        password: String,
+    ) -> CoreResult<CreatedBot> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.create_bot(username, display_name, password).await }).await
+    }
+
+    pub async fn delete_bot(&self, address: String) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.delete_bot(address).await }).await
+    }
+}
+
+impl super::AccountInner {
+    pub async fn bots(&self) -> CoreResult<Vec<BotSummary>> {
+        Ok(self
+            .client
+            .bots()
+            .list()
+            .await?
+            .into_iter()
+            .map(|b| BotSummary {
+                address: b.address.to_string(),
+                created: b.created,
+                commands: b.commands.len() as i32,
+            })
+            .collect())
+    }
+
+    pub async fn create_bot(
+        &self,
+        username: String,
+        display_name: String,
+        password: String,
+    ) -> CoreResult<CreatedBot> {
+        let name = (!display_name.trim().is_empty()).then_some(display_name.trim());
+        let pass = (!password.is_empty()).then_some(password.as_str());
+        let created = self.client.bots().create(username.trim(), name).await?;
+        let key = Bots::export(&created.key, pass)?;
+        Ok(CreatedBot {
+            bot: BotSummary {
+                address: created.bot.address.to_string(),
+                created: created.bot.created,
+                commands: created.bot.commands.len() as i32,
+            },
+            key,
+        })
+    }
+
+    pub async fn delete_bot(&self, address: String) -> CoreResult<()> {
+        self.client
+            .bots()
+            .delete(&PeerAddress::parse(&address)?)
+            .await?;
+        Ok(())
     }
 }

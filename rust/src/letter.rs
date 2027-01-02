@@ -1,6 +1,6 @@
 use super::{
-    Account, AccountInner, CoreResult, DeliveryStatus, MailDraft, MailSummary, PeerAddress,
-    Shareable, Uuid, err, mail_folder, on_rt,
+    err, mail_folder, on_rt, Account, AccountInner, CoreResult, DeliveryStatus, MailDraft,
+    MailSummary, PeerAddress, Shareable, Uuid,
 };
 use rsocialbox::client::inbox::{
     ContactRule, MailLabel, MailRule, RuleCondition, RuleField, RuleMatch,
@@ -77,7 +77,11 @@ pub struct MailRouteItem {
 
 fn recipients(text: &str, seen: &mut Vec<PeerAddress>) -> CoreResult<Vec<PeerAddress>> {
     let mut result = Vec::new();
-    for addr in text.split([',', ';', '\n']).map(str::trim).filter(|s| !s.is_empty()) {
+    for addr in text
+        .split([',', ';', '\n'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         let peer = PeerAddress::parse(addr)?;
         if seen.contains(&peer) {
             return Err(err("List each recipient once, including blind copies."));
@@ -89,7 +93,11 @@ fn recipients(text: &str, seen: &mut Vec<PeerAddress>) -> CoreResult<Vec<PeerAdd
 }
 
 fn joined(peers: &[PeerAddress]) -> String {
-    peers.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
+    peers
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn map_delivery(row: rsocialbox::objects::DeliveryResult) -> DeliveryOutcome {
@@ -119,10 +127,15 @@ fn parse_category(name: &str) -> CoreResult<InboxCategory> {
 }
 
 impl AccountInner {
-    async fn resolve_file_refs(&self, items: &[String]) -> CoreResult<Vec<rsocialbox::objects::FileReference>> {
+    async fn resolve_file_refs(
+        &self,
+        items: &[String],
+    ) -> CoreResult<Vec<rsocialbox::objects::FileReference>> {
         let mut files = Vec::new();
         for item in items {
-            let (host, id) = item.rsplit_once('/').ok_or_else(|| err("Invalid attachment"))?;
+            let (host, id) = item
+                .rsplit_once('/')
+                .ok_or_else(|| err("Invalid attachment"))?;
             let entry = self
                 .client
                 .files()
@@ -193,7 +206,10 @@ impl Account {
             Ok(inner
                 .client
                 .inbox()
-                .save_draft((!letter.id.is_empty()).then_some(letter.id.as_str()), &draft)
+                .save_draft(
+                    (!letter.id.is_empty()).then_some(letter.id.as_str()),
+                    &draft,
+                )
                 .await?)
         })
         .await
@@ -219,7 +235,10 @@ impl Account {
             let inbox = inner.client.inbox();
             let draft = if !forward_of.is_empty() {
                 let original = inbox.open(&inner.find_mail(&forward_of).await?).await?;
-                let me = inner.client.address().ok_or_else(|| err("Sign in again."))?;
+                let me = inner
+                    .client
+                    .address()
+                    .ok_or_else(|| err("Sign in again."))?;
                 let mut seen = Vec::new();
                 let to = recipients(&letter.to, &mut seen)?;
                 let cc = recipients(&letter.cc, &mut seen)?;
@@ -251,12 +270,8 @@ impl Account {
                     }
                 }
                 files.extend(inner.resolve_file_refs(&letter.files).await?);
-                let mut fwd = MailDraft::forward_of(
-                    &original.message,
-                    Some("Fwd: "),
-                    &letter.body,
-                    files,
-                );
+                let mut fwd =
+                    MailDraft::forward_of(&original.message, Some("Fwd: "), &letter.body, files);
                 if !letter.subject.trim().is_empty() {
                     fwd.subject = Some(letter.subject.clone());
                 }
@@ -267,7 +282,10 @@ impl Account {
                 fwd
             } else if !reply_all_to.is_empty() {
                 let original = inbox.open(&inner.find_mail(&reply_all_to).await?).await?;
-                let me = inner.client.address().ok_or_else(|| err("Sign in again."))?;
+                let me = inner
+                    .client
+                    .address()
+                    .ok_or_else(|| err("Sign in again."))?;
                 let mut reply =
                     MailDraft::reply_to(&original.message, me, true, Some("Re: "), &letter.body);
                 if !letter.to.trim().is_empty()
@@ -389,10 +407,7 @@ impl Account {
                     let st = states.get(&m.state_name());
                     Some(MailSummary {
                         id: m.state_name(),
-                        subject: s
-                            .subject
-                            .clone()
-                            .unwrap_or_else(|| format!("{:?}", s.kind)),
+                        subject: s.subject.clone().unwrap_or_else(|| format!("{:?}", s.kind)),
                         from: s.from.to_string(),
                         snippet: s.snippet.clone().unwrap_or_default(),
                         time: s.time,
@@ -608,7 +623,10 @@ impl Account {
     pub async fn delete_mail_label(&self, id: String) -> CoreResult<()> {
         let client = self.inner.client.clone();
         on_rt(async move {
-            client.inbox().delete_label(&Uuid::parse_str(id.trim())?).await?;
+            client
+                .inbox()
+                .delete_label(&Uuid::parse_str(id.trim())?)
+                .await?;
             Ok(())
         })
         .await
@@ -650,7 +668,9 @@ impl Account {
                         position: r.position,
                         enabled: r.enabled,
                         match_all: r.matching == RuleMatch::All,
-                        field: first.map(|c| c.field.name().to_owned()).unwrap_or_else(|| "subject".into()),
+                        field: first
+                            .map(|c| c.field.name().to_owned())
+                            .unwrap_or_else(|| "subject".into()),
                         value: first.map(|c| c.value.clone()).unwrap_or_default(),
                         folder_id: r.folder_uuid.map(|u| u.to_string()).unwrap_or_default(),
                         labels: r.labels,
@@ -714,7 +734,10 @@ impl Account {
     pub async fn delete_mail_rule(&self, id: String) -> CoreResult<()> {
         let client = self.inner.client.clone();
         on_rt(async move {
-            client.inbox().delete_rule(&Uuid::parse_str(id.trim())?).await?;
+            client
+                .inbox()
+                .delete_rule(&Uuid::parse_str(id.trim())?)
+                .await?;
             Ok(())
         })
         .await

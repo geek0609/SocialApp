@@ -1,4 +1,4 @@
-use super::{Account, CoreResult, PeerAddress, SpaceAddress, Uuid, err, on_rt};
+use super::{err, on_rt, Account, CoreResult, PeerAddress, SpaceAddress, Uuid};
 use rsocialbox::objects::{
     ChatContent, HostKeyFingerprint, InformationFieldName, ManagementPermission, StandingStatus,
 };
@@ -151,12 +151,7 @@ impl Account {
             inner
                 .client
                 .reports()
-                .report_message(
-                    source,
-                    encoded_content.as_deref(),
-                    reason.trim(),
-                    note_opt,
-                )
+                .report_message(source, encoded_content.as_deref(), reason.trim(), note_opt)
                 .await?;
             Ok(())
         })
@@ -217,7 +212,12 @@ impl Account {
         .await
     }
 
-    pub async fn report_host(&self, domain: String, reason: String, note: String) -> CoreResult<()> {
+    pub async fn report_host(
+        &self,
+        domain: String,
+        reason: String,
+        note: String,
+    ) -> CoreResult<()> {
         let client = self.inner.client.clone();
         on_rt(async move {
             let note_opt = (!note.trim().is_empty()).then_some(note.trim());
@@ -245,12 +245,19 @@ impl Account {
             let status = mgmt.get_status().await.ok();
             Ok(AdminServerSummary {
                 domain: info.domain,
-                version: status.as_ref().map(|s| s.version.clone()).unwrap_or_default(),
+                version: status
+                    .as_ref()
+                    .map(|s| s.version.clone())
+                    .unwrap_or_default(),
                 started: status.as_ref().map(|s| s.started).unwrap_or(0),
                 database_latency_ms: status.as_ref().map(|s| s.database_latency).unwrap_or(0),
                 active_accounts: info.accounts,
                 capabilities: info.capabilities,
-                administrators: info.administrators.into_iter().map(|a| a.to_string()).collect(),
+                administrators: info
+                    .administrators
+                    .into_iter()
+                    .map(|a| a.to_string())
+                    .collect(),
             })
         })
         .await
@@ -757,7 +764,12 @@ impl Account {
 
     pub async fn admin_announce(&self, title: String, text: String) -> CoreResult<bool> {
         let client = self.inner.client.clone();
-        on_rt(async move { Ok(client.management().announce(title.trim(), text.trim()).await?) })
-            .await
+        on_rt(async move {
+            Ok(client
+                .management()
+                .announce(title.trim(), text.trim())
+                .await?)
+        })
+        .await
     }
 }

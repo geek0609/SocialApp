@@ -1,4 +1,7 @@
-use super::{Account, CoreResult, PeerAddress, Uuid, check_size, device_fingerprint, err, on_rt};
+use super::{
+    check_size, device_fingerprint, err, on_rt, Account, ContactItem, CoreResult, PeerAddress, Uuid,
+};
+use rsocialbox::objects::ContactTrust;
 use rsocialbox::{client::ContactGroup, error::VerificationReason, objects::ContactLink};
 
 #[derive(uniffi::Record)]
@@ -90,7 +93,10 @@ impl Account {
         let client = self.inner.client.clone();
         on_rt(async move {
             client.sync().pull().await?;
-            client.contacts().delete_group(&Uuid::parse_str(&id)?).await?;
+            client
+                .contacts()
+                .delete_group(&Uuid::parse_str(&id)?)
+                .await?;
             Ok(())
         })
         .await
@@ -122,7 +128,10 @@ impl Account {
     pub async fn revoke_contact_invite(&self, id: String) -> CoreResult<()> {
         let client = self.inner.client.clone();
         on_rt(async move {
-            client.contacts().revoke_link(&Uuid::parse_str(&id)?).await?;
+            client
+                .contacts()
+                .revoke_link(&Uuid::parse_str(&id)?)
+                .await?;
             Ok(())
         })
         .await
@@ -186,7 +195,11 @@ impl Account {
         .await
     }
 
-    pub async fn export_contact_card(&self, address: String, password: String) -> CoreResult<Vec<u8>> {
+    pub async fn export_contact_card(
+        &self,
+        address: String,
+        password: String,
+    ) -> CoreResult<Vec<u8>> {
         let client = self.inner.client.clone();
         on_rt(async move {
             Ok(client
@@ -200,16 +213,17 @@ impl Account {
         .await
     }
 
-    pub async fn import_contact_card(&self, bytes: Vec<u8>, password: String) -> CoreResult<String> {
+    pub async fn import_contact_card(
+        &self,
+        bytes: Vec<u8>,
+        password: String,
+    ) -> CoreResult<String> {
         let client = self.inner.client.clone();
         on_rt(async move {
             check_size(bytes.len())?;
             let contact = client
                 .contacts()
-                .import_card(
-                    &bytes,
-                    (!password.is_empty()).then_some(password.as_str()),
-                )
+                .import_card(&bytes, (!password.is_empty()).then_some(password.as_str()))
                 .await?;
             Ok(contact.address.to_string())
         })
@@ -244,11 +258,8 @@ impl Account {
                 match contacts.resolve_fresh(&peer, true).await {
                     Ok(state) => {
                         current_address = state.address().to_string();
-                        compromised_sessions = state
-                            .sessions()
-                            .iter()
-                            .filter(|s| s.compromised)
-                            .count() as u32;
+                        compromised_sessions =
+                            state.sessions().iter().filter(|s| s.compromised).count() as u32;
                         if let Some(key) = state.account_key() {
                             // A verified account key rotation already updated the pinned contact.
                             fingerprint = device_fingerprint(key);
@@ -328,7 +339,10 @@ impl Account {
     pub async fn revoke_contact_grant(&self, address: String) -> CoreResult<()> {
         let client = self.inner.client.clone();
         on_rt(async move {
-            client.contacts().revoke(&PeerAddress::parse(&address)?).await?;
+            client
+                .contacts()
+                .revoke(&PeerAddress::parse(&address)?)
+                .await?;
             Ok(())
         })
         .await
@@ -336,7 +350,139 @@ impl Account {
 
     pub async fn relationships_problem(&self) -> CoreResult<String> {
         let client = self.inner.client.clone();
-        on_rt(async move { Ok(client.contacts().relationships_problem().unwrap_or_default()) })
-            .await
+        on_rt(async move {
+            Ok(client
+                .contacts()
+                .relationships_problem()
+                .unwrap_or_default())
+        })
+        .await
+    }
+}
+
+#[uniffi::export]
+impl Account {
+    pub async fn contacts(&self) -> CoreResult<Vec<ContactItem>> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.contacts().await }).await
+    }
+
+    pub async fn request_contact(&self, address: String) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.request_contact(address).await }).await
+    }
+
+    pub async fn update_contact(
+        &self,
+        address: String,
+        display_name: String,
+        notes: String,
+    ) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.update_contact(address, display_name, notes).await }).await
+    }
+
+    pub async fn set_contact_trust(&self, address: String, trusted: bool) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.set_contact_trust(address, trusted).await }).await
+    }
+
+    pub async fn set_contact_blocked(&self, address: String, blocked: bool) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.set_contact_blocked(address, blocked).await }).await
+    }
+
+    pub async fn delete_contact(&self, address: String) -> CoreResult<()> {
+        let inner = self.inner.clone();
+        on_rt(async move { inner.delete_contact(address).await }).await
+    }
+}
+
+impl super::AccountInner {
+    pub async fn contacts(&self) -> CoreResult<Vec<ContactItem>> {
+        let contacts = self.client.contacts();
+        let mut rows = contacts.list().await?;
+        rows.sort_by(|a, b| {
+            let an = a.display_name.as_deref().unwrap_or_default().to_lowercase();
+            let bn = b.display_name.as_deref().unwrap_or_default().to_lowercase();
+            an.cmp(&bn)
+                .then_with(|| a.address.to_string().cmp(&b.address.to_string()))
+        });
+        Ok(rows
+            .into_iter()
+            .map(|c| {
+                let addr = c.address.to_string();
+                let trust = match c.trust {
+                    ContactTrust::Trusted => "trusted",
+                    ContactTrust::Blocked => "blocked",
+                    ContactTrust::Known => "known",
+                };
+                ContactItem {
+                    display_name: c.display_name.unwrap_or_else(|| addr.clone()),
+                    address: addr,
+                    notes: c.notes.unwrap_or_default(),
+                    trust: trust.into(),
+                    verified: matches!(c.trust, ContactTrust::Trusted),
+                    blocked: matches!(c.trust, ContactTrust::Blocked),
+                }
+            })
+            .collect())
+    }
+
+    pub async fn request_contact(&self, address: String) -> CoreResult<()> {
+        self.client
+            .contacts()
+            .request(&PeerAddress::parse(&address)?, None)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn update_contact(
+        &self,
+        address: String,
+        display_name: String,
+        notes: String,
+    ) -> CoreResult<()> {
+        let peer = PeerAddress::parse(&address)?;
+        let contacts = self.client.contacts();
+        let mut contact = contacts
+            .get(&peer)
+            .await?
+            .ok_or_else(|| err("Contact not found"))?;
+        contact.display_name =
+            (!display_name.trim().is_empty()).then_some(display_name.trim().to_owned());
+        contact.notes = (!notes.trim().is_empty()).then_some(notes.trim().to_owned());
+        contacts.put(&contact).await?;
+        Ok(())
+    }
+
+    pub async fn set_contact_trust(&self, address: String, trusted: bool) -> CoreResult<()> {
+        let peer = PeerAddress::parse(&address)?;
+        let trust = if trusted {
+            ContactTrust::Trusted
+        } else {
+            ContactTrust::Known
+        };
+        self.client.contacts().set_trust(&peer, trust).await?;
+        Ok(())
+    }
+
+    pub async fn set_contact_blocked(&self, address: String, blocked: bool) -> CoreResult<()> {
+        let peer = PeerAddress::parse(&address)?;
+        let contacts = self.client.contacts();
+        if blocked {
+            contacts.block(&peer).await?;
+        } else {
+            contacts.unblock(&peer).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn delete_contact(&self, address: String) -> CoreResult<()> {
+        self.client
+            .contacts()
+            .delete(&PeerAddress::parse(&address)?)
+            .await?;
+        Ok(())
     }
 }

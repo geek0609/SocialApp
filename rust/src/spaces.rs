@@ -1,5 +1,5 @@
 use super::{
-    Account, CoreResult, PeerAddress, SpaceAddress, SpaceSummary, Uuid, check_size, err, on_rt,
+    check_size, err, on_rt, Account, CoreResult, PeerAddress, SpaceAddress, SpaceSummary, Uuid,
 };
 use rsocialbox::client::{BoardChange, ChatChange, SpaceMethods};
 use rsocialbox::objects::{
@@ -127,7 +127,10 @@ fn role_permissions(
     let has = |p: SpacePermission| is_owner || admin_perms.is_some_and(|set| set.contains(&p));
     let can_post = match posting {
         SpacePosting::Everyone => role != SpaceRole::Banned,
-        SpacePosting::Members => matches!(role, SpaceRole::Owner | SpaceRole::Admin | SpaceRole::Member),
+        SpacePosting::Members => matches!(
+            role,
+            SpaceRole::Owner | SpaceRole::Admin | SpaceRole::Member
+        ),
         SpacePosting::Admins => matches!(role, SpaceRole::Owner | SpaceRole::Admin),
         SpacePosting::Owners => is_owner,
     };
@@ -174,7 +177,11 @@ impl Account {
                     false,
                     true,
                 );
-                client.chats().create_private(&host, settings).await?.to_string()
+                client
+                    .chats()
+                    .create_private(&host, settings)
+                    .await?
+                    .to_string()
             } else {
                 let space = SpaceAddress::chat(slug.trim(), &host)?;
                 let info = client
@@ -188,7 +195,11 @@ impl Account {
                 peer: addr,
                 title: title.trim().to_owned(),
                 is_group: true,
-                state: if private_space { "private_group".into() } else { "group".into() },
+                state: if private_space {
+                    "private_group".into()
+                } else {
+                    "group".into()
+                },
             })
         })
         .await
@@ -457,7 +468,11 @@ impl Account {
         .await
     }
 
-    pub async fn set_group_picture(&self, address: String, bytes: Option<Vec<u8>>) -> CoreResult<()> {
+    pub async fn set_group_picture(
+        &self,
+        address: String,
+        bytes: Option<Vec<u8>>,
+    ) -> CoreResult<()> {
         let client = self.inner.client.clone();
         on_rt(async move {
             let space = SpaceAddress::parse(&address)?;
@@ -502,7 +517,14 @@ impl Account {
                     true,
                     false,
                 );
-                (client.boards().create_private(&host, settings).await?.to_string(), 0)
+                (
+                    client
+                        .boards()
+                        .create_private(&host, settings)
+                        .await?
+                        .to_string(),
+                    0,
+                )
             } else {
                 let space = SpaceAddress::board(slug.trim(), &host)?;
                 let info = client
@@ -547,7 +569,9 @@ impl Account {
                 boards.get_state(&space).await?
             };
             let settings = state.settings.as_ref();
-            let posting = settings.map(|s| s.posting).unwrap_or(SpacePosting::Everyone);
+            let posting = settings
+                .map(|s| s.posting)
+                .unwrap_or(SpacePosting::Everyone);
             let topic = settings
                 .and_then(|s| s.property(SpacePropertyName::Topic))
                 .unwrap_or_default()
@@ -579,7 +603,11 @@ impl Account {
                 can_settings,
                 can_members,
                 can_promote,
-                join_mode: if space.is_private() { "invite".into() } else { "open".into() },
+                join_mode: if space.is_private() {
+                    "invite".into()
+                } else {
+                    "open".into()
+                },
                 posting_mode: posting.name().to_owned(),
                 topic,
                 rules,
@@ -822,7 +850,11 @@ impl Account {
         .await
     }
 
-    pub async fn set_board_picture(&self, address: String, bytes: Option<Vec<u8>>) -> CoreResult<()> {
+    pub async fn set_board_picture(
+        &self,
+        address: String,
+        bytes: Option<Vec<u8>>,
+    ) -> CoreResult<()> {
         let client = self.inner.client.clone();
         on_rt(async move {
             let space = SpaceAddress::parse(&address)?;
