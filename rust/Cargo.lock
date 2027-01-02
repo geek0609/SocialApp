@@ -2601,7 +2601,7 @@ dependencies = [
 [[package]]
 name = "rsocialbox"
 version = "1.0.0"
-source = "git+https://github.com/geek0609/rSocialbox.git?rev=7e907e34ccfa58b4c89d2c328713eb5ef792cd35#7e907e34ccfa58b4c89d2c328713eb5ef792cd35"
+source = "git+https://github.com/nosial/rSocialbox.git?rev=eef232e278d874264f2fac7f5ecb86c182b7db37#eef232e278d874264f2fac7f5ecb86c182b7db37"
 dependencies = [
  "argon2",
  "base64",
