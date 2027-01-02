@@ -2,12 +2,12 @@ package net.nosial.socialapp
 
 import android.graphics.Bitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import net.nosial.socialapp.platform.PlatformEnv
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
-import net.nosial.socialapp.platform.PlatformEnv
 import java.io.ByteArrayOutputStream
 
 @RunWith(AndroidJUnit4::class)

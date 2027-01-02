@@ -1,12 +1,5 @@
 package net.nosial.socialapp.ui.contacts
 
-import net.nosial.socialapp.ui.common.Avatar
-import net.nosial.socialapp.ui.common.EmptyView
-import net.nosial.socialapp.ui.common.ResizableSplitPane
-import net.nosial.socialapp.ui.common.SearchPill
-import net.nosial.socialapp.ui.common.TextPromptDialog
-import net.nosial.socialapp.ui.common.attempt
-
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -79,6 +72,12 @@ import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.platform.PlatformBackHandler
 import net.nosial.socialapp.theme.LocalAppUiSettings
 import net.nosial.socialapp.theme.SocialColors
+import net.nosial.socialapp.ui.common.Avatar
+import net.nosial.socialapp.ui.common.EmptyView
+import net.nosial.socialapp.ui.common.ResizableSplitPane
+import net.nosial.socialapp.ui.common.SearchPill
+import net.nosial.socialapp.ui.common.TextPromptDialog
+import net.nosial.socialapp.ui.common.attempt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -197,7 +196,12 @@ fun ContactsTab(
                     LazyColumn(modifier = Modifier.fillMaxSize()) {
                         itemsIndexed(filtered, key = { _, c -> c.address }) { idx, c ->
                             val letter = c.displayName.ifBlank { c.address }.firstOrNull()?.uppercase() ?: "#"
-                            val prevLetter = if (idx == 0) "" else (filtered[idx - 1].displayName.ifBlank { filtered[idx - 1].address }.firstOrNull()?.uppercase() ?: "#")
+                            val prevLetter = if (idx == 0) {
+                                ""
+                            } else {
+                                val prev = filtered[idx - 1]
+                                prev.displayName.ifBlank { prev.address }.firstOrNull()?.uppercase() ?: "#"
+                            }
                             if (letter != prevLetter) {
                                 Text(
                                     text = letter,
@@ -216,8 +220,18 @@ fun ContactsTab(
                                 supportingContent = { Text(c.address, color = SocialColors.TextMuted) },
                                 trailingContent = {
                                     when {
-                                        c.blocked -> Icon(Icons.Outlined.Block, "Blocked", tint = SocialColors.Danger, modifier = Modifier.size(18.dp))
-                                        c.verified -> Icon(Icons.Outlined.VerifiedUser, "Trusted", tint = SocialColors.Verified, modifier = Modifier.size(18.dp))
+                                        c.blocked -> Icon(
+                                            Icons.Outlined.Block,
+                                            "Blocked",
+                                            tint = SocialColors.Danger,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        c.verified -> Icon(
+                                            Icons.Outlined.VerifiedUser,
+                                            "Trusted",
+                                            tint = SocialColors.Verified,
+                                            modifier = Modifier.size(18.dp),
+                                        )
                                     }
                                 },
                                 modifier = Modifier.clickable { selected = c },
@@ -306,7 +320,17 @@ fun ContactsTab(
                                     tint = if (c.verified) SocialColors.Verified else SocialColors.TextMuted,
                                 )
                             },
-                            headlineContent = { Text(if (c.verified) "Trusted contact" else if (c.blocked) "Blocked" else "Known contact") },
+                            headlineContent = {
+                                Text(
+                                    if (c.verified) {
+                                        "Trusted contact"
+                                    } else if (c.blocked) {
+                                        "Blocked"
+                                    } else {
+                                        "Known contact"
+                                    },
+                                )
+                            },
                             trailingContent = { ContactActions(account, c, ::loadContacts) },
                         )
                         if (c.notes.isNotBlank()) {

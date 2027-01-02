@@ -3,11 +3,11 @@ package net.nosial.socialapp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
+import net.nosial.socialapp.model.UniffiSocialBackend
+import net.nosial.socialapp.platform.AndroidPlatformBridge
 import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
-import net.nosial.socialapp.model.UniffiSocialBackend
-import net.nosial.socialapp.platform.AndroidPlatformBridge
 import java.io.File
 
 @RunWith(AndroidJUnit4::class)

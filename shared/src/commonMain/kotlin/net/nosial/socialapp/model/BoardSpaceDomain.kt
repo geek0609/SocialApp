@@ -165,4 +165,5 @@ interface SpaceApi {
 }
 
 internal object DefaultBoardApi : BoardApi
+
 internal object DefaultSpaceApi : SpaceApi

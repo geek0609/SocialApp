@@ -175,7 +175,8 @@ private fun DeleteDriveFileDialog(file: FileItem, state: FilesDriveState) {
         title = { Text("Remove ${file.name}?") },
         text = {
             Text(
-                "Choose whether to remove only this drive entry (keeping hosted data for shared references) or permanently delete the hosted file data from ${file.host}.",
+                "Choose whether to remove only this drive entry (keeping hosted data for shared references) or " +
+                    "permanently delete the hosted file data from ${file.host}.",
                 color = SocialColors.TextMuted,
                 fontSize = 13.sp,
             )

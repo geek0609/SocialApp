@@ -1,7 +1,5 @@
 package net.nosial.socialapp.ui.chats
 
-import net.nosial.socialapp.ui.common.attempt
-
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,6 +38,7 @@ import net.nosial.socialapp.model.Conversation
 import net.nosial.socialapp.model.IceServerItem
 import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.theme.SocialColors
+import net.nosial.socialapp.ui.common.attempt
 
 @Composable
 fun CallSignalingDialog(
@@ -139,8 +138,18 @@ fun CallSignalingDialog(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(enabled = !busy && activeCallId == null, selected = !includeVideo, onClick = { includeVideo = false }, label = { Text("Audio only") })
-                    FilterChip(enabled = !busy && activeCallId == null, selected = includeVideo, onClick = { includeVideo = true }, label = { Text("Audio + Video") })
+                    FilterChip(
+                        enabled = !busy && activeCallId == null,
+                        selected = !includeVideo,
+                        onClick = { includeVideo = false },
+                        label = { Text("Audio only") },
+                    )
+                    FilterChip(
+                        enabled = !busy && activeCallId == null,
+                        selected = includeVideo,
+                        onClick = { includeVideo = true },
+                        label = { Text("Audio + Video") },
+                    )
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -165,7 +174,17 @@ fun CallSignalingDialog(
                                 }.onFailure { error = it.message }
                                 busy = false
                             }
-                        }) { Text(if (!chat.isGroup) "Ring" else if (groupCallInfo != null) "Join call" else "Start call") }
+                        }) {
+                            Text(
+                                if (!chat.isGroup) {
+                                    "Ring"
+                                } else if (groupCallInfo != null) {
+                                    "Join call"
+                                } else {
+                                    "Start call"
+                                },
+                            )
+                        }
                     } else {
                         OutlinedButton(enabled = !busy, onClick = { finish(close = false) }) {
                             Text(if (chat.isGroup) "Leave call" else "Cancel / Hang up", color = SocialColors.Danger)
@@ -188,8 +207,10 @@ fun CallSignalingDialog(
                 Text(capabilityNote, color = SocialColors.TextMuted, fontSize = 11.5.sp)
             }
         },
-        confirmButton = { TextButton(enabled = !busy, onClick = { finish(close = true) }) {
-            Text(if (activeCallId == null) "Close" else "End and close")
-        } },
+        confirmButton = {
+            TextButton(enabled = !busy, onClick = { finish(close = true) }) {
+                Text(if (activeCallId == null) "Close" else "End and close")
+            }
+        },
     )
 }

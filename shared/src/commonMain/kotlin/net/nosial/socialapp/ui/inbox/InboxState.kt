@@ -23,6 +23,14 @@ import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.ui.common.attempt
 import net.nosial.socialapp.ui.common.saveFile
 
+data class MailComposeRequest(
+    val initialLetter: Letter = Letter(),
+    val replyToId: String = "",
+    val replyAllToId: String = "",
+    val forwardOfId: String = "",
+    val forwardAttachmentCount: Int = 0,
+)
+
 internal data class UndoMoveState(
     val ids: List<String>,
     val fromFolder: String,
@@ -177,7 +185,7 @@ internal class InboxState(
         composeRequest = MailComposeRequest(
             initialLetter = Letter(
                 subject = subj,
-                body = "\n\n--- Forwarded from ${detail.from} ---\n${detail.body}",
+                body = listOf("", "", "--- Forwarded from ${detail.from} ---", detail.body).joinToString("\n"),
             ),
             forwardOfId = detail.id,
             forwardAttachmentCount = detail.attachments.size,

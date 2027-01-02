@@ -1,4 +1,5 @@
 use crate::runtime::{err, CoreResult};
+#[cfg(windows)]
 use std::path::Path;
 
 /// The key that seals the session saved in `directory`, from the system keychain. `None` when there is none and

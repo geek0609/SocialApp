@@ -187,6 +187,8 @@ internal class ChatsState(
         }
     }
 
+    private fun isComposerIdle(): Boolean = composer.isEmpty() && editingMessage == null && replyingTo == null
+
     fun selectChat(row: Conversation?) {
         if (busy) return
         if (selected?.id != row?.id) {
@@ -213,13 +215,7 @@ internal class ChatsState(
             scope.launch {
                 loadMessagesFor(row, showLoading = true)
                 val saved = attempt { account.chats.draft(row.id) }.getOrNull()
-                if (
-                    saved != null &&
-                    selected?.id == row.id &&
-                    composer.isEmpty() &&
-                    editingMessage == null &&
-                    replyingTo == null
-                ) {
+                if (saved != null && selected?.id == row.id && isComposerIdle()) {
                     composer = saved.text
                     replyingTo = messages.find { it.id == saved.reply }
                 }

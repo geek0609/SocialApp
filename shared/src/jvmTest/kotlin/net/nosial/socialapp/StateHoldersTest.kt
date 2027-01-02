@@ -28,7 +28,6 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class StateHoldersTest {
-
     @Test
     fun chatsStateFiltersAndHandlesSendFailurePreservingComposer() = runTest {
         val visibleChats = mutableListOf<String?>()

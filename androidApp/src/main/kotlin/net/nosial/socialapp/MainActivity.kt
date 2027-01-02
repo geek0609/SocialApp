@@ -53,6 +53,7 @@ class AppHolder : ViewModel() {
 
 class MainActivity : ComponentActivity() {
     private val holder by viewModels<AppHolder>()
+
     @Volatile
     private var resumed = false
 
@@ -158,7 +159,8 @@ class MainActivity : ComponentActivity() {
         val tab = intent.getIntExtra(AndroidPlatformBridge.EXTRA_TAB, -1)
         val chatId = intent.getStringExtra(AndroidPlatformBridge.EXTRA_CHAT_ID).orEmpty()
         val notifId = intent.getStringExtra(AndroidPlatformBridge.EXTRA_NOTIFICATION_ID).orEmpty()
-        if (slot.isNotBlank() || tab >= 0 || chatId.isNotBlank() || notifId.isNotBlank()) {
+        val hasRouteTarget = listOf(slot, chatId, notifId).any { it.isNotBlank() } || tab >= 0
+        if (hasRouteTarget) {
             holder.state.routeFromNotification(
                 NotificationTapTarget(
                     accountSlotId = slot,

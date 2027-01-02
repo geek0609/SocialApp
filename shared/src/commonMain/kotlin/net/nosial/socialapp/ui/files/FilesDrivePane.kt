@@ -149,8 +149,11 @@ fun FilesDrivePane(
                 },
                 title = {
                     Text(
-                        if (state.selectedIds.isNotEmpty()) "${state.selectedIds.size} selected"
-                        else breadcrumbs.lastOrNull()?.name ?: "Files",
+                        if (state.selectedIds.isNotEmpty()) {
+                            "${state.selectedIds.size} selected"
+                        } else {
+                            breadcrumbs.lastOrNull()?.name ?: "Files"
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

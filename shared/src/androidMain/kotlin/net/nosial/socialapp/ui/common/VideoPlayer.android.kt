@@ -64,6 +64,7 @@ internal actual fun VideoPlayer(bytes: ByteArray, onError: (String) -> Unit) {
             }
 
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+
             override fun surfaceDestroyed(holder: SurfaceHolder) = release()
         }
     }
@@ -98,5 +99,15 @@ internal actual fun VideoPlayer(bytes: ByteArray, onError: (String) -> Unit) {
                 playing = !playing
             }.onFailure { onError(failed) }
         },
-    ) { Text(if (playing) "Pause" else if (ready) "Play" else "Preparing video…") }
+    ) {
+        Text(
+            if (playing) {
+                "Pause"
+            } else if (ready) {
+                "Play"
+            } else {
+                "Preparing video…"
+            },
+        )
+    }
 }

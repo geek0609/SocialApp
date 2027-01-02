@@ -43,6 +43,7 @@ fun buildMarkupTree(entries: List<FlatMarkupEntry>): List<MarkupNode> {
     for (entry in entries) {
         byParent.getOrPut(entry.parentId) { ArrayList() }.add(entry)
     }
+
     fun build(parentId: Int): List<MarkupNode> {
         val list = byParent[parentId] ?: return emptyList()
         return list.map { e ->

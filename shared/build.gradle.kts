@@ -135,9 +135,11 @@ tasks.withType<Test>().configureEach {
             check(mocks.isNotBlank() && File(mocks).let { it.isFile && it.canRead() && it.length() > 0 }) {
                 "Set SOCIALBOX_E2E_DNS_MOCKS to a readable, nonempty isolated test fixture."
             }
-            check(listOf(reportDns, reportKey).all { path ->
-                path.isNotBlank() && File(path).let { it.isFile && it.canRead() && it.length() > 0 }
-            }) {
+            check(
+                listOf(reportDns, reportKey).all { path ->
+                    path.isNotBlank() && File(path).let { it.isFile && it.canRead() && it.length() > 0 }
+                },
+            ) {
                 "Set SOCIALBOX_REPORT_TEST_DNS and SOCIALBOX_REPORT_TEST_KEY_FILE for the isolated reports fixture."
             }
         }

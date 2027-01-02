@@ -334,7 +334,9 @@ internal fun MoveAccountDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    "Consequences: your verified account log, active sessions, synced contacts and settings move to the new server. Contacts receive a signed move notice, and you must save an updated .sbkey backup for the new address.",
+                    "Consequences: your verified account log, active sessions, synced contacts and settings move to " +
+                        "the new server. Contacts receive a signed move notice, and you must save an updated .sbkey " +
+                        "backup for the new address.",
                     color = SocialColors.TextMuted,
                     fontSize = 12.5.sp,
                 )
@@ -540,12 +542,11 @@ internal fun MandatoryKeyBackupDialog(
 }
 
 @Composable
-internal fun TransitionQuestionDialog(question: TransitionQuestion) {
-    val asked = question.asked
+internal fun TransitionQuestionDialog(asked: ServerQuestion, onAnswer: (String?) -> Unit) {
     val cancelLabel = if (asked.optional) "Skip" else "Cancel"
     if (asked.kind == QuestionKind.Document) {
         AlertDialog(
-            onDismissRequest = { question.answer.complete(null) },
+            onDismissRequest = { onAnswer(null) },
             title = { Text(asked.label.ifBlank { "Server document" }) },
             text = {
                 Text(
@@ -556,8 +557,8 @@ internal fun TransitionQuestionDialog(question: TransitionQuestion) {
                     fontSize = 13.sp,
                 )
             },
-            dismissButton = { TextButton(onClick = { question.answer.complete(null) }) { Text(cancelLabel) } },
-            confirmButton = { Button(onClick = { question.answer.complete("") }) { Text("Accept") } },
+            dismissButton = { TextButton(onClick = { onAnswer(null) }) { Text(cancelLabel) } },
+            confirmButton = { Button(onClick = { onAnswer("") }) { Text("Accept") } },
         )
     } else {
         TextPromptDialog(
@@ -570,8 +571,8 @@ internal fun TransitionQuestionDialog(question: TransitionQuestion) {
             confirmLabel = "Continue",
             dismissLabel = cancelLabel,
             error = if (asked.refused) "The server refused that answer. Try again." else null,
-            onDismiss = { question.answer.complete(null) },
-            onConfirm = { question.answer.complete(it) },
+            onDismiss = { onAnswer(null) },
+            onConfirm = onAnswer,
         )
     }
 }

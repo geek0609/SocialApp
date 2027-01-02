@@ -111,8 +111,11 @@ fun ResizableSplitPane(
                         .width(if (active) 2.dp else 1.dp)
                         .fillMaxHeight()
                         .background(
-                            if (active) uiSettings.accent.copy(alpha = 0.85f)
-                            else SocialColors.Divider,
+                            if (active) {
+                                uiSettings.accent.copy(alpha = 0.85f)
+                            } else {
+                                SocialColors.Divider
+                            },
                         ),
                 )
                 if (active) {

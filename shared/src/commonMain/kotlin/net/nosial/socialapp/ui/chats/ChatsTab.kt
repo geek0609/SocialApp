@@ -31,6 +31,7 @@ fun ChatsTab(
     onToast: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     val state = remember(account) {

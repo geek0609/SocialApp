@@ -1,13 +1,25 @@
 package net.nosial.socialapp
 
 import kotlinx.coroutines.runBlocking
-import net.nosial.socialapp.model.*
+import net.nosial.socialapp.model.AccountProfile
+import net.nosial.socialapp.model.AnswerQuestion
+import net.nosial.socialapp.model.ConnectionPrefs
+import net.nosial.socialapp.model.ProfileApi
+import net.nosial.socialapp.model.SocialAccount
+import net.nosial.socialapp.model.SocialBackend
+import net.nosial.socialapp.model.TrafficPart
 import net.nosial.socialapp.platform.AccountPrefs
 import net.nosial.socialapp.platform.AccountStore
 import net.nosial.socialapp.platform.DeviceKeychain
 import java.io.File
 import java.nio.file.Files
-import kotlin.test.*
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFails
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 
 private class MapKeychain : (String) -> DeviceKeychain {
     val keys = mutableMapOf<String, String>()
@@ -52,12 +64,18 @@ private class MigrationStubBackend(
     private val onResume: (ByteArray, String, String) -> SocialAccount,
 ) : SocialBackend {
     override suspend fun signIn(key: ByteArray, password: String, directory: String, dnsMocks: String, answer: AnswerQuestion, prefs: ConnectionPrefs) = error("unused")
+
     override suspend fun prepareRegistration(address: String, directory: String, dnsMocks: String, prefs: ConnectionPrefs) = error("unused")
+
     override suspend fun completeRegistration(key: ByteArray, recovery: String, directory: String, dnsMocks: String, answer: AnswerQuestion, prefs: ConnectionPrefs) = error("unused")
+
     override fun sealKey(key: ByteArray, password: String) = key
+
     override suspend fun resumeSession(bytes: ByteArray, password: String, directory: String, dnsMocks: String, prefs: ConnectionPrefs) =
         onResume(bytes, password, directory)
+
     override suspend fun probeHttps(address: String, directory: String, dnsMocks: String) = true
+
     override fun inspectPortableFile(bytes: ByteArray, password: String) = error("unused")
 }
 

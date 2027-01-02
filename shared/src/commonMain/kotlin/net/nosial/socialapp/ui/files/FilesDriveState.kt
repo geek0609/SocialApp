@@ -369,8 +369,11 @@ internal class FilesDriveState(
             runCatching { account.drive.removeEntry(file.host, file.id, deleteHostedData = deleteHostedData) }
                 .onSuccess {
                     onToast(
-                        if (deleteHostedData) "Deleted hosted data for ${file.name}"
-                        else "Removed drive entry ${file.name}",
+                        if (deleteHostedData) {
+                            "Deleted hosted data for ${file.name}"
+                        } else {
+                            "Removed drive entry ${file.name}"
+                        },
                     )
                     loadDrive()
                 }

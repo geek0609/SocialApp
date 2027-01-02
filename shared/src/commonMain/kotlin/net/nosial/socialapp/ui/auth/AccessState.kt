@@ -85,6 +85,9 @@ internal class AccessState(
     val unlockNeedsPassphrase: Boolean
         get() = activeSession.needsPassphrase()
 
+    fun shouldAutoUnlock(startInSignIn: Boolean, openSaved: Boolean): Boolean =
+        !startInSignIn && openSaved && hasSavedSession && !unlockNeedsPassphrase
+
     var mode by mutableStateOf(if (!startInSignIn && hasSavedSession) AccessMode.Unlock else AccessMode.SignIn)
     var rememberSession by mutableStateOf(true)
     var busy by mutableStateOf(false)

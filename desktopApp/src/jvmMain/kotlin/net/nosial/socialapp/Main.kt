@@ -18,9 +18,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import net.nosial.socialapp.platform.AccountStore
 import net.nosial.socialapp.platform.DesktopTrayHost
 import net.nosial.socialapp.platform.PlatformEnv
-import java.awt.Window as AwtWindow
 import java.io.File
 import javax.swing.SwingUtilities
+import java.awt.Window as AwtWindow
 
 private const val MAX_OPEN_FILE_BYTES = 16L * 1024L * 1024L
 private val SUPPORTED_OPEN_EXTS = setOf("sbkey", "sbmail", "sbchat", "sbpost")

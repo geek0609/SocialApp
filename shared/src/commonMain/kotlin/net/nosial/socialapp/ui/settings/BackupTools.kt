@@ -1,16 +1,8 @@
 package net.nosial.socialapp.ui.settings
 
-import net.nosial.socialapp.ui.common.PassphraseField
-import net.nosial.socialapp.ui.common.PortableFileInspectorHost
-import net.nosial.socialapp.ui.common.TextPromptDialog
-import net.nosial.socialapp.ui.common.attempt
-import net.nosial.socialapp.ui.common.formatBytes
-import net.nosial.socialapp.ui.common.pickFile
-
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -43,15 +35,21 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import net.nosial.socialapp.model.CheckedBackup
 import net.nosial.socialapp.PendingExternalFile
 import net.nosial.socialapp.model.BackupManifestSummary
+import net.nosial.socialapp.model.CheckedBackup
 import net.nosial.socialapp.model.HistoryArchiveItem
 import net.nosial.socialapp.model.KeyFileInspection
 import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.model.SocialBackend
 import net.nosial.socialapp.platform.PlatformEnv
 import net.nosial.socialapp.theme.SocialColors
+import net.nosial.socialapp.ui.common.PassphraseField
+import net.nosial.socialapp.ui.common.PortableFileInspectorHost
+import net.nosial.socialapp.ui.common.TextPromptDialog
+import net.nosial.socialapp.ui.common.attempt
+import net.nosial.socialapp.ui.common.formatBytes
+import net.nosial.socialapp.ui.common.pickFile
 
 @Composable
 fun ExternalFileHost(
@@ -123,7 +121,11 @@ fun ExternalFileHost(
                             Text("Key type: ${info.kind}${if (info.locked) " (locked)" else ""}", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             if (info.address.isNotBlank()) Text("Identity: ${info.address}", fontSize = 13.sp)
                             if (info.fingerprint.isNotBlank()) Text("Fingerprint: ${info.fingerprint}", fontSize = 12.sp, color = SocialColors.TextMuted)
-                            Text("To sign in with this key file, choose Sign in on the access screen and pick this .sbkey file.", fontSize = 12.sp, color = SocialColors.TextMuted)
+                            Text(
+                                "To sign in with this key file, choose Sign in on the access screen and pick this .sbkey file.",
+                                fontSize = 12.sp,
+                                color = SocialColors.TextMuted,
+                            )
                         }
                     },
                     confirmButton = { TextButton(onClick = onDone) { Text("Close") } },
@@ -257,7 +259,8 @@ fun BackupAndArchivesDialog(
             title = if (exporting) "Protect backup" else "Restore history",
             label = "Backup passphrase",
             message = when {
-                identity != null -> "This SocialDesktop archive includes your private account key and history. Choose at least 12 characters. Maximum size 32 MB."
+                identity != null ->
+                    "This SocialDesktop archive includes your private account key and history. Choose at least 12 characters. Maximum size 32 MB."
                 exporting -> "Use at least 12 characters. Anyone with the backup and passphrase can use this session."
                 else -> "Choose a .sbbackup or .sbxa file for this account. Existing records will be kept."
             },
@@ -275,8 +278,11 @@ fun BackupAndArchivesDialog(
                     attempt {
                         if (exporting) {
                             summary = null
-                            val saved = if (identity == null) onSaveBackup(account, pass)
-                            else saveArchive("sbxa") { account.backups.writeDesktopBackup(it, identity, keyPassword.orEmpty(), pass) }
+                            val saved = if (identity == null) {
+                                onSaveBackup(account, pass)
+                            } else {
+                                saveArchive("sbxa") { account.backups.writeDesktopBackup(it, identity, keyPassword.orEmpty(), pass) }
+                            }
                             if (saved == null) return@attempt
                             summary = saved
                             onToast("Backup saved")
@@ -307,7 +313,10 @@ fun BackupAndArchivesDialog(
                 error?.let { Text(it, color = SocialColors.Danger, fontSize = 13.sp) }
 
                 Text("Save your session, local history and embedded files in an encrypted .sbbackup file.", fontSize = 13.sp)
-                Button(enabled = !busy, onClick = { error = null; exporting = true }) { Text("Export full backup") }
+                Button(enabled = !busy, onClick = {
+                    error = null
+                    exporting = true
+                }) { Text("Export full backup") }
                 OutlinedButton(enabled = !busy, onClick = {
                     busy = true
                     error = null
@@ -325,7 +334,10 @@ fun BackupAndArchivesDialog(
                         busy = false
                     }
                 }) { Text("Export for SocialDesktop") }
-                OutlinedButton(enabled = !busy, onClick = { error = null; restoring = true }) { Text("Restore history") }
+                OutlinedButton(enabled = !busy, onClick = {
+                    error = null
+                    restoring = true
+                }) { Text("Restore history") }
                 summary?.let { s ->
                     Card(colors = CardDefaults.cardColors(containerColor = SocialColors.CardBg)) {
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

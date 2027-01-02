@@ -84,12 +84,15 @@ internal fun ChatListPane(
                     if (tab == "Discover") state.searchGroups()
                 },
             )
-            if (syncStatus != null && (!syncStatus.connected || syncStatus.pendingOutbox > 0 || syncStatus.directGapDays > 0)) {
-                SyncStatusBanner(
-                    syncStatus = syncStatus,
-                    onRetryOutbox = onRetryOutbox,
-                    onReconcileHistory = onReconcileHistory,
-                )
+            if (syncStatus != null) {
+                val needsAttention = !syncStatus.connected || syncStatus.pendingOutbox > 0 || syncStatus.directGapDays > 0
+                if (needsAttention) {
+                    SyncStatusBanner(
+                        syncStatus = syncStatus,
+                        onRetryOutbox = onRetryOutbox,
+                        onReconcileHistory = onReconcileHistory,
+                    )
+                }
             }
             state.error?.let { errMsg ->
                 Surface(

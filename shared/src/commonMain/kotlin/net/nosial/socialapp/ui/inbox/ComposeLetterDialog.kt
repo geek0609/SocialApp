@@ -57,14 +57,6 @@ import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.theme.SocialColors
 import net.nosial.socialapp.ui.common.formatBytes
 
-data class MailComposeRequest(
-    val initialLetter: Letter = Letter(),
-    val replyToId: String = "",
-    val replyAllToId: String = "",
-    val forwardOfId: String = "",
-    val forwardAttachmentCount: Int = 0,
-)
-
 @Composable
 fun ComposeLetterDialog(
     account: SocialAccount,

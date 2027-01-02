@@ -1,5 +1,8 @@
 package net.nosial.socialapp
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.platform.DeviceKeychain
 import net.nosial.socialapp.platform.DeviceSession
@@ -8,18 +11,21 @@ import java.lang.reflect.Proxy
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlin.test.*
-import kotlinx.coroutines.*
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class DeviceSessionConcurrencyTest {
     private val entered = CountDownLatch(1)
     private val release = CountDownLatch(1)
+
     // Pause the export between reading the current session and writing its replacement.
     private val account = Proxy.newProxyInstance(
         SocialAccount::class.java.classLoader,
         arrayOf(SocialAccount::class.java),
     ) { _, method, _ ->
-        when(method.name) {
+        when (method.name) {
             "saveSession" -> {
                 entered.countDown()
                 check(release.await(15, TimeUnit.SECONDS))

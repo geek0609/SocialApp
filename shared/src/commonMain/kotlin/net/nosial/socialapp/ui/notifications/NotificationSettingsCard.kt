@@ -205,8 +205,11 @@ fun NotificationSettingsCard(
                                 onClick = {
                                     val started = PlatformNotifications.registerPushDistributor(dist, slotId)
                                     onToast(
-                                        if (started) "Requested push endpoint from $dist"
-                                        else "Could not contact distributor $dist",
+                                        if (started) {
+                                            "Requested push endpoint from $dist"
+                                        } else {
+                                            "Could not contact distributor $dist"
+                                        },
                                     )
                                 },
                             ) { Text("Use $dist") }

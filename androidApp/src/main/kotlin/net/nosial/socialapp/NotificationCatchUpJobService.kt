@@ -27,6 +27,7 @@ import net.nosial.socialapp.platform.PlatformNotifications
  */
 class NotificationCatchUpJobService : JobService() {
     private var runningJob: Job? = null
+
     @Volatile
     private var stopped = false
 

@@ -500,6 +500,7 @@ class LiveBridgeE2eTest {
             val reg = backend.prepareRegistration(address, root.path, dns)
             val account = backend.completeRegistration(reg.key, reg.recovery, root.path, dns, ::acceptDefaultChallenges)
             account.profile.setDiscoverable(true)
+
             suspend fun bio() = account.profile.values().single { it.field == "Biography" }
             account.profile.saveValue(bio(), "Testing profile", "Private")
             assertEquals("Private", bio().visibility)
@@ -527,6 +528,7 @@ class LiveBridgeE2eTest {
             val stamp = System.currentTimeMillis()
             val a = "carda$stamp@coffee.com"
             val b = "cardb$stamp@coffee.com"
+
             fun dir(name: String) = root.resolve(name).apply { mkdirs() }.absolutePath
             val aliceDir = dir("alice")
             val bobDir = dir("bob")
@@ -1372,6 +1374,7 @@ class LiveBridgeE2eTest {
             val stage = tempRoot.resolve("staging").apply { mkdirs() }
             checkDesktopRestore(tempRoot, pass, dnsMocks, alice, bob, sealedAliceKey, bobReg.key, chat.id, bobChat.id)
             alice.backups.writeBackupFile(bundle.absolutePath, pass)
+
             fun openBackup(password: String) = backend.openBackupFile(bundle.absolutePath, stage.absolutePath, password)
             assertFails { openBackup("wrong password").close() }
             val saved = bundle.readBytes()
@@ -1486,19 +1489,23 @@ class LiveBridgeE2eTest {
 
     private fun makeHostKeyBytes(domain: String, privateKey: String): ByteArray {
         val out = ByteArrayOutputStream()
+
         fun writeU16(v: Int) {
             out.write((v ushr 8) and 0xFF)
             out.write(v and 0xFF)
         }
+
         fun writeU32(v: Int) {
             out.write((v ushr 24) and 0xFF)
             out.write((v ushr 16) and 0xFF)
             out.write((v ushr 8) and 0xFF)
             out.write(v and 0xFF)
         }
+
         fun writeU64(v: Long) {
             for (shift in 56 downTo 0 step 8) out.write(((v ushr shift) and 0xFF).toInt())
         }
+
         fun writeMsgPackStr(buf: ByteArrayOutputStream, s: String) {
             val b = s.encodeToByteArray()
             if (b.size <= 31) {
@@ -1559,6 +1566,7 @@ class LiveBridgeE2eTest {
     private fun makeTinyPng(): ByteArray {
         fun chunk(type: String, data: ByteArray): ByteArray {
             val out = ByteArrayOutputStream()
+
             fun writeInt(v: Int) {
                 out.write((v ushr 24) and 0xFF)
                 out.write((v ushr 16) and 0xFF)

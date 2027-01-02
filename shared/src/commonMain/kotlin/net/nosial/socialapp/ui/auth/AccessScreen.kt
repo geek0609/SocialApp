@@ -75,6 +75,7 @@ fun AccessScreen(
 ) {
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     val accent = LocalAppUiSettings.current.accent
@@ -118,7 +119,7 @@ fun AccessScreen(
     }
 
     LaunchedEffect(state.activeSession, state.selectedSlotId, startInSignIn) {
-        if (!startInSignIn && openSaved && state.hasSavedSession && !state.unlockNeedsPassphrase) {
+        if (state.shouldAutoUnlock(startInSignIn, openSaved)) {
             state.doUnlock()
         }
     }

@@ -231,8 +231,11 @@ internal fun ChatDialogsHost(
                             leadingContent = { Avatar(dest.title, isGroup = dest.isGroup, size = 34.dp) },
                             headlineContent = { Text(dest.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             modifier = Modifier.clickable {
-                                if (fromChat != null) state.forwardMessage(fromChat, msg, dest)
-                                else state.forwardTargetMsg = null
+                                if (fromChat != null) {
+                                    state.forwardMessage(fromChat, msg, dest)
+                                } else {
+                                    state.forwardTargetMsg = null
+                                }
                             },
                         )
                     }
@@ -267,8 +270,11 @@ internal fun ChatDialogsHost(
                                 trailingContent = {
                                     IconButton(onClick = {
                                         if (chat != null) {
-                                            if (att.kind == "image") state.viewerImage = chat to att
-                                            else state.saveAttachment(chat, att)
+                                            if (att.kind == "image") {
+                                                state.viewerImage = chat to att
+                                            } else {
+                                                state.saveAttachment(chat, att)
+                                            }
                                         }
                                     }) {
                                         Icon(Icons.Outlined.Download, "Open or save")
@@ -534,7 +540,10 @@ private fun ChatInfoDialog(state: ChatsState, chat: Conversation) {
                 TextButton(onClick = { state.toggleMuteFor(chat) }) {
                     Text(if (state.selectedChatMuted) "Unmute" else "Mute")
                 }
-                TextButton(onClick = { state.infoChat = null; state.exportTarget = chat }) {
+                TextButton(onClick = {
+                    state.infoChat = null
+                    state.exportTarget = chat
+                }) {
                     Text("Export")
                 }
                 if (chat.isGroup) {

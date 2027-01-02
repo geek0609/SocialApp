@@ -4,10 +4,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -209,12 +207,18 @@ fun SpaceManagementDialog(
                                                     scope.launch {
                                                         busy = true
                                                         attempt {
-                                                            if (isGroup) account.spaces.setGroupMemberRole(address, m.address, nextRole)
-                                                            else account.spaces.setBoardMemberRole(address, m.address, nextRole)
+                                                            if (isGroup) {
+                                                                account.spaces.setGroupMemberRole(address, m.address, nextRole)
+                                                            } else {
+                                                                account.spaces.setBoardMemberRole(address, m.address, nextRole)
+                                                            }
                                                         }.onSuccess {
                                                             onToast("Updated ${m.address} to $nextRole")
                                                             reload()
-                                                        }.onFailure { error = it.message; busy = false }
+                                                        }.onFailure {
+                                                            error = it.message
+                                                            busy = false
+                                                        }
                                                     }
                                                 }) { Text(if (m.role == "admin") "Demote" else "Promote") }
                                             }
@@ -224,12 +228,18 @@ fun SpaceManagementDialog(
                                                     scope.launch {
                                                         busy = true
                                                         attempt {
-                                                            if (isGroup) account.spaces.moderateGroupMember(address, m.address, banAct)
-                                                            else account.spaces.moderateBoardMember(address, m.address, banAct)
+                                                            if (isGroup) {
+                                                                account.spaces.moderateGroupMember(address, m.address, banAct)
+                                                            } else {
+                                                                account.spaces.moderateBoardMember(address, m.address, banAct)
+                                                            }
                                                         }.onSuccess {
                                                             onToast("${banAct.replaceFirstChar { it.uppercase() }}ned ${m.address}")
                                                             reload()
-                                                        }.onFailure { error = it.message; busy = false }
+                                                        }.onFailure {
+                                                            error = it.message
+                                                            busy = false
+                                                        }
                                                     }
                                                 }) { Text(if (m.banned) "Unban" else "Ban", color = SocialColors.Danger) }
                                             }
@@ -260,13 +270,19 @@ fun SpaceManagementDialog(
                                         scope.launch {
                                             busy = true
                                             attempt {
-                                                if (isGroup) account.spaces.inviteToGroup(address, peer, inviteRole)
-                                                else account.spaces.inviteToBoard(address, peer, inviteRole)
+                                                if (isGroup) {
+                                                    account.spaces.inviteToGroup(address, peer, inviteRole)
+                                                } else {
+                                                    account.spaces.inviteToBoard(address, peer, inviteRole)
+                                                }
                                             }.onSuccess {
                                                 inviteAddr = ""
                                                 onToast("Invited $peer")
                                                 reload()
-                                            }.onFailure { error = it.message; busy = false }
+                                            }.onFailure {
+                                                error = it.message
+                                                busy = false
+                                            }
                                         }
                                     },
                                 ) { Text("Send invitation") }
@@ -288,16 +304,28 @@ fun SpaceManagementDialog(
                                                     scope.launch {
                                                         busy = true
                                                         attempt { account.spaces.answerGroupJoinRequest(address, jr.address, true) }
-                                                            .onSuccess { onToast("Approved ${jr.address}"); reload() }
-                                                            .onFailure { error = it.message; busy = false }
+                                                            .onSuccess {
+                                                                onToast("Approved ${jr.address}")
+                                                                reload()
+                                                            }
+                                                            .onFailure {
+                                                                error = it.message
+                                                                busy = false
+                                                            }
                                                     }
                                                 }) { Text("Approve") }
                                                 TextButton(enabled = !busy, onClick = {
                                                     scope.launch {
                                                         busy = true
                                                         attempt { account.spaces.answerGroupJoinRequest(address, jr.address, false) }
-                                                            .onSuccess { onToast("Rejected ${jr.address}"); reload() }
-                                                            .onFailure { error = it.message; busy = false }
+                                                            .onSuccess {
+                                                                onToast("Rejected ${jr.address}")
+                                                                reload()
+                                                            }
+                                                            .onFailure {
+                                                                error = it.message
+                                                                busy = false
+                                                            }
                                                     }
                                                 }) { Text("Reject", color = SocialColors.Danger) }
                                             }
@@ -339,7 +367,10 @@ fun SpaceManagementDialog(
                                             }.onSuccess {
                                                 onToast("Saved settings")
                                                 reload()
-                                            }.onFailure { error = it.message; busy = false }
+                                            }.onFailure {
+                                                error = it.message
+                                                busy = false
+                                            }
                                         }
                                     }) { Text("Save settings") }
                                     OutlinedButton(enabled = !busy, onClick = {
@@ -347,12 +378,18 @@ fun SpaceManagementDialog(
                                             val file = pickFile("Choose picture") { error = it } ?: return@launch
                                             busy = true
                                             attempt {
-                                                if (isGroup) account.spaces.setGroupPicture(address, file.bytes)
-                                                else account.spaces.setBoardPicture(address, file.bytes)
+                                                if (isGroup) {
+                                                    account.spaces.setGroupPicture(address, file.bytes)
+                                                } else {
+                                                    account.spaces.setBoardPicture(address, file.bytes)
+                                                }
                                             }.onSuccess {
                                                 onToast("Updated picture")
                                                 reload()
-                                            }.onFailure { error = it.message; busy = false }
+                                            }.onFailure {
+                                                error = it.message
+                                                busy = false
+                                            }
                                         }
                                     }) { Text("Set picture") }
                                 }
@@ -376,12 +413,21 @@ fun SpaceManagementDialog(
                                                 onToast(if (isGroup) "Group deleted" else "Board deleted")
                                                 onDeleted()
                                                 onDismiss()
-                                            }.onFailure { error = it.message; busy = false }
+                                            }.onFailure {
+                                                error = it.message
+                                                busy = false
+                                            }
                                         }
                                     }
                                 }) {
                                     Text(
-                                        if (confirmDelete) "Confirm permanent deletion" else if (isGroup) "Delete group" else "Delete board",
+                                        if (confirmDelete) {
+                                            "Confirm permanent deletion"
+                                        } else if (isGroup) {
+                                            "Delete group"
+                                        } else {
+                                            "Delete board"
+                                        },
                                         color = SocialColors.Danger,
                                     )
                                 }

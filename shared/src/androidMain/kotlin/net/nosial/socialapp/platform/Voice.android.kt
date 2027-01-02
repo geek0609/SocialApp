@@ -65,7 +65,9 @@ internal actual suspend fun recordVoice(
 
 internal class MemoryMedia(private val bytes: ByteArray) : MediaDataSource() {
     override fun getSize() = bytes.size.toLong()
+
     override fun close() = Unit
+
     override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
         if (size == 0) return 0
         if (position < 0 || position >= bytes.size) return -1

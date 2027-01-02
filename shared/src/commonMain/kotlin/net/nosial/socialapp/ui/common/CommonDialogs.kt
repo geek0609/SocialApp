@@ -71,7 +71,9 @@ fun TextPromptDialog(
 ) {
     val state = remember(initial, obscure) { TextFieldState(initial) }
     val confirmation = remember(initial, obscure) { TextFieldState() }
+
     fun ready() = !busy && state.text.length >= minLength && (confirmFieldLabel == null || confirmation.matches(state))
+
     fun submit() {
         if (ready()) onConfirm(state.text.toString())
     }
@@ -193,8 +195,11 @@ fun PortableFileInspectorHost(
     var passphraseError by remember { mutableStateOf<String?>(null) }
 
     suspend fun open(bytes: ByteArray, passphrase: String) =
-        if (account != null) account.backups.verifyPortableFile(bytes, passphrase)
-        else withContext(Dispatchers.Default) { backend.inspectPortableFile(bytes, passphrase) }
+        if (account != null) {
+            account.backups.verifyPortableFile(bytes, passphrase)
+        } else {
+            withContext(Dispatchers.Default) { backend.inspectPortableFile(bytes, passphrase) }
+        }
 
     LaunchedEffect(pendingBytes) {
         opening?.cancel()

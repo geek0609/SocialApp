@@ -10,7 +10,6 @@ import net.nosial.socialapp.model.NotificationActionItem
 import net.nosial.socialapp.model.NotificationItem
 import net.nosial.socialapp.model.NotificationStackItem
 import net.nosial.socialapp.model.SocialAccount
-import net.nosial.socialapp.platform.NotificationPermissionState
 import net.nosial.socialapp.platform.PlatformNotifications
 
 @Stable

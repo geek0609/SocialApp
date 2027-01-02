@@ -1,12 +1,12 @@
 package net.nosial.socialapp
 
-import java.io.ByteArrayInputStream
-import javax.sound.sampled.AudioSystem
 import kotlinx.coroutines.runBlocking
 import net.nosial.socialapp.platform.VOICE_MAX_SECONDS
 import net.nosial.socialapp.platform.VOICE_RATE
 import net.nosial.socialapp.platform.captureWave
 import net.nosial.socialapp.ui.common.videoSuffix
+import java.io.ByteArrayInputStream
+import javax.sound.sampled.AudioSystem
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails

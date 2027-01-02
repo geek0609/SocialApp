@@ -1,14 +1,5 @@
 package net.nosial.socialapp
 
-import net.nosial.socialapp.model.ServerQuestion
-import net.nosial.socialapp.model.QuestionKind
-import net.nosial.socialapp.model.AnswerQuestion
-import net.nosial.socialapp.platform.DeviceKeychain
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onLast
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.hasText
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
@@ -22,28 +13,87 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
-import net.nosial.socialapp.model.*
+import net.nosial.socialapp.model.AccountDelta
+import net.nosial.socialapp.model.AccountTransitionResult
+import net.nosial.socialapp.model.ActiveCallInfo
+import net.nosial.socialapp.model.AdminApi
+import net.nosial.socialapp.model.AdminReportDetailRow
+import net.nosial.socialapp.model.AdminReportRow
+import net.nosial.socialapp.model.AdminServerSummary
+import net.nosial.socialapp.model.AnswerQuestion
+import net.nosial.socialapp.model.BackupApi
+import net.nosial.socialapp.model.BackupManifestSummary
+import net.nosial.socialapp.model.BoardApi
+import net.nosial.socialapp.model.BoardPost
+import net.nosial.socialapp.model.BotApi
+import net.nosial.socialapp.model.BotCommandItem
+import net.nosial.socialapp.model.BotDetail
+import net.nosial.socialapp.model.CallApi
+import net.nosial.socialapp.model.ChatApi
+import net.nosial.socialapp.model.ChatExport
+import net.nosial.socialapp.model.ChatMessage
+import net.nosial.socialapp.model.ContactAccess
+import net.nosial.socialapp.model.ContactApi
+import net.nosial.socialapp.model.ContactItem
+import net.nosial.socialapp.model.Conversation
+import net.nosial.socialapp.model.DeliveryOutcome
+import net.nosial.socialapp.model.DriveApi
+import net.nosial.socialapp.model.FileItem
+import net.nosial.socialapp.model.FlatMarkupEntry
+import net.nosial.socialapp.model.HistoryArchiveItem
+import net.nosial.socialapp.model.HistoryPage
+import net.nosial.socialapp.model.HostKeyChangeInfo
+import net.nosial.socialapp.model.IceServerItem
+import net.nosial.socialapp.model.KeyFileInspection
+import net.nosial.socialapp.model.Letter
+import net.nosial.socialapp.model.MailApi
+import net.nosial.socialapp.model.MailFolderItem
+import net.nosial.socialapp.model.MarkupAttr
+import net.nosial.socialapp.model.MarkupNode
+import net.nosial.socialapp.model.NotificationActionItem
+import net.nosial.socialapp.model.NotificationApi
+import net.nosial.socialapp.model.NotificationItem
+import net.nosial.socialapp.model.NotificationStackItem
+import net.nosial.socialapp.model.PendingLinkHandle
+import net.nosial.socialapp.model.PortablePreview
+import net.nosial.socialapp.model.ProfileApi
+import net.nosial.socialapp.model.QuestionKind
+import net.nosial.socialapp.model.ServerProbeInfo
+import net.nosial.socialapp.model.ServerQuestion
+import net.nosial.socialapp.model.SocialAccount
+import net.nosial.socialapp.model.SocialBackend
+import net.nosial.socialapp.model.SpaceApi
+import net.nosial.socialapp.model.SpaceMemberItem
+import net.nosial.socialapp.model.SpaceRoleInfo
+import net.nosial.socialapp.model.SpaceSummary
+import net.nosial.socialapp.model.SyncStatus
+import net.nosial.socialapp.model.buildMarkupTree
 import net.nosial.socialapp.platform.AccountPrefs
 import net.nosial.socialapp.platform.AccountStore
 import net.nosial.socialapp.platform.DeviceSession
@@ -53,11 +103,11 @@ import net.nosial.socialapp.platform.PlatformEnv
 import net.nosial.socialapp.theme.AppUiSettings
 import net.nosial.socialapp.theme.SocialAppTheme
 import net.nosial.socialapp.ui.auth.AccessScreen
-import net.nosial.socialapp.ui.common.MediaCache
 import net.nosial.socialapp.ui.chats.gaps
-import net.nosial.socialapp.ui.more.MoreTab
+import net.nosial.socialapp.ui.common.MediaCache
 import net.nosial.socialapp.ui.common.PortableFileInspectorHost
 import net.nosial.socialapp.ui.common.TextPromptDialog
+import net.nosial.socialapp.ui.more.MoreTab
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.nio.file.Files
@@ -819,7 +869,10 @@ class SocialAppUiTest {
             val session = DeviceSession(directory.path, keychain)
             androidx.compose.ui.test.v2.runComposeUiTest {
                 var done = false
-                register(session, FakeBackend(), onDone = { assertEquals(null, it); done = true })
+                register(session, FakeBackend(), onDone = {
+                    assertEquals(null, it)
+                    done = true
+                })
                 onNodeWithText("Device passphrase (12+ characters)").assertDoesNotExist()
                 // The key file's passphrase may be left out, but has to be confirmed when there is one
                 onNodeWithText("Save .sbkey").assertIsEnabled()
@@ -862,7 +915,10 @@ class SocialAppUiTest {
     fun registrationWithoutAKeychainConfirmsThePassphrase() = withSession { session ->
         runComposeUiTest {
             var done = false
-            register(session, FakeBackend(), onDone = { assertEquals(null, it); done = true }) {
+            register(session, FakeBackend(), onDone = {
+                assertEquals(null, it)
+                done = true
+            }) {
                 waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Confirm passphrase").fetchSemanticsNodes().isNotEmpty() }
                 onNodeWithText("Device passphrase (12+ characters)").performTextInput("correct-horse")
                 onNodeWithText("Continue").assertIsNotEnabled()
@@ -1303,8 +1359,10 @@ class SocialAppUiTest {
             override val code: String = "sblink:coffee.com:test-mailbox"
             override val safetyCode: String = "1234-5678-9012"
             override val createdAtMs: Long = System.currentTimeMillis()
+
             override suspend fun pollAndConnect(answer: AnswerQuestion): SocialAccount? =
                 if (pollReady) linkedTarget else null
+
             override suspend fun cancel() {
                 cancelledHandle = true
             }
@@ -1351,7 +1409,10 @@ class SocialAppUiTest {
                             directory = session.directoryPath(),
                             onAccountTransitioned = { transitioned = it },
                             onPickFile = { _, _ -> PickedFile("alice.sbkey", "key-bytes".encodeToByteArray()) },
-                            onSaveFile = { name, _ -> savedBackupName = name; "/tmp/$name" },
+                            onSaveFile = { name, _ ->
+                                savedBackupName = name
+                                "/tmp/$name"
+                            },
                             onToast = {},
                         )
                     }
@@ -1486,7 +1547,10 @@ class SocialAppUiTest {
                         onPickFilePath = {
                             net.nosial.socialapp.platform.PickedFilePath("report.pdf", upload.path, 100L, true)
                         },
-                        onSaveFileFromPath = { _, path -> savedPath = path; null },
+                        onSaveFileFromPath = { _, path ->
+                            savedPath = path
+                            null
+                        },
                         onToast = {},
                     )
                 }
@@ -1563,15 +1627,18 @@ class SocialAppUiTest {
         val fake = object : SocialAccount by base {
             override val mail: MailApi = object : MailApi by base.mail {
                 override suspend fun drafts() = savedDrafts.toList()
+
                 override suspend fun saveDraft(letter: Letter): String {
                     val id = letter.id.ifBlank { "draft-${savedDrafts.size + 1}" }
                     savedDrafts.removeAll { it.id == id }
                     savedDrafts += letter.copy(id = id)
                     return id
                 }
+
                 override suspend fun deleteDraft(id: String) {
                     savedDrafts.removeAll { it.id == id }
                 }
+
                 override suspend fun sendLetter(
                     letter: Letter,
                     replyAllTo: String,
@@ -1589,7 +1656,9 @@ class SocialAppUiTest {
                         )
                     }
                 }
+
                 override suspend fun folders() = customFolders.toList()
+
                 override suspend fun createFolder(name: String, parentId: String): MailFolderItem {
                     val item = MailFolderItem("mf-${customFolders.size + 1}", name, parentId, false)
                     customFolders += item
@@ -1642,6 +1711,7 @@ class SocialAppUiTest {
                 override suspend fun list() = listOf(
                     ContactItem(address = "bob@coffee.com", displayName = "Bob", notes = "", trust = "Trusted", verified = true, blocked = false),
                 )
+
                 override suspend fun access(address: String) = ContactAccess(
                     fingerprint = "1111222233334444",
                     previousAddresses = emptyList(),
@@ -1653,6 +1723,7 @@ class SocialAppUiTest {
                     keyChanged = !acceptedKeyChange,
                     compromisedSessions = 1,
                 )
+
                 override suspend fun acceptKeyChange(address: String) {
                     acceptedKeyChange = true
                 }
@@ -1662,6 +1733,7 @@ class SocialAppUiTest {
                     Conversation("direct-1", "bob@coffee.com", "Bob", false, "Open"),
                     Conversation("direct-2", "carol@coffee.com", "Carol", false, "Open"),
                 )
+
                 override suspend fun directHistoryPage(id: String, beforeIndex: Long, limit: Int): HistoryPage {
                     val end = if (beforeIndex <= 0L) totalMsgs else beforeIndex.toInt()
                     val start = (end - limit).coerceAtLeast(0)
@@ -1670,6 +1742,7 @@ class SocialAppUiTest {
                     }
                     return HistoryPage(slice, start.toLong())
                 }
+
                 override suspend fun forwardMessage(fromChat: String, messageId: String, toChat: String) {
                     forwardedTo = "$fromChat:$messageId->$toChat"
                 }
@@ -1747,9 +1820,11 @@ class SocialAppUiTest {
                         SpaceMemberItem("bob@coffee.com", "member"),
                     ),
                 )
+
                 override suspend fun setGroupMemberRole(address: String, peer: String, role: String) {
                     promotedPeer = "$peer:$role"
                 }
+
                 override suspend fun setGroupProperty(address: String, name: String, value: String) {
                     if (name == "topic") savedTopic = value
                 }
@@ -1797,7 +1872,10 @@ class SocialAppUiTest {
                         assertContentEquals(clip, it)
                         if (++sent == 1) error("Network unavailable")
                     },
-                    capture = { _, tick -> tick(2); clip },
+                    capture = { _, tick ->
+                        tick(2)
+                        clip
+                    },
                     play = { heard = it.contentEquals(clip) },
                 )
             }
@@ -1869,6 +1947,7 @@ class SocialAppUiTest {
                 override suspend fun listHistoryArchives() = listOf(
                     HistoryArchiveItem("inbox", "inbox.sba", 2048L, 1),
                 )
+
                 override suspend fun exportFullBackup(targetDir: String, password: String): BackupManifestSummary {
                     exportedFull = true
                     return BackupManifestSummary(targetDir, true, listOf("inbox.sba"), 4096L, "Includes local archives")
@@ -1878,10 +1957,12 @@ class SocialAppUiTest {
                 override suspend fun iceServers() = listOf(
                     IceServerItem(listOf("stun:coffee.com:3478"), "", "", 0L),
                 )
+
                 override suspend fun ring(chatId: String, media: List<String>): String {
                     rangCall = true
                     return "call-1234567890"
                 }
+
                 override suspend fun signalDirect(chatId: String, callId: String, kind: String, sdpOrCandidate: String) {
                     if (kind == "cancel") cancelledCall = true
                 }
@@ -1896,19 +1977,23 @@ class SocialAppUiTest {
                     keyFingerprints = listOf("abcd1234"),
                     rawKeys = listOf("rawkey1"),
                 )
+
                 override suspend fun setCommands(address: String, commands: List<BotCommandItem>) {
                     savedBotCmd = commands.lastOrNull()?.command
                 }
             }
             override val admin: AdminApi = object : AdminApi by base.admin {
                 override suspend fun isAvailable() = true
+
                 override suspend fun listReports(page: Int) = listOf(
                     AdminReportRow("report:link:fixture", 1, listOf("spam")),
                 )
+
                 override suspend fun getReportEntries(subject: String): List<AdminReportDetailRow> {
                     check(subject == "report:link:fixture")
                     return listOf(AdminReportDetailRow("user@coffee.com", "spam", "Repeated links"))
                 }
+
                 override suspend fun serverSummary() = AdminServerSummary(
                     domain = "coffee.com",
                     version = "0.5.0",
@@ -1918,6 +2003,7 @@ class SocialAppUiTest {
                     capabilities = listOf("inbox", "direct_chats"),
                     administrators = listOf("keeper@coffee.com"),
                 )
+
                 override suspend fun announce(title: String, text: String): Boolean {
                     confirmedAnnounce = title == "Maintenance" && text == "Soon"
                     return true

@@ -71,6 +71,7 @@ internal fun AccountSecurityDialogs(
     onToast: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
 

@@ -356,8 +356,11 @@ private fun ConnectionPreferencesCard(
                                 account.security.setProxyRemote(enabled)
                                 onPrefsChange(prefs.copy(proxyRemote = enabled))
                                 onToast(
-                                    if (enabled) "Remote connections routed via home server"
-                                    else "Direct remote connections enabled",
+                                    if (enabled) {
+                                        "Remote connections routed via home server"
+                                    } else {
+                                        "Direct remote connections enabled"
+                                    },
                                 )
                             },
                         )

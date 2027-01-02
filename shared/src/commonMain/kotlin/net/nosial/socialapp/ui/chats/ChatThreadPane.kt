@@ -155,7 +155,10 @@ internal fun ChatThreadPane(
                     label = { Text("Search loaded messages") },
                     modifier = Modifier.fillMaxWidth(),
                     trailingIcon = {
-                        TextButton(onClick = { searching = false; query = "" }) { Text("Done") }
+                        TextButton(onClick = {
+                            searching = false
+                            query = ""
+                        }) { Text("Done") }
                     },
                 )
             }
@@ -226,7 +229,10 @@ internal fun ChatThreadPane(
                                     },
                                     onReact = { emoji -> state.react(chat, msg.id, emoji) },
                                     onOpenImage = { att -> state.viewerImage = chat to att },
-                                    onPlayVideo = { att -> state.playingId = null; state.video = att },
+                                    onPlayVideo = { att ->
+                                        state.playingId = null
+                                        state.video = att
+                                    },
                                     playingId = state.playingId,
                                     onPlayAudio = { id -> state.playingId = if (id == state.playingId) null else id },
                                     onSaveAttachment = { att -> state.saveAttachment(chat, att) },
@@ -235,7 +241,8 @@ internal fun ChatThreadPane(
                                     onPressButton = { action -> state.pressBotButton(chat, msg, action) },
                                 )
                             }
-                            if ((chat.isGroup && state.historyBefore > 1) || (!chat.isGroup && state.historyBefore > 0)) {
+                            val hasOlderHistory = state.historyBefore > if (chat.isGroup) 1L else 0L
+                            if (hasOlderHistory) {
                                 item {
                                     TextButton(
                                         enabled = !state.paging,
@@ -324,16 +331,25 @@ private fun ChatThreadTopBar(
                 ) {
                     DropdownMenuItem(
                         text = { Text(if (chat.id in state.pins) "Unpin chat" else "Pin chat") },
-                        onClick = { overflowOpen = false; state.togglePin(chat) },
+                        onClick = {
+                            overflowOpen = false
+                            state.togglePin(chat)
+                        },
                     )
                     DropdownMenuItem(
                         text = { Text("Search messages") },
-                        onClick = { overflowOpen = false; onStartSearch() },
+                        onClick = {
+                            overflowOpen = false
+                            onStartSearch()
+                        },
                     )
                     if (state.editingMessage == null) {
                         DropdownMenuItem(
                             text = { Text("Sync draft") },
-                            onClick = { overflowOpen = false; state.syncDraft(chat) },
+                            onClick = {
+                                overflowOpen = false
+                                state.syncDraft(chat)
+                            },
                         )
                     }
                     if (!chat.isGroup) {
@@ -341,31 +357,49 @@ private fun ChatThreadTopBar(
                         if (lastReceived != null) {
                             DropdownMenuItem(
                                 text = { Text("Send read receipt") },
-                                onClick = { overflowOpen = false; state.sendReadReceipt(chat, lastReceived.id) },
+                                onClick = {
+                                    overflowOpen = false
+                                    state.sendReadReceipt(chat, lastReceived.id)
+                                },
                             )
                         }
                         DropdownMenuItem(
                             text = { Text("Previous chats") },
-                            onClick = { overflowOpen = false; state.openPeerHistory(chat) },
+                            onClick = {
+                                overflowOpen = false
+                                state.openPeerHistory(chat)
+                            },
                         )
                         DropdownMenuItem(
                             text = { Text("Close direct chat") },
-                            onClick = { overflowOpen = false; state.closing = chat },
+                            onClick = {
+                                overflowOpen = false
+                                state.closing = chat
+                            },
                         )
                     }
                     DropdownMenuItem(
                         text = { Text("Shared files & media") },
-                        onClick = { overflowOpen = false; state.openSharedFiles(chat) },
+                        onClick = {
+                            overflowOpen = false
+                            state.openSharedFiles(chat)
+                        },
                     )
                     if (chat.isGroup) {
                         DropdownMenuItem(
                             text = { Text("Manage group") },
-                            onClick = { overflowOpen = false; state.manageGroupAddress = chat.id },
+                            onClick = {
+                                overflowOpen = false
+                                state.manageGroupAddress = chat.id
+                            },
                         )
                     }
                     DropdownMenuItem(
                         text = { Text("Details") },
-                        onClick = { overflowOpen = false; state.openDetails(chat) },
+                        onClick = {
+                            overflowOpen = false
+                            state.openDetails(chat)
+                        },
                     )
                     DropdownMenuItem(
                         text = { Text(if (state.selectedChatMuted) "Unmute notifications" else "Mute notifications") },
@@ -375,15 +409,24 @@ private fun ChatThreadTopBar(
                                 contentDescription = null,
                             )
                         },
-                        onClick = { overflowOpen = false; state.toggleMuteFor(chat) },
+                        onClick = {
+                            overflowOpen = false
+                            state.toggleMuteFor(chat)
+                        },
                     )
                     DropdownMenuItem(
                         text = { Text("Refresh") },
-                        onClick = { overflowOpen = false; onRefresh() },
+                        onClick = {
+                            overflowOpen = false
+                            onRefresh()
+                        },
                     )
                     DropdownMenuItem(
                         text = { Text("Export .sbchat") },
-                        onClick = { overflowOpen = false; state.exportTarget = chat },
+                        onClick = {
+                            overflowOpen = false
+                            state.exportTarget = chat
+                        },
                     )
                 }
             }
@@ -433,8 +476,11 @@ private fun ChatComposerArea(state: ChatsState) {
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (state.editingMessage != null) "Edit message"
-                        else "Replying to ${state.replyingTo!!.author}",
+                        text = if (state.editingMessage != null) {
+                            "Edit message"
+                        } else {
+                            "Replying to ${state.replyingTo!!.author}"
+                        },
                         color = MaterialTheme.colorScheme.primary,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -486,10 +532,8 @@ private fun ChatComposerArea(state: ChatsState) {
                     .weight(1f)
                     .testTag("chat_composer")
                     .onPreviewKeyEvent { event ->
-                        if (event.type == KeyEventType.KeyDown &&
-                            (event.key == Key.Enter || event.key == Key.NumPadEnter) &&
-                            !event.isShiftPressed
-                        ) {
+                        val isEnter = event.key == Key.Enter || event.key == Key.NumPadEnter
+                        if (event.type == KeyEventType.KeyDown && isEnter && !event.isShiftPressed) {
                             state.sendCurrentMessage()
                             true
                         } else {

@@ -1,8 +1,8 @@
 package net.nosial.socialapp.model
 
-import uniffi.socialapp_core.ConnectionPrefs as CoreConnectionPrefs
 import uniffi.socialapp_core.CoreException
 import uniffi.socialapp_core.Questions
+import uniffi.socialapp_core.ConnectionPrefs as CoreConnectionPrefs
 
 internal inline fun <T> mapErrors(block: () -> T): T = try {
     block()

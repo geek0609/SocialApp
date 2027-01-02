@@ -9,19 +9,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import java.awt.Desktop
-import java.io.File
-import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.awt.Desktop
+import java.io.File
+import java.nio.file.Files
 
 /** Never use the sender's filename to select an OS handler. */
 internal fun videoSuffix(bytes: ByteArray): String? {
     if (bytes.size < 12) return null
+
     fun prefix(offset: Int, value: String) = bytes.decodeToString(offset, offset + value.length) == value
     return when {
         prefix(4, "ftyp") && prefix(8, "qt  ") -> ".mov"

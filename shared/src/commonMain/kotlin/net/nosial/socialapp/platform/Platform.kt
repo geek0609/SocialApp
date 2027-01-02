@@ -46,6 +46,7 @@ const val MIN_PASSPHRASE = 12
 /** The session saved on this device, sealed under the [DeviceKeychain]'s key or, where there is none, a passphrase. */
 expect class DeviceSession(directory: String, keychain: DeviceKeychain = systemKeychain(directory)) {
     fun directoryPath(): String
+
     fun exists(): Boolean
 
     /** Whether the saved session opens with a passphrase instead of the keychain's key. */
@@ -56,8 +57,11 @@ expect class DeviceSession(directory: String, keychain: DeviceKeychain = systemK
 
     /** The keychain's key for a session to save, or null when the keychain can't be used. */
     fun newKey(): String?
+
     fun read(): ByteArray
+
     fun markUnlocked(bytes: ByteArray, password: String? = null)
+
     fun save(
         bytes: ByteArray,
         password: String? = null,
@@ -74,8 +78,11 @@ expect class DeviceSession(directory: String, keychain: DeviceKeychain = systemK
 
     /** Saves the open session again once it was renewed. */
     fun syncIfRenewed(account: SocialAccount): Boolean
+
     fun forget()
+
     fun forgetCurrent()
+
     fun deleteKey()
 }
 
@@ -128,14 +135,23 @@ data class NotificationTapTarget(
 
 expect object PlatformNotifications {
     fun permissionState(): NotificationPermissionState
+
     suspend fun requestPermission(): NotificationPermissionState
+
     fun show(request: SystemNotificationRequest)
+
     fun cancel(id: String)
+
     fun cancelAllForAccount(accountSlotId: String)
+
     fun configureBackgroundSync(enabled: Boolean, hasPushDistributor: Boolean)
+
     fun availablePushDistributors(): List<String>
+
     fun registerPushDistributor(distributor: String, accountSlotId: String): Boolean
+
     fun unregisterPush(accountSlotId: String)
+
     fun isTraySupported(): Boolean
 }
 
@@ -161,17 +177,29 @@ expect class AccountStore(
     keychainFactory: (String) -> DeviceKeychain = ::systemKeychain,
 ) {
     fun rootPath(): String
+
     fun slotIdFor(address: String): String
+
     fun directoryFor(address: String): String
+
     fun sessionFor(slotId: String): DeviceSession
+
     fun sessionForAddress(address: String): DeviceSession
+
     fun listAccounts(): List<SavedAccountSlot>
+
     fun activeSlotId(): String?
+
     fun setActiveSlot(slotId: String?)
+
     fun registerAccount(address: String): SavedAccountSlot
+
     fun prefsFor(slotId: String): AccountPrefs
+
     fun savePrefs(slotId: String, prefs: AccountPrefs)
+
     fun recordTraffic(slotId: String, profile: net.nosial.socialapp.model.AccountProfile): TrafficLedger
+
     fun trafficLedger(slotId: String): TrafficLedger
 
     /**
@@ -220,16 +248,27 @@ expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
 
 expect object PlatformEnv {
     fun appDataDir(): String
+
     suspend fun pickFile(title: String = "Open file"): PickedFile?
+
     suspend fun pickFilePath(title: String = "Open file"): PickedFilePath?
+
     suspend fun saveFile(suggestedName: String, bytes: ByteArray): String?
+
     suspend fun saveFileFromPath(suggestedName: String, sourcePath: String): String?
+
     fun availableDiskBytes(path: String): Long
+
     fun discardTransferFile(path: String)
+
     fun tempTransferFile(prefix: String, suffix: String = ".part"): String
+
     /** Decodes an image, scaled down so that no side is longer than [maxSide]. */
     fun decodeImage(bytes: ByteArray, maxSide: Int = MAX_IMAGE_SIDE): ImageBitmap?
+
     fun formatTimestamp(millis: Long): String
+
     fun formatMarkupTime(millis: Long, style: String? = null): String
+
     fun horizontalResizePointer(): PointerIcon
 }

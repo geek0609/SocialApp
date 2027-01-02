@@ -152,12 +152,14 @@ private fun MarkupBlockList(
 
 private sealed interface NodeGroup {
     data class Inline(val nodes: List<MarkupNode>) : NodeGroup
+
     data class Block(val node: MarkupNode) : NodeGroup
 }
 
 private fun splitInlineAndBlocks(nodes: List<MarkupNode>): List<NodeGroup> {
     val out = ArrayList<NodeGroup>()
     val buf = ArrayList<MarkupNode>()
+
     fun flush() {
         if (buf.isNotEmpty()) {
             val hasVisible = buf.any { !it.isText || it.text.isNotBlank() }
@@ -258,137 +260,183 @@ private fun AnnotatedString.Builder.appendInlineNodes(
     onButtonClick: ((String) -> Unit)?,
 ) {
     for (node in nodes) {
-        if (node.isText) {
-            append(node.text)
-            continue
+        appendInlineNode(node, primary, revealSpoilers, inHiddenSpoiler, onLinkClick, onButtonClick)
+    }
+}
+
+private fun AnnotatedString.Builder.appendInlineNode(
+    node: MarkupNode,
+    primary: Color,
+    revealSpoilers: Boolean,
+    inHiddenSpoiler: Boolean,
+    onLinkClick: ((String) -> Unit)?,
+    onButtonClick: ((String) -> Unit)?,
+) {
+    if (node.isText) {
+        append(node.text)
+        return
+    }
+    val explicitColor = if (inHiddenSpoiler) HIDDEN_SPOILER_COLOR else markupAccentColor(node.attr("color"))
+    when (node.tag) {
+        "br" -> append("\n")
+        "b", "i", "u", "s", "span" -> appendFormattedInline(
+            node,
+            explicitColor,
+            primary,
+            revealSpoilers,
+            inHiddenSpoiler,
+            onLinkClick,
+            onButtonClick,
+        )
+        "code" -> withStyle(
+            SpanStyle(
+                fontFamily = FontFamily.Monospace,
+                background = if (inHiddenSpoiler) HIDDEN_SPOILER_COLOR else SocialColors.CodeBg,
+                color = if (inHiddenSpoiler) HIDDEN_SPOILER_COLOR else (explicitColor ?: SocialColors.CodeText),
+            ),
+        ) {
+            append(" ")
+            appendInlineNodes(node.children, primary, revealSpoilers, inHiddenSpoiler, onLinkClick, onButtonClick)
+            append(" ")
         }
-        val explicitColor = if (inHiddenSpoiler) HIDDEN_SPOILER_COLOR else markupAccentColor(node.attr("color"))
-        when (node.tag) {
-            "br" -> append("\n")
-            "b" -> withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = explicitColor ?: Color.Unspecified)) {
-                appendInlineNodes(node.children, primary, revealSpoilers, inHiddenSpoiler, onLinkClick, onButtonClick)
+        "command" -> withStyle(
+            SpanStyle(
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Medium,
+                color = if (inHiddenSpoiler) HIDDEN_SPOILER_COLOR else primary,
+                background = if (inHiddenSpoiler) HIDDEN_SPOILER_COLOR else primary.copy(alpha = 0.14f),
+            ),
+        ) {
+            appendInlineNodes(node.children, primary, revealSpoilers, inHiddenSpoiler, onLinkClick, onButtonClick)
+        }
+        "spoiler" -> {
+            val hide = !revealSpoilers || inHiddenSpoiler
+            val style = if (!hide) {
+                SpanStyle(background = SocialColors.SpoilerRevealedBg)
+            } else {
+                SpanStyle(color = HIDDEN_SPOILER_COLOR, background = HIDDEN_SPOILER_COLOR)
             }
-            "i" -> withStyle(SpanStyle(fontStyle = FontStyle.Italic, color = explicitColor ?: Color.Unspecified)) {
-                appendInlineNodes(node.children, primary, revealSpoilers, inHiddenSpoiler, onLinkClick, onButtonClick)
+            withStyle(style) {
+                appendInlineNodes(node.children, primary, revealSpoilers, hide, onLinkClick, onButtonClick)
             }
-            "u" -> withStyle(SpanStyle(textDecoration = TextDecoration.Underline, color = explicitColor ?: Color.Unspecified)) {
-                appendInlineNodes(node.children, primary, revealSpoilers, inHiddenSpoiler, onLinkClick, onButtonClick)
-            }
-            "s" -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = explicitColor ?: Color.Unspecified)) {
-                appendInlineNodes(node.children, primary, revealSpoilers, inHiddenSpoiler, onLinkClick, onButtonClick)
-            }
-            "code" -> withStyle(
-                SpanStyle(
-                    fontFamily = FontFamily.Monospace,
-                    background = if (inHiddenSpoiler) HIDDEN_SPOILER_COLOR else SocialColors.CodeBg,
-                    color = if (inHiddenSpoiler) HIDDEN_SPOILER_COLOR else (explicitColor ?: SocialColors.CodeText),
-                ),
-            ) {
-                append(" ")
-                appendInlineNodes(node.children, primary, revealSpoilers, inHiddenSpoiler, onLinkClick, onButtonClick)
-                append(" ")
-            }
-            "command" -> withStyle(
-                SpanStyle(
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Medium,
-                    color = if (inHiddenSpoiler) HIDDEN_SPOILER_COLOR else primary,
-                    background = if (inHiddenSpoiler) HIDDEN_SPOILER_COLOR else primary.copy(alpha = 0.14f),
-                ),
-            ) {
-                appendInlineNodes(node.children, primary, revealSpoilers, inHiddenSpoiler, onLinkClick, onButtonClick)
-            }
-            "spoiler" -> {
-                val hide = !revealSpoilers || inHiddenSpoiler
-                val style = if (!hide) {
-                    SpanStyle(background = SocialColors.SpoilerRevealedBg)
-                } else {
-                    SpanStyle(color = HIDDEN_SPOILER_COLOR, background = HIDDEN_SPOILER_COLOR)
-                }
-                withStyle(style) {
-                    appendInlineNodes(node.children, primary, revealSpoilers, hide, onLinkClick, onButtonClick)
-                }
-            }
-            "span" -> {
-                if (explicitColor != null) {
-                    withStyle(SpanStyle(color = explicitColor)) {
-                        appendInlineNodes(node.children, primary, revealSpoilers, inHiddenSpoiler, onLinkClick, onButtonClick)
-                    }
-                } else {
-                    appendInlineNodes(node.children, primary, revealSpoilers, inHiddenSpoiler, onLinkClick, onButtonClick)
-                }
-            }
-            "a" -> {
-                val href = node.attr("href")
-                if (!href.isNullOrBlank() && !inHiddenSpoiler) {
-                    val linkStyle = TextLinkStyles(
-                        style = SpanStyle(
-                            color = primary,
-                            textDecoration = TextDecoration.Underline,
-                        ),
-                    )
-                    withLink(
-                        LinkAnnotation.Clickable(
-                            tag = href,
-                            styles = linkStyle,
-                            linkInteractionListener = { onLinkClick?.invoke(href) },
-                        ),
-                    ) {
-                        appendInlineNodes(node.children, primary, revealSpoilers, false, onLinkClick, onButtonClick)
-                    }
-                } else {
-                    appendInlineNodes(node.children, primary, revealSpoilers, inHiddenSpoiler, onLinkClick, onButtonClick)
-                }
-            }
-            "time" -> {
-                val millis = node.attr("value")?.toLongOrNull() ?: 0L
-                val formatted = PlatformEnv.formatMarkupTime(millis, node.attr("style"))
-                withStyle(
-                    SpanStyle(
-                        background = if (inHiddenSpoiler) HIDDEN_SPOILER_COLOR else SocialColors.TimeChipBg,
-                        color = if (inHiddenSpoiler) HIDDEN_SPOILER_COLOR else SocialColors.TimeChipText,
-                        fontWeight = FontWeight.Medium,
-                    ),
-                ) {
-                    append(" $formatted ")
-                }
-            }
-            "button" -> {
-                val c = if (inHiddenSpoiler) HIDDEN_SPOILER_COLOR else (explicitColor ?: primary)
-                val bg = if (inHiddenSpoiler) HIDDEN_SPOILER_COLOR else c.copy(alpha = 0.14f)
-                val action = node.attr("action")
-                    ?: node.attr("name")
-                    ?: extractPlainText(node.children).trim()
-                val buttonSpan = SpanStyle(
-                    color = c,
-                    fontWeight = FontWeight.Medium,
-                    background = bg,
-                )
-                if (!inHiddenSpoiler && onButtonClick != null && action.isNotBlank()) {
-                    withLink(
-                        LinkAnnotation.Clickable(
-                            tag = "button:$action",
-                            styles = TextLinkStyles(style = buttonSpan),
-                            linkInteractionListener = { onButtonClick(action) },
-                        ),
-                    ) {
-                        append(" [")
-                        appendInlineNodes(node.children, primary, revealSpoilers, false, onLinkClick, onButtonClick)
-                        append("] ")
-                    }
-                } else {
-                    withStyle(buttonSpan) {
-                        append(" [")
-                        appendInlineNodes(node.children, primary, revealSpoilers, inHiddenSpoiler, onLinkClick, onButtonClick)
-                        append("] ")
-                    }
-                }
-            }
-            "img" -> {
-                val alt = node.attr("alt").orEmpty().trim()
-                append(if (alt.isNotEmpty()) "[Image: $alt]" else "[Image]")
-            }
-            else -> appendInlineNodes(node.children, primary, revealSpoilers, inHiddenSpoiler, onLinkClick, onButtonClick)
+        }
+        "a" -> appendInlineLink(node, primary, revealSpoilers, inHiddenSpoiler, onLinkClick, onButtonClick)
+        "time" -> appendInlineTime(node, inHiddenSpoiler)
+        "button" -> appendInlineButton(node, explicitColor, primary, revealSpoilers, inHiddenSpoiler, onLinkClick, onButtonClick)
+        "img" -> {
+            val alt = node.attr("alt").orEmpty().trim()
+            append(if (alt.isNotEmpty()) "[Image: $alt]" else "[Image]")
+        }
+        else -> appendInlineNodes(node.children, primary, revealSpoilers, inHiddenSpoiler, onLinkClick, onButtonClick)
+    }
+}
+
+private fun AnnotatedString.Builder.appendFormattedInline(
+    node: MarkupNode,
+    explicitColor: Color?,
+    primary: Color,
+    revealSpoilers: Boolean,
+    inHiddenSpoiler: Boolean,
+    onLinkClick: ((String) -> Unit)?,
+    onButtonClick: ((String) -> Unit)?,
+) {
+    val style = when (node.tag) {
+        "b" -> SpanStyle(fontWeight = FontWeight.Bold, color = explicitColor ?: Color.Unspecified)
+        "i" -> SpanStyle(fontStyle = FontStyle.Italic, color = explicitColor ?: Color.Unspecified)
+        "u" -> SpanStyle(textDecoration = TextDecoration.Underline, color = explicitColor ?: Color.Unspecified)
+        "s" -> SpanStyle(textDecoration = TextDecoration.LineThrough, color = explicitColor ?: Color.Unspecified)
+        "span" -> explicitColor?.let { SpanStyle(color = it) }
+        else -> null
+    }
+    if (style != null) {
+        withStyle(style) {
+            appendInlineNodes(node.children, primary, revealSpoilers, inHiddenSpoiler, onLinkClick, onButtonClick)
+        }
+    } else {
+        appendInlineNodes(node.children, primary, revealSpoilers, inHiddenSpoiler, onLinkClick, onButtonClick)
+    }
+}
+
+private fun AnnotatedString.Builder.appendInlineLink(
+    node: MarkupNode,
+    primary: Color,
+    revealSpoilers: Boolean,
+    inHiddenSpoiler: Boolean,
+    onLinkClick: ((String) -> Unit)?,
+    onButtonClick: ((String) -> Unit)?,
+) {
+    val href = node.attr("href")
+    if (!href.isNullOrBlank() && !inHiddenSpoiler) {
+        val linkStyle = TextLinkStyles(
+            style = SpanStyle(
+                color = primary,
+                textDecoration = TextDecoration.Underline,
+            ),
+        )
+        withLink(
+            LinkAnnotation.Clickable(
+                tag = href,
+                styles = linkStyle,
+                linkInteractionListener = { onLinkClick?.invoke(href) },
+            ),
+        ) {
+            appendInlineNodes(node.children, primary, revealSpoilers, false, onLinkClick, onButtonClick)
+        }
+    } else {
+        appendInlineNodes(node.children, primary, revealSpoilers, inHiddenSpoiler, onLinkClick, onButtonClick)
+    }
+}
+
+private fun AnnotatedString.Builder.appendInlineTime(node: MarkupNode, inHiddenSpoiler: Boolean) {
+    val millis = node.attr("value")?.toLongOrNull() ?: 0L
+    val formatted = PlatformEnv.formatMarkupTime(millis, node.attr("style"))
+    withStyle(
+        SpanStyle(
+            background = if (inHiddenSpoiler) HIDDEN_SPOILER_COLOR else SocialColors.TimeChipBg,
+            color = if (inHiddenSpoiler) HIDDEN_SPOILER_COLOR else SocialColors.TimeChipText,
+            fontWeight = FontWeight.Medium,
+        ),
+    ) {
+        append(" $formatted ")
+    }
+}
+
+private fun AnnotatedString.Builder.appendInlineButton(
+    node: MarkupNode,
+    explicitColor: Color?,
+    primary: Color,
+    revealSpoilers: Boolean,
+    inHiddenSpoiler: Boolean,
+    onLinkClick: ((String) -> Unit)?,
+    onButtonClick: ((String) -> Unit)?,
+) {
+    val c = if (inHiddenSpoiler) HIDDEN_SPOILER_COLOR else (explicitColor ?: primary)
+    val bg = if (inHiddenSpoiler) HIDDEN_SPOILER_COLOR else c.copy(alpha = 0.14f)
+    val action = node.attr("action")
+        ?: node.attr("name")
+        ?: extractPlainText(node.children).trim()
+    val buttonSpan = SpanStyle(
+        color = c,
+        fontWeight = FontWeight.Medium,
+        background = bg,
+    )
+    if (!inHiddenSpoiler && onButtonClick != null && action.isNotBlank()) {
+        withLink(
+            LinkAnnotation.Clickable(
+                tag = "button:$action",
+                styles = TextLinkStyles(style = buttonSpan),
+                linkInteractionListener = { onButtonClick(action) },
+            ),
+        ) {
+            append(" [")
+            appendInlineNodes(node.children, primary, revealSpoilers, false, onLinkClick, onButtonClick)
+            append("] ")
+        }
+    } else {
+        withStyle(buttonSpan) {
+            append(" [")
+            appendInlineNodes(node.children, primary, revealSpoilers, inHiddenSpoiler, onLinkClick, onButtonClick)
+            append("] ")
         }
     }
 }
@@ -681,9 +729,13 @@ private fun MarkupTable(
                     modifier = Modifier
                         .height(IntrinsicSize.Min)
                         .background(
-                            if (isHeaderRow) Color.White.copy(alpha = 0.08f)
-                            else if (rowIdx % 2 == 1) Color.White.copy(alpha = 0.02f)
-                            else Color.Transparent,
+                            if (isHeaderRow) {
+                                Color.White.copy(alpha = 0.08f)
+                            } else if (rowIdx % 2 == 1) {
+                                Color.White.copy(alpha = 0.02f)
+                            } else {
+                                Color.Transparent
+                            },
                         ),
                 ) {
                     for (col in 0 until maxCols) {
@@ -733,6 +785,7 @@ private fun MarkupTable(
 
 private fun collectTableRows(table: MarkupNode): List<List<MarkupNode>> {
     val rows = ArrayList<List<MarkupNode>>()
+
     fun walk(children: List<MarkupNode>) {
         for (child in children) {
             when (child.tag) {
@@ -750,11 +803,16 @@ private fun collectTableRows(table: MarkupNode): List<List<MarkupNode>> {
 
 private fun extractPlainText(nodes: List<MarkupNode>): String {
     val sb = StringBuilder()
+
     fun walk(list: List<MarkupNode>) {
         for (n in list) {
-            if (n.isText) sb.append(n.text)
-            else if (n.tag == "br") sb.append('\n')
-            else walk(n.children)
+            if (n.isText) {
+                sb.append(n.text)
+            } else if (n.tag == "br") {
+                sb.append('\n')
+            } else {
+                walk(n.children)
+            }
         }
     }
     walk(nodes)

@@ -39,7 +39,7 @@ import net.nosial.socialapp.platform.PlatformEnv
 import net.nosial.socialapp.theme.SocialColors
 import net.nosial.socialapp.ui.common.pickFile
 
-internal class TransitionQuestion(val asked: ServerQuestion) {
+private class TransitionQuestion(val asked: ServerQuestion) {
     val answer = CompletableDeferred<String?>()
 }
 
@@ -269,6 +269,6 @@ fun RecoveryAndMoveSettings(
     }
 
     pendingQuestion?.let { q ->
-        TransitionQuestionDialog(question = q)
+        TransitionQuestionDialog(asked = q.asked, onAnswer = { q.answer.complete(it) })
     }
 }

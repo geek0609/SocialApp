@@ -1,9 +1,5 @@
 package net.nosial.socialapp.ui.more
 
-import net.nosial.socialapp.ui.common.NewPassphraseFields
-import net.nosial.socialapp.ui.common.attempt
-import net.nosial.socialapp.ui.common.matches
-
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -41,6 +37,9 @@ import net.nosial.socialapp.model.BotCommandItem
 import net.nosial.socialapp.model.BotDetail
 import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.theme.SocialColors
+import net.nosial.socialapp.ui.common.NewPassphraseFields
+import net.nosial.socialapp.ui.common.attempt
+import net.nosial.socialapp.ui.common.matches
 
 @Composable
 fun BotManagementDialog(
@@ -109,7 +108,10 @@ fun BotManagementDialog(
                                     scope.launch {
                                         busy = true
                                         attempt { account.bots.setFeatures(botAddress, next) }
-                                            .onSuccess { detail = it; onToast("Updated features") }
+                                            .onSuccess {
+                                                detail = it
+                                                onToast("Updated features")
+                                            }
                                             .onFailure { error = it.message }
                                         busy = false
                                     }
@@ -139,7 +141,10 @@ fun BotManagementDialog(
                                         onToast("Saved command")
                                         reload()
                                     }
-                                    .onFailure { error = it.message; busy = false }
+                                    .onFailure {
+                                        error = it.message
+                                        busy = false
+                                    }
                             }
                         },
                     ) { Text("Add command") }
@@ -154,8 +159,14 @@ fun BotManagementDialog(
                                     scope.launch {
                                         busy = true
                                         attempt { account.bots.setCommands(botAddress, next) }
-                                            .onSuccess { onToast("Removed /${c.command}"); reload() }
-                                            .onFailure { error = it.message; busy = false }
+                                            .onSuccess {
+                                                onToast("Removed /${c.command}")
+                                                reload()
+                                            }
+                                            .onFailure {
+                                                error = it.message
+                                                busy = false
+                                            }
                                     }
                                 }) { Text("Remove", color = SocialColors.Danger) }
                             },
@@ -197,8 +208,14 @@ fun BotManagementDialog(
                                     scope.launch {
                                         busy = true
                                         attempt { account.bots.revokeKey(botAddress, raw) }
-                                            .onSuccess { onToast("Revoked key"); reload() }
-                                            .onFailure { error = it.message; busy = false }
+                                            .onSuccess {
+                                                onToast("Revoked key")
+                                                reload()
+                                            }
+                                            .onFailure {
+                                                error = it.message
+                                                busy = false
+                                            }
                                     }
                                 }) { Text("Revoke", color = SocialColors.Danger) }
                             },
@@ -238,7 +255,10 @@ fun BotManagementDialog(
                                     issuedKeySaveError = null
                                     reload()
                                 }
-                                .onFailure { error = it.message; busy = false }
+                                .onFailure {
+                                    error = it.message
+                                    busy = false
+                                }
                         }
                     },
                 ) { Text("Issue key") }

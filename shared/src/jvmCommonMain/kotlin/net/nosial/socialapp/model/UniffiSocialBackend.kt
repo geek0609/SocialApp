@@ -95,8 +95,11 @@ object UniffiSocialBackend : SocialBackend {
         val backup = uniffi.socialapp_core.openBackupFile(path, stagingDir, password)
         object : CheckedBackup {
             override val address = backup.address()
+
             override fun sealedIdentity() = mapErrors { backup.sealedIdentity() }
+
             override fun sessionBytes() = mapErrors { backup.sessionBytes() }
+
             override suspend fun mergeInto(account: SocialAccount, password: String): Long =
                 withContext(Dispatchers.IO) {
                     require(account is UniffiSocialAccount)

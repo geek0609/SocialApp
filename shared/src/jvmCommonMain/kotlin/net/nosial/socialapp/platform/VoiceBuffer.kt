@@ -1,11 +1,11 @@
 package net.nosial.socialapp.platform
 
-import java.io.ByteArrayOutputStream
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 /** Both recorders supply little-endian 16-bit mono PCM. Keep one bounded recording in memory. */
 internal suspend fun captureWave(

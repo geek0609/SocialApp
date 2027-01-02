@@ -85,7 +85,10 @@ internal fun VoiceMessageDialog(
                     Text("Record up to two minutes. Listen before sending or discard the recording.")
                 }
                 if (wave != null && !sending) {
-                    TextButton(onClick = { error = null; playing = !playing }) {
+                    TextButton(onClick = {
+                        error = null
+                        playing = !playing
+                    }) {
                         Text(if (playing) "Stop playback" else "Listen")
                     }
                 }

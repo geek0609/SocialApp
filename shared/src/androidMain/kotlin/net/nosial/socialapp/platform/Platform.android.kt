@@ -21,8 +21,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.PointerIcon
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
@@ -33,6 +33,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 object AndroidPlatformBridge {
     internal var appContext: Context? = null
+
     @Volatile
     private var runtimeInitialized = false
     private var boundActivity: ComponentActivity? = null

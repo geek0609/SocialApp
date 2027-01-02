@@ -307,6 +307,7 @@ interface RecoveryApi {
 }
 
 private object DefaultSecurityApi : SecurityApi
+
 private object DefaultRecoveryApi : RecoveryApi
 
 interface SocialAccount {

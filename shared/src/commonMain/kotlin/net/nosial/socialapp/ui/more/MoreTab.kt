@@ -216,8 +216,11 @@ fun MoreTab(
             evidenceSummary = target,
             onDismiss = { reportLinkTarget = null },
             onSubmit = { reason, note ->
-                if (isLink) account.admin.reportLink(target, reason, note)
-                else account.admin.reportHost(target, reason, note)
+                if (isLink) {
+                    account.admin.reportLink(target, reason, note)
+                } else {
+                    account.admin.reportHost(target, reason, note)
+                }
             },
             onToast = onToast,
         )

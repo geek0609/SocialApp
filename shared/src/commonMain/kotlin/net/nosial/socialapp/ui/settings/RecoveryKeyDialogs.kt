@@ -318,7 +318,8 @@ internal fun ReplaceRecoveryCodeDialog(
                     )
                 } else {
                     Text(
-                        "Replacing with your identity key generates a new recovery code. The old code remains able to undo the change during the safety window.",
+                        "Replacing with your identity key generates a new recovery code. The old code remains able to " +
+                            "undo the change during the safety window.",
                         color = SocialColors.TextMuted,
                         fontSize = 12.5.sp,
                     )

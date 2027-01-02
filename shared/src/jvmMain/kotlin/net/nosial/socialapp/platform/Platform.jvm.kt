@@ -16,7 +16,6 @@ import org.jetbrains.skia.Surface
 import uniffi.socialapp_core.chooseFile
 import uniffi.socialapp_core.deleteDeviceKey
 import uniffi.socialapp_core.deviceKey
-import java.awt.Color as AwtColor
 import java.awt.Cursor
 import java.awt.FileDialog
 import java.awt.Frame
@@ -38,9 +37,11 @@ import javax.swing.SwingUtilities
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine
+import java.awt.Color as AwtColor
 
 actual fun systemKeychain(directory: String): DeviceKeychain = object : DeviceKeychain {
     override fun key(create: Boolean): String? = deviceKey(directory, create)
+
     override fun delete() {
         runCatching { deleteDeviceKey(directory) }
     }
@@ -171,8 +172,11 @@ actual object PlatformEnv {
         val base = when {
             os.contains("win") -> {
                 val appData = System.getenv("APPDATA")
-                if (!appData.isNullOrBlank()) File(appData, "SocialApp")
-                else File(System.getProperty("user.home"), ".socialapp")
+                if (!appData.isNullOrBlank()) {
+                    File(appData, "SocialApp")
+                } else {
+                    File(System.getProperty("user.home"), ".socialapp")
+                }
             }
             os.contains("mac") -> File(
                 System.getProperty("user.home"),
@@ -180,8 +184,11 @@ actual object PlatformEnv {
             )
             else -> {
                 val xdg = System.getenv("XDG_DATA_HOME")
-                if (!xdg.isNullOrBlank()) File(xdg, "net.nosial.socialapp")
-                else File(System.getProperty("user.home"), ".local/share/net.nosial.socialapp")
+                if (!xdg.isNullOrBlank()) {
+                    File(xdg, "net.nosial.socialapp")
+                } else {
+                    File(System.getProperty("user.home"), ".local/share/net.nosial.socialapp")
+                }
             }
         }
         base.mkdirs()
