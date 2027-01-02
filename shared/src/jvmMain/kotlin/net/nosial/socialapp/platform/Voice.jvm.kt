@@ -64,14 +64,23 @@ internal actual suspend fun playAudio(bytes: ByteArray) = withContext(Dispatcher
         (AudioSystem.getLine(info) as SourceDataLine).use { line ->
             line.open(stream.format)
             line.start()
-            val buffer = ByteArray(4096)
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                val count = stream.read(buffer)
-                if (count < 0) break
-                line.write(buffer, 0, count)
+            var finished = false
+            try {
+                val buffer = ByteArray(4096)
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val count = stream.read(buffer)
+                    if (count < 0) break
+                    if (count > 0) line.write(buffer, 0, count)
+                }
+                finished = true
+                line.drain()
+            } finally {
+                if (!finished) {
+                    runCatching { line.stop() }
+                    runCatching { line.flush() }
+                }
             }
-            line.drain()
         }
     }
 }

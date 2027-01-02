@@ -1,2 +1,6 @@
 -keep,includedescriptorclasses class org.rustls.platformverifier.** { *; }
 -keep class net.nosial.socialapp.platform.AndroidPlatformBridge { *; }
+-keep class com.sun.jna.** { *; }
+-keep class * implements com.sun.jna.** { *; }
+-keep class uniffi.socialapp_core.** { *; }
+-dontwarn java.awt.**

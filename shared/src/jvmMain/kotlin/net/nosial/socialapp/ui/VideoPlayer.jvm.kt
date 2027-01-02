@@ -28,7 +28,10 @@ internal fun videoSuffix(bytes: ByteArray): String? {
         prefix(4, "ftyp") -> ".mp4"
         prefix(0, "RIFF") && prefix(8, "AVI ") -> ".avi"
         bytes[0] == 0x1a.toByte() && bytes[1] == 0x45.toByte() &&
-            bytes[2] == 0xdf.toByte() && bytes[3] == 0xa3.toByte() -> ".mkv"
+            bytes[2] == 0xdf.toByte() && bytes[3] == 0xa3.toByte() -> {
+            val head = bytes.copyOfRange(0, minOf(bytes.size, 64)).decodeToString()
+            if ("webm" in head.lowercase()) ".webm" else ".mkv"
+        }
         else -> null
     }
 }
@@ -37,9 +40,12 @@ internal fun videoSuffix(bytes: ByteArray): String? {
 internal actual fun VideoPlayer(bytes: ByteArray, onError: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     var opening by remember { mutableStateOf(false) }
-    var temporary by remember { mutableStateOf<File?>(null) }
+    var temporary by remember(bytes) { mutableStateOf<File?>(null) }
     DisposableEffect(bytes) {
-        onDispose { temporary?.delete() }
+        onDispose {
+            temporary?.delete()
+            temporary = null
+        }
     }
 
     Text("Open a temporary copy in your default video player. Close the player before closing this dialog.")
@@ -49,18 +55,25 @@ internal actual fun VideoPlayer(bytes: ByteArray, onError: (String) -> Unit) {
             attempt {
                 val suffix = videoSuffix(bytes) ?: error("Unsupported video format.")
                 check(Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN))
-                val file = temporary ?: Files.createTempFile("socialapp-video-", suffix).toFile().also {
+                val existing = temporary?.takeIf { it.isFile && it.length() == bytes.size.toLong() }
+                val file = existing ?: Files.createTempFile("socialapp-video-", suffix).toFile().also {
+                    temporary?.delete()
                     temporary = it
                     it.deleteOnExit()
                 }
                 try {
                     withContext(Dispatchers.IO) {
-                        file.writeBytes(bytes)
+                        if (existing == null) {
+                            file.writeBytes(bytes)
+                        }
                         currentCoroutineContext().ensureActive()
                         Desktop.getDesktop().open(file)
                     }
                 } finally {
-                    if (!currentCoroutineContext().isActive) file.delete()
+                    if (!currentCoroutineContext().isActive) {
+                        file.delete()
+                        if (temporary === file) temporary = null
+                    }
                 }
             }.onFailure { onError("Could not open the video player. Save the file to play it manually.") }
             opening = false

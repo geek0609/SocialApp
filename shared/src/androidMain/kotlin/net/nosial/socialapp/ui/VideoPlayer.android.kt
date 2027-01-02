@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,7 +51,9 @@ internal actual fun VideoPlayer(bytes: ByteArray, onError: (String) -> Unit) {
                         true
                     }
                     active.setOnVideoSizeChangedListener { mp, width, height ->
-                        if (mp === player && width > 0 && height > 0) ratio = width.toFloat() / height
+                        if (mp === player && width > 0 && height > 0) {
+                            ratio = (width.toFloat() / height).coerceIn(0.4f, 2.5f)
+                        }
                     }
                     active.setOnCompletionListener { if (it === player) playing = false }
                     active.setOnPreparedListener {
@@ -75,15 +78,17 @@ internal actual fun VideoPlayer(bytes: ByteArray, onError: (String) -> Unit) {
         if (playing) runCatching { player?.pause() }
         playing = false
     }
-    AndroidView(
-        factory = { context ->
-            SurfaceView(context).also {
-                holder = it.holder
-                it.holder.addCallback(callback)
-            }
-        },
-        modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp).aspectRatio(ratio),
-    )
+    key(bytes) {
+        AndroidView(
+            factory = { context ->
+                SurfaceView(context).also {
+                    holder = it.holder
+                    it.holder.addCallback(callback)
+                }
+            },
+            modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp).aspectRatio(ratio),
+        )
+    }
     Button(
         enabled = ready,
         onClick = {

@@ -70,6 +70,7 @@ def main():
         destination = args.sign_to.resolve()
         if destination.exists():
             raise ValueError("Choose a new output filename")
+        destination.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=destination.parent) as directory:
             source = Path(directory) / "unsigned.apk"
             shutil.copyfile(apk, source)
@@ -89,7 +90,12 @@ def main():
                 "--out", staged, source,
             )
             verify(staged, pin)
-            os.link(staged, destination)
+            try:
+                os.link(staged, destination)
+            except OSError:
+                if destination.exists():
+                    raise ValueError("Choose a new output filename")
+                os.replace(staged, destination)
     else:
         verify(apk, pin)
     print(f"Verified SocialApp ARM64 release with certificate SHA-256 {pin}")

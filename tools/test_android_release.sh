@@ -6,8 +6,8 @@ apk=androidApp/build/outputs/apk/release/androidApp-release-unsigned.apk
 debug=androidApp/build/outputs/apk/debug/androidApp-debug.apk
 test -s "$apk"
 test -s "$debug"
-tmp=$(mktemp -d "$PWD/check-release.XXXXXXXX")
-trap 'rm -f "$tmp/test.p12" "$tmp/signed.apk" "$tmp/debug.p12" "$tmp/debug.apk" "$tmp/failed.apk";rmdir "$tmp"' EXIT
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/socialapp-check-release.XXXXXXXX")
+trap 'rm -rf "$tmp"' EXIT
 export SOCIALAPP_KEYSTORE_PASSWORD="$(openssl rand -hex 30)"
 make_cert() {
   export SOCIALAPP_KEYSTORE="$tmp/$1.p12"

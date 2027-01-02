@@ -47,6 +47,8 @@ class AppHolder : ViewModel() {
 
 class MainActivity : ComponentActivity() {
     private val holder by viewModels<AppHolder>()
+    @Volatile
+    private var resumed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -70,8 +72,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        AndroidPlatformBridge.onWakeSignal = { _ ->
-            holder.state.notifyResumed()
+        AndroidPlatformBridge.onWakeSignal = { slotId ->
+            val matches = resumed &&
+                holder.state.account != null &&
+                (slotId.isBlank() || holder.state.activeSlotId == slotId)
+            if (matches) {
+                runOnUiThread { holder.state.notifyResumed() }
+            }
+            matches
         }
         handleNotificationIntent(intent)
         if (savedInstanceState == null) handleIncomingFileIntent(intent)
@@ -89,7 +97,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        resumed = true
         holder.state.notifyResumed()
+    }
+
+    override fun onPause() {
+        resumed = false
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        resumed = false
+        AndroidPlatformBridge.unbind(this)
+        super.onDestroy()
     }
 
     private fun handleIncomingFileIntent(intent: Intent?) {
@@ -110,7 +130,7 @@ class MainActivity : ComponentActivity() {
             val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                 if (c.moveToFirst()) c.getString(0) else null
             } ?: uri.lastPathSegment.orEmpty()
-            require(name.substringAfterLast('.').lowercase() in setOf("sbkey", "sbmail", "sbchat", "sbpost"))
+            require(name.substringAfterLast('.', "").lowercase() in setOf("sbkey", "sbmail", "sbchat", "sbpost"))
             val bytes = requireNotNull(resolver.openInputStream(uri)).use { stream ->
                 val buf = java.io.ByteArrayOutputStream()
                 val chunk = ByteArray(16 * 1024)

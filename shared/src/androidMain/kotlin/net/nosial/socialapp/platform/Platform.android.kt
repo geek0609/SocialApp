@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
+import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -34,6 +35,7 @@ object AndroidPlatformBridge {
     internal var appContext: Context? = null
     @Volatile
     private var runtimeInitialized = false
+    private var boundActivity: ComponentActivity? = null
     private var openLauncher: ActivityResultLauncher<Array<String>>? = null
     private var saveLauncher: ActivityResultLauncher<String>? = null
     private var permissionLauncher: ActivityResultLauncher<String>? = null
@@ -48,7 +50,12 @@ object AndroidPlatformBridge {
     var onUnifiedPushEndpoint: ((slotId: String, endpoint: String?) -> Unit)? = null
 
     @Volatile
-    var onWakeSignal: ((slotId: String) -> Unit)? = null
+    var onWakeSignal: ((slotId: String) -> Boolean)? = null
+
+    private const val UP_PREFS = "socialapp_unifiedpush"
+    private const val UP_TOKEN_PREFIX = "token."
+    private const val UP_SLOT_PREFIX = "slot."
+    private const val UP_DIST_PREFIX = "dist."
 
     const val EXTRA_ACCOUNT_SLOT = "net.nosial.socialapp.extra.ACCOUNT_SLOT"
     const val EXTRA_TAB = "net.nosial.socialapp.extra.TAB"
@@ -81,6 +88,7 @@ object AndroidPlatformBridge {
 
     fun bind(activity: ComponentActivity) {
         initRuntime(activity)
+        boundActivity = activity
         openLauncher = activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             pendingOpen?.complete(uri)
             pendingOpen = null
@@ -93,6 +101,56 @@ object AndroidPlatformBridge {
             pendingPermission?.complete(granted)
             pendingPermission = null
         }
+    }
+
+    fun unbind(activity: ComponentActivity) {
+        if (boundActivity !== activity) return
+        boundActivity = null
+        openLauncher = null
+        saveLauncher = null
+        permissionLauncher = null
+        pendingOpen?.complete(null)
+        pendingOpen = null
+        pendingSave?.complete(null)
+        pendingSave = null
+        pendingPermission?.complete(false)
+        pendingPermission = null
+        onUnifiedPushEndpoint = null
+        onWakeSignal = null
+    }
+
+    internal fun issueUnifiedPushRegistration(context: Context, slotId: String, distributor: String): String {
+        val prefs = context.applicationContext.getSharedPreferences(UP_PREFS, Context.MODE_PRIVATE)
+        val existingToken = prefs.getString("$UP_SLOT_PREFIX$slotId", null)?.takeIf { it.isNotBlank() }
+        val token = existingToken ?: ByteArray(16)
+            .also { SecureRandom().nextBytes(it) }
+            .joinToString("") { "%02x".format(it) }
+        prefs.edit()
+            .putString("$UP_SLOT_PREFIX$slotId", token)
+            .putString("$UP_TOKEN_PREFIX$token", slotId)
+            .putString("$UP_DIST_PREFIX$slotId", distributor)
+            .apply()
+        return token
+    }
+
+    fun resolveUnifiedPushSlot(context: Context, token: String): String? {
+        if (token.isBlank()) return null
+        val prefs = context.applicationContext.getSharedPreferences(UP_PREFS, Context.MODE_PRIVATE)
+        return prefs.getString("$UP_TOKEN_PREFIX$token", null)?.takeIf { it.isNotBlank() }
+    }
+
+    fun clearUnifiedPushToken(context: Context, slotId: String): Pair<String?, String?> {
+        val prefs = context.applicationContext.getSharedPreferences(UP_PREFS, Context.MODE_PRIVATE)
+        val token = prefs.getString("$UP_SLOT_PREFIX$slotId", null)
+        val dist = prefs.getString("$UP_DIST_PREFIX$slotId", null)
+        val editor = prefs.edit()
+            .remove("$UP_SLOT_PREFIX$slotId")
+            .remove("$UP_DIST_PREFIX$slotId")
+        if (!token.isNullOrBlank()) {
+            editor.remove("$UP_TOKEN_PREFIX$token")
+        }
+        editor.apply()
+        return dist to token
     }
 
     internal suspend fun requestNotificationPermission(): Boolean {
@@ -136,8 +194,7 @@ actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
 
 actual object PlatformNotifications {
     private val activeByAccount = ConcurrentHashMap<String, MutableSet<Int>>()
-    private val idMap = ConcurrentHashMap<String, Int>()
-    private val distributorByAccount = ConcurrentHashMap<String, String>()
+    private val idMap = ConcurrentHashMap<String, Pair<String, Int>>()
 
     private fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -190,10 +247,11 @@ actual object PlatformNotifications {
             "mail" -> AndroidPlatformBridge.CHANNEL_MAIL
             else -> AndroidPlatformBridge.CHANNEL_ALERTS
         }
-        val notifIntId = idMap.computeIfAbsent("${request.accountSlotId}:${request.id}") {
-            (it.hashCode() and 0x7FFFFFFF).coerceAtLeast(1)
-        }
-        activeByAccount.computeIfAbsent(request.accountSlotId) { ConcurrentHashMap.newKeySet() }.add(notifIntId)
+        val tag = request.accountSlotId.ifBlank { "default" }
+        val notifIntId = idMap.computeIfAbsent("$tag:${request.id}") {
+            tag to (it.hashCode() and 0x7FFFFFFF).coerceAtLeast(1)
+        }.second
+        activeByAccount.computeIfAbsent(tag) { ConcurrentHashMap.newKeySet() }.add(notifIntId)
 
         val launchIntent = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)?.apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -207,6 +265,8 @@ actual object PlatformNotifications {
             PendingIntent.getActivity(ctx, notifIntId, it, pendingFlags)
         }
 
+        val smallIconRes = ctx.resources.getIdentifier("ic_stat_socialapp", "drawable", ctx.packageName)
+            .takeIf { it != 0 } ?: ctx.applicationInfo.icon
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(ctx, channelId)
         } else {
@@ -214,7 +274,7 @@ actual object PlatformNotifications {
             Notification.Builder(ctx)
         }
         builder
-            .setSmallIcon(ctx.applicationInfo.icon)
+            .setSmallIcon(smallIconRes)
             .setContentTitle(request.title)
             .setContentText(request.body)
             .setAutoCancel(true)
@@ -224,7 +284,7 @@ actual object PlatformNotifications {
         if (pendingIntent != null) {
             builder.setContentIntent(pendingIntent)
         }
-        runCatching { nm.notify(notifIntId, builder.build()) }
+        runCatching { nm.notify(tag, notifIntId, builder.build()) }
     }
 
     actual fun cancel(id: String) {
@@ -232,20 +292,27 @@ actual object PlatformNotifications {
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         val keys = idMap.keys.filter { it.endsWith(":$id") }
         for (key in keys) {
-            val notifId = idMap.remove(key) ?: continue
-            nm.cancel(notifId)
-            activeByAccount.values.forEach { it.remove(notifId) }
+            val (tag, notifId) = idMap.remove(key) ?: continue
+            nm.cancel(tag, notifId)
+            activeByAccount[tag]?.remove(notifId)
         }
     }
 
     actual fun cancelAllForAccount(accountSlotId: String) {
         val ctx = AndroidPlatformBridge.appContext ?: return
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        val ids = activeByAccount.remove(accountSlotId) ?: return
-        for (notifId in ids) {
-            nm.cancel(notifId)
+        val tag = accountSlotId.ifBlank { "default" }
+        activeByAccount.remove(tag)?.forEach { notifId ->
+            nm.cancel(tag, notifId)
         }
-        idMap.keys.filter { it.startsWith("$accountSlotId:") }.forEach { idMap.remove(it) }
+        runCatching {
+            for (sbn in nm.activeNotifications) {
+                if (sbn.tag == tag) {
+                    nm.cancel(sbn.tag, sbn.id)
+                }
+            }
+        }
+        idMap.keys.filter { it.startsWith("$tag:") }.forEach { idMap.remove(it) }
     }
 
     actual fun configureBackgroundSync(enabled: Boolean, hasPushDistributor: Boolean) {
@@ -272,11 +339,11 @@ actual object PlatformNotifications {
     actual fun registerPushDistributor(distributor: String, accountSlotId: String): Boolean {
         val ctx = AndroidPlatformBridge.appContext ?: return false
         if (distributor.isBlank() || accountSlotId.isBlank()) return false
-        distributorByAccount[accountSlotId] = distributor
+        val token = AndroidPlatformBridge.issueUnifiedPushRegistration(ctx, accountSlotId, distributor)
         val intent = Intent(AndroidPlatformBridge.ACTION_UP_REGISTER).apply {
             setPackage(distributor)
             putExtra("application", ctx.packageName)
-            putExtra("token", accountSlotId)
+            putExtra("token", token)
             putExtra("message", "SocialApp wake notifications")
         }
         return runCatching {
@@ -287,10 +354,12 @@ actual object PlatformNotifications {
 
     actual fun unregisterPush(accountSlotId: String) {
         val ctx = AndroidPlatformBridge.appContext ?: return
-        val dist = distributorByAccount.remove(accountSlotId) ?: availablePushDistributors().firstOrNull() ?: return
+        val (savedDist, savedToken) = AndroidPlatformBridge.clearUnifiedPushToken(ctx, accountSlotId)
+        val dist = savedDist ?: availablePushDistributors().firstOrNull() ?: return
+        val token = savedToken?.takeIf { it.isNotBlank() } ?: return
         val intent = Intent(AndroidPlatformBridge.ACTION_UP_UNREGISTER).apply {
             setPackage(dist)
-            putExtra("token", accountSlotId)
+            putExtra("token", token)
         }
         runCatching { ctx.sendBroadcast(intent) }
     }
@@ -372,7 +441,7 @@ actual object PlatformEnv {
         val ctx = AndroidPlatformBridge.appContext ?: return null
         val uri = AndroidPlatformBridge.createDocument(suggestedName) ?: return null
         return withContext(Dispatchers.IO) {
-            ctx.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+            ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
                 ?: error("the location is not available")
             suggestedName
         }
@@ -384,9 +453,10 @@ actual object PlatformEnv {
         return withContext(Dispatchers.IO) {
             val src = File(sourcePath)
             src.inputStream().use { input ->
-                ctx.contentResolver.openOutputStream(uri)?.use { output ->
+                ctx.contentResolver.openOutputStream(uri, "wt")?.use { output ->
                     val buf = ByteArray(64 * 1024)
                     while (true) {
+                        coroutineContext.ensureActive()
                         val n = input.read(buf)
                         if (n < 0) break
                         output.write(buf, 0, n)
@@ -398,9 +468,12 @@ actual object PlatformEnv {
     }
 
     actual fun availableDiskBytes(path: String): Long {
-        val f = File(path)
-        val probe = if (f.exists()) f else (f.parentFile ?: dir())
-        return runCatching { probe.usableSpace }.getOrDefault(Long.MAX_VALUE)
+        var probe: File? = File(path).absoluteFile
+        while (probe != null && !probe.exists()) {
+            probe = probe.parentFile
+        }
+        val target = probe ?: dir()
+        return runCatching { target.usableSpace }.getOrDefault(Long.MAX_VALUE)
     }
 
     actual fun discardTransferFile(path: String) {
@@ -415,7 +488,7 @@ actual object PlatformEnv {
     }
 
     actual fun decodeImage(bytes: ByteArray, maxSide: Int): ImageBitmap? {
-        if (bytes.isEmpty()) return null
+        if (bytes.isEmpty() || maxSide <= 0) return null
         return runCatching {
             val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)

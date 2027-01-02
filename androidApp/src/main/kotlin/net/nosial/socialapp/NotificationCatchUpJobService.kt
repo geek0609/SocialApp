@@ -6,10 +6,14 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import net.nosial.socialapp.model.NotificationDeduplicator
 import net.nosial.socialapp.model.UniffiSocialBackend
 import net.nosial.socialapp.platform.AccountStore
@@ -19,18 +23,21 @@ import net.nosial.socialapp.platform.PlatformNotifications
 /**
  * Periodic delayed catch-up service used when no UnifiedPush distributor is installed.
  * Runs bounded sync for unlocked keychain-backed accounts, respects passphrase locks,
- * and never creates duplicate alerts.
+ * and never creates duplicate alerts across scheduled runs.
  */
 class NotificationCatchUpJobService : JobService() {
     private var runningJob: Job? = null
+    @Volatile
+    private var stopped = false
 
     override fun onStartJob(params: JobParameters): Boolean {
+        stopped = false
         AndroidPlatformBridge.bindApplicationContext(applicationContext)
         val liveWake = AndroidPlatformBridge.onWakeSignal
-        if (liveWake != null) {
-            liveWake("")
+        if (liveWake != null && liveWake("")) {
             return false
         }
+        val seenStore = applicationContext.getSharedPreferences(SEEN_PREFS, Context.MODE_PRIVATE)
         runningJob = CoroutineScope(Dispatchers.IO).launch {
             try {
                 AndroidPlatformBridge.initRuntime(applicationContext)
@@ -38,29 +45,62 @@ class NotificationCatchUpJobService : JobService() {
                 val accounts = store.listAccounts()
                 val dedupe = NotificationDeduplicator()
                 for (slot in accounts) {
+                    if (stopped) break
+                    coroutineContext.ensureActive()
                     val prefs = store.prefsFor(slot.slotId)
                     if (!prefs.notificationsEnabled) continue
                     val session = store.sessionFor(slot.slotId)
                     // Never bypass passphrase-locked accounts in background jobs.
                     if (slot.needsPassphrase || !session.exists()) continue
-                    val key = runCatching { session.savedKey() }.getOrNull()?.takeIf { it.isNotBlank() } ?: continue
-                    val bytes = runCatching { session.read() }.getOrNull() ?: continue
-                    val account = runCatching {
+                    val key = try {
+                        session.savedKey().takeIf { it.isNotBlank() }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        null
+                    } ?: continue
+                    val bytes = try {
+                        session.read()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        null
+                    } ?: continue
+                    val account = try {
                         UniffiSocialBackend.resumeSession(
                             bytes = bytes,
                             password = key,
                             directory = slot.directory,
                             prefs = prefs.toConnectionPrefs(),
                         )
-                    }.getOrNull() ?: continue
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        null
+                    } ?: continue
+                    session.markUnlocked(bytes, key)
                     try {
-                        val stacks = runCatching { account.syncNotifications() }.getOrDefault(emptyList())
-                        val alerts = runCatching { account.listAlerts(sync = true) }.getOrDefault(emptyList())
+                        val stacks = try {
+                            account.syncNotifications()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Throwable) {
+                            emptyList()
+                        }
+                        val alerts = try {
+                            account.listAlerts(sync = true)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Throwable) {
+                            emptyList()
+                        }
                         val mutedKeys = stacks.filter { it.muted }.map { it.key }.toSet()
                         val items = buildList {
                             addAll(alerts)
                             stacks.filter { !it.muted }.forEach { addAll(it.entries) }
                         }
+                        val seenKey = "seen_${slot.slotId}"
+                        val previouslySeen = seenStore.getStringSet(seenKey, emptySet()).orEmpty()
                         val (toShow, _) = dedupe.planDeliveries(
                             items = items,
                             mutedKeys = mutedKeys,
@@ -71,22 +111,36 @@ class NotificationCatchUpJobService : JobService() {
                             redactPreviews = prefs.redactPreviews,
                             accountLocked = false,
                         )
+                        val activeIds = toShow.map { it.id }.toSet()
                         for (req in toShow) {
-                            PlatformNotifications.show(req)
+                            if (req.id !in previouslySeen) {
+                                PlatformNotifications.show(req)
+                            }
                         }
-                        runCatching { session.syncIfRenewed(account) }
+                        seenStore.edit().putStringSet(seenKey, activeIds).apply()
+                        try {
+                            session.syncIfRenewed(account)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Throwable) {
+                        }
                     } finally {
-                        runCatching { account.disconnect() }
+                        withContext(NonCancellable) {
+                            runCatching { account.disconnect() }
+                        }
                     }
                 }
             } finally {
-                jobFinished(params, false)
+                if (!stopped) {
+                    jobFinished(params, false)
+                }
             }
         }
         return true
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
+        stopped = true
         runningJob?.cancel()
         runningJob = null
         return true
@@ -95,6 +149,7 @@ class NotificationCatchUpJobService : JobService() {
     companion object {
         private const val JOB_ID = 0x50C1A1
         private const val INTERVAL_MS = 15L * 60L * 1000L
+        private const val SEEN_PREFS = "socialapp_catchup_seen"
 
         fun configure(context: Context, enabled: Boolean, hasPushDistributor: Boolean) {
             val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return
@@ -106,6 +161,7 @@ class NotificationCatchUpJobService : JobService() {
             val job = JobInfo.Builder(JOB_ID, component)
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setPeriodic(INTERVAL_MS)
+                .setPersisted(true)
                 .build()
             scheduler.schedule(job)
         }

@@ -28,6 +28,7 @@ import java.awt.TrayIcon
 import java.awt.Window
 import java.awt.image.BufferedImage
 import java.io.File
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -97,6 +98,8 @@ object DesktopTrayHost {
         }.getOrDefault(false)
     }
 
+    fun isInstalled(): Boolean = trayIcon != null
+
     fun uninstall() {
         val icon = trayIcon ?: return
         trayIcon = null
@@ -122,8 +125,9 @@ object DesktopTrayHost {
         val os = System.getProperty("os.name").orEmpty().lowercase(Locale.US)
         if (os.contains("linux")) {
             runCatching {
-                ProcessBuilder("notify-send", "-a", "SocialApp", request.title, request.body)
-                    .redirectErrorStream(true)
+                ProcessBuilder("notify-send", "-a", "SocialApp", "--", request.title, request.body)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
                     .start()
             }
         }
@@ -206,21 +210,37 @@ actual object PlatformEnv {
     }
 
     actual suspend fun saveFile(suggestedName: String, bytes: ByteArray): String? {
-        val file = chooseFile(title = "Save file", saveAs = suggestedName)
+        val dest = chooseFile(title = "Save file", saveAs = suggestedName)
             ?: return null
         return withContext(Dispatchers.IO) {
-            file.writeBytes(bytes)
-            file.absolutePath
+            val parent = dest.absoluteFile.parentFile
+            parent?.mkdirs()
+            val pending = File.createTempFile(".socialapp-", ".part", parent)
+            try {
+                FileOutputStream(pending).use { out ->
+                    out.write(bytes)
+                    out.fd.sync()
+                }
+                replaceFile(pending, dest)
+                dest.absolutePath
+            } finally {
+                pending.delete()
+            }
         }
     }
 
     actual suspend fun saveFileFromPath(suggestedName: String, sourcePath: String): String? {
         val dest = chooseFile(title = "Save file", saveAs = suggestedName) ?: return null
         return withContext(Dispatchers.IO) {
-            val pending = File.createTempFile(".socialapp-", ".part", dest.absoluteFile.parentFile)
+            val parent = dest.absoluteFile.parentFile
+            parent?.mkdirs()
+            val pending = File.createTempFile(".socialapp-", ".part", parent)
             try {
                 File(sourcePath).inputStream().use { input ->
-                    pending.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+                    FileOutputStream(pending).use { output ->
+                        input.copyTo(output, 64 * 1024)
+                        output.fd.sync()
+                    }
                 }
                 replaceFile(pending, dest)
                 dest.absolutePath
@@ -231,9 +251,12 @@ actual object PlatformEnv {
     }
 
     actual fun availableDiskBytes(path: String): Long {
-        val f = File(path)
-        val probe = if (f.exists()) f else (f.parentFile ?: dataRoot)
-        return runCatching { probe.usableSpace }.getOrDefault(Long.MAX_VALUE)
+        var probe: File? = File(path).absoluteFile
+        while (probe != null && !probe.exists()) {
+            probe = probe.parentFile
+        }
+        val target = probe ?: dataRoot
+        return runCatching { target.usableSpace }.getOrDefault(Long.MAX_VALUE)
     }
 
     actual fun discardTransferFile(path: String) {
@@ -250,8 +273,16 @@ actual object PlatformEnv {
         if (!System.getProperty("os.name").startsWith("Windows")) {
             return showAwtFileDialog(title, if (saveAs == null) FileDialog.LOAD else FileDialog.SAVE, saveAs)
         }
-        val window = Window.getWindows().firstOrNull { it.isActive } ?: Window.getWindows().firstOrNull { it.isShowing }
-        val handle = window?.let { Native.getWindowID(it) } ?: 0L
+        val handle = suspendCoroutine<Long> { cont ->
+            SwingUtilities.invokeLater {
+                val id = runCatching {
+                    val window = Window.getWindows().firstOrNull { it.isActive }
+                        ?: Window.getWindows().firstOrNull { it.isShowing }
+                    window?.let { Native.getWindowID(it) } ?: 0L
+                }.getOrDefault(0L)
+                cont.resume(id)
+            }
+        }
         return withContext(Dispatchers.IO) { chooseFile(title, saveAs, handle)?.let(::File) }
     }
 
@@ -282,26 +313,32 @@ actual object PlatformEnv {
     }
 
     actual fun decodeImage(bytes: ByteArray, maxSide: Int): ImageBitmap? {
-        if (bytes.isEmpty()) return null
+        if (bytes.isEmpty() || maxSide <= 0) return null
         return runCatching {
-            val image = Image.makeFromEncoded(bytes)
-            if (image.width.toLong() * image.height > MAX_IMAGE_PIXELS) return null
-            val longest = maxOf(image.width, image.height)
-            if (longest <= maxSide) return image.toComposeImageBitmap()
-            val scale = maxSide.toFloat() / longest
-            val surface = Surface.makeRasterN32Premul(
-                (image.width * scale).toInt().coerceAtLeast(1),
-                (image.height * scale).toInt().coerceAtLeast(1),
-            )
-            surface.canvas.drawImageRect(
-                image,
-                Rect.makeWH(image.width.toFloat(), image.height.toFloat()),
-                Rect.makeWH(surface.width.toFloat(), surface.height.toFloat()),
-                FilterMipmap(FilterMode.LINEAR, MipmapMode.LINEAR),
-                null,
-                true,
-            )
-            surface.makeImageSnapshot().toComposeImageBitmap()
+            Image.makeFromEncoded(bytes).use { image ->
+                if (image.width <= 0 || image.height <= 0 || image.width.toLong() * image.height > MAX_IMAGE_PIXELS) {
+                    return null
+                }
+                val longest = maxOf(image.width, image.height)
+                if (longest <= maxSide) return image.toComposeImageBitmap()
+                val scale = maxSide.toFloat() / longest
+                Surface.makeRasterN32Premul(
+                    (image.width * scale).toInt().coerceAtLeast(1),
+                    (image.height * scale).toInt().coerceAtLeast(1),
+                ).use { surface ->
+                    surface.canvas.drawImageRect(
+                        image,
+                        Rect.makeWH(image.width.toFloat(), image.height.toFloat()),
+                        Rect.makeWH(surface.width.toFloat(), surface.height.toFloat()),
+                        FilterMipmap(FilterMode.LINEAR, MipmapMode.LINEAR),
+                        null,
+                        true,
+                    )
+                    surface.makeImageSnapshot().use { snapshot ->
+                        snapshot.toComposeImageBitmap()
+                    }
+                }
+            }
         }.getOrNull()
     }
 

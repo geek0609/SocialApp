@@ -6,7 +6,7 @@ compose-icons = "1.7.3"
 coroutines = "1.11.0"
 androidx-activity = "1.13.1"
 jna = "5.19.1"
-android-compileSdk = "36"
+android-compileSdk = "37"
 android-minSdk = "24"
 android-targetSdk = "36"
 
@@ -26,7 +26,6 @@ kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-t
 
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidx-activity" }
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
-jna-aar = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }

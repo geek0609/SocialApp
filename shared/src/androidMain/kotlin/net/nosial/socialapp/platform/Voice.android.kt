@@ -18,7 +18,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -80,8 +82,12 @@ internal actual suspend fun playAudio(bytes: ByteArray) = withContext(Dispatcher
         player.setDataSource(MemoryMedia(bytes))
         player.prepare()
         player.start()
-        while (player.isPlaying) delay(100)
+        while (player.isPlaying) {
+            currentCoroutineContext().ensureActive()
+            delay(100)
+        }
     } finally {
+        runCatching { if (player.isPlaying) player.stop() }
         player.release()
     }
 }
