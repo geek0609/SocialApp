@@ -98,6 +98,10 @@ data class AccountPrefs(
     val pushEndpoint: String = "",
     val stayRunningInTray: Boolean = false,
     val keepDriveCopies: Boolean = false,
+    val cacheLimitMb: Int = 256,
+    val themeMode: String = "obsidian",
+    val densityMode: String = "comfortable",
+    val uiScalePercent: Int = 100,
 ) {
     fun toConnectionPrefs() = net.nosial.socialapp.model.ConnectionPrefs(
         transport = transport,
@@ -247,7 +251,11 @@ suspend fun DeviceSession.keep(
 expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
 
 expect object PlatformEnv {
+    val isDesktop: Boolean
+
     fun appDataDir(): String
+
+    fun writeCacheFile(path: String, bytes: ByteArray)
 
     suspend fun pickFile(title: String = "Open file"): PickedFile?
 

@@ -376,7 +376,24 @@ actual object PlatformEnv {
         return base
     }
 
+    actual val isDesktop: Boolean = false
+
     actual fun appDataDir(): String = dir().absolutePath
+
+    actual fun writeCacheFile(path: String, bytes: ByteArray) {
+        val target = File(path).absoluteFile
+        val parent = target.parentFile ?: return
+        parent.mkdirs()
+        val tmp = File.createTempFile("cache-", ".part", parent)
+        try {
+            tmp.writeBytes(bytes)
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+            }
+        } finally {
+            tmp.delete()
+        }
+    }
 
     actual suspend fun pickFile(title: String): PickedFile? {
         val ctx = AndroidPlatformBridge.appContext ?: return null

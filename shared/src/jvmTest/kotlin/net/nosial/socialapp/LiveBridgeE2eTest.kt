@@ -656,12 +656,32 @@ class LiveBridgeE2eTest {
             assertEquals("report-final.bin", moved.name)
             assertEquals("", moved.folderId)
 
-            // 4. Access grant, list grants, and revoke
+            // 4. Access grant, list grants, live peer download, revoke, and verify peer download denial
             assertTrue(alice.drive.grantAccess(moved.id, listOf(bobAddr)))
             val grants = alice.drive.grants(moved.id)
             assertTrue(grants.any { it.grantee == bobAddr })
             assertTrue(alice.drive.revokeAccess(moved.id, listOf(bobAddr)))
             assertTrue(alice.drive.grants(moved.id).none { it.grantee == bobAddr })
+
+            val secretBytes = "revoked-peer-check-payload".encodeToByteArray()
+            alice.drive.upload("shared-grant.txt", secretBytes)
+            val sharedEntry = alice.drive.files(false).first { it.name == "shared-grant.txt" }
+            val sendRes = alice.mail.sendLetter(
+                net.nosial.socialapp.model.Letter(
+                    to = bobAddr,
+                    subject = "Shared Drive File",
+                    body = "Download before revoke",
+                    files = listOf("${sharedEntry.host}/${sharedEntry.id}"),
+                ),
+            )
+            assertTrue(sendRes.any { it.recipient == bobAddr && it.status == "Delivered" })
+            val bobMsg = bob.mail.mailbox("Inbox").first { it.subject == "Shared Drive File" }
+            val bobAtt = bob.mail.open(bobMsg.id).attachments.first()
+            assertTrue(bob.drive.download(bobAtt.host.ifBlank { sharedEntry.host }, bobAtt.id).contentEquals(secretBytes))
+            assertTrue(alice.drive.revokeAccess(sharedEntry.id, listOf(bobAddr)))
+            assertFails("Revoked peer must be denied subsequent downloads") {
+                bob.drive.download(bobAtt.host.ifBlank { sharedEntry.host }, bobAtt.id)
+            }
 
             // 5. Trash, restore, trash again, and empty trash + folder delete
             alice.drive.setTrashed(moved.host, moved.id, true)
@@ -673,11 +693,17 @@ class LiveBridgeE2eTest {
             assertTrue(emptied >= 1)
             alice.drive.deleteFolder(folder.id)
 
-            // 6. Reconciliation & local cache info
+            // 6. Reconciliation & local cache hard budget LRU eviction
             val rec = alice.drive.reconcile()
             assertTrue(rec.missingCount >= 0 && rec.unnamedCount >= 0)
-            val cacheInfo = alice.drive.localCacheInfo(File(root, "cache").absolutePath, 64L * 1024 * 1024)
-            assertEquals(0L, cacheInfo.bytes)
+            val cacheDir = File(root, "file-cache").apply { mkdirs() }
+            File(cacheDir, "old.bin").writeBytes(ByteArray(80))
+            Thread.sleep(25)
+            File(cacheDir, "new.bin").writeBytes(ByteArray(80))
+            val evicted = alice.drive.enforceLocalCacheBudget(cacheDir.absolutePath, 100L)
+            assertEquals(1, evicted.files)
+            assertEquals(80L, evicted.bytes)
+            assertTrue(!File(cacheDir, "old.bin").exists() && File(cacheDir, "new.bin").exists())
 
             alice.signOut()
             bob.signOut()

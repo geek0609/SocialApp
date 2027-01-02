@@ -61,6 +61,7 @@ internal fun FilesDriveDialogs(
     state: FilesDriveState,
     keepDriveCopies: Boolean,
     onKeepDriveCopiesChange: ((Boolean) -> Unit)?,
+    onCacheLimitMbChange: ((Int) -> Unit)? = null,
     onToast: (String) -> Unit,
 ) {
     if (state.showCreateFolder) {
@@ -111,11 +112,21 @@ internal fun FilesDriveDialogs(
         FileGrantsDialog(file = file, state = state, onToast = onToast)
     }
 
+    state.previewTarget?.let { file ->
+        DrivePreviewDialog(
+            file = file,
+            content = state.previewContent,
+            onDownload = { state.startStreamingDownload(file) },
+            onDismiss = state::closePreview,
+        )
+    }
+
     if (state.showStorageDialog) {
         StorageAndCacheDialog(
             state = state,
             keepDriveCopies = keepDriveCopies,
             onKeepDriveCopiesChange = onKeepDriveCopiesChange,
+            onCacheLimitMbChange = onCacheLimitMbChange,
             onToast = onToast,
         )
     }
@@ -281,11 +292,13 @@ private fun FileGrantsDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StorageAndCacheDialog(
     state: FilesDriveState,
     keepDriveCopies: Boolean,
     onKeepDriveCopiesChange: ((Boolean) -> Unit)?,
+    onCacheLimitMbChange: ((Int) -> Unit)?,
     onToast: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -318,7 +331,7 @@ private fun StorageAndCacheDialog(
     LaunchedEffect(Unit) {
         usages = runCatching { account.security.storageUsage() }.getOrDefault(emptyList())
         cacheInfo = withContext(Dispatchers.IO) {
-            runCatching { account.drive.localCacheInfo(state.cacheDir) }.getOrNull()
+            runCatching { account.drive.localCacheInfo(state.cacheDir, state.cacheLimitBytes) }.getOrNull()
         }
     }
 
@@ -340,16 +353,41 @@ private fun StorageAndCacheDialog(
                         )
                     }
                 }
-                cacheInfo?.takeIf { it.files > 0 }?.let { c ->
-                    HorizontalDivider(color = SocialColors.Divider)
-                    Text("Local cache", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
-                    Text("${formatBytes(c.bytes)} across ${c.files} file(s)", color = SocialColors.TextMuted, fontSize = 12.5.sp)
+                HorizontalDivider(color = SocialColors.Divider)
+                Text("Local cache budget", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                cacheInfo?.let { c ->
+                    Text(
+                        "${formatBytes(c.bytes)} / ${formatBytes(state.cacheLimitBytes)} across ${c.files} file(s)",
+                        color = SocialColors.TextMuted,
+                        fontSize = 12.5.sp,
+                    )
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (mb in listOf(64, 128, 256, 512, 1024)) {
+                        FilterChip(
+                            selected = state.cacheLimitMb == mb,
+                            onClick = {
+                                state.updateCacheLimitMb(mb, onCacheLimitMbChange)
+                                scope.launch {
+                                    cacheInfo = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            account.drive.enforceLocalCacheBudget(state.cacheDir, mb.toLong() * 1024L * 1024L)
+                                        }.getOrNull()
+                                    }
+                                    onToast("Cache limit set to ${if (mb >= 1024) "1 GB" else "$mb MB"}")
+                                }
+                            },
+                            label = { Text(if (mb >= 1024) "1 GB" else "$mb MB") },
+                        )
+                    }
+                }
+                if ((cacheInfo?.files ?: 0) > 0) {
                     OutlinedButton(onClick = {
                         scope.launch {
                             attempt {
                                 withContext(Dispatchers.IO) {
                                     account.drive.clearLocalCache(state.cacheDir)
-                                    account.drive.localCacheInfo(state.cacheDir)
+                                    account.drive.localCacheInfo(state.cacheDir, state.cacheLimitBytes)
                                 }
                             }.onSuccess {
                                 cacheInfo = it

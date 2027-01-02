@@ -76,6 +76,7 @@ pub(super) fn open(input: &mut File, parent: &Path, password: String) -> CoreRes
     }
     let staging = private_staging(parent)?;
     let mut names = BTreeSet::new();
+    let mut missing_attachments = 0u32;
     for (name, parts) in inventory.archives {
         if name.is_empty() || !names.insert(name.clone()) {
             return Err(err("Invalid or duplicate archive name."));
@@ -115,6 +116,8 @@ pub(super) fn open(input: &mut File, parent: &Path, password: String) -> CoreRes
         if set.parts().len() != count {
             return Err(err("Incorrect archive part count."));
         }
+        missing_attachments = missing_attachments
+            .saturating_add(super::count_missing_attachments_in_set(&set, &name));
     }
     if !blobs.is_empty() {
         return Err(err("Unlisted files in the archive."));
@@ -124,6 +127,7 @@ pub(super) fn open(input: &mut File, parent: &Path, password: String) -> CoreRes
         address: inventory.address,
         names: names.into_iter().collect(),
         identity: Some(identity.export(Some(&password))?),
+        missing_attachments,
     })
 }
 
@@ -158,7 +162,14 @@ impl Account {
                 exported: rsocialbox::protocol::now_ms(),
                 archives: Vec::new(),
             };
+            let mut missing_attachments = 0u32;
             for item in entries {
+                let missing = history
+                    .with_archive(&item.name, |set| {
+                        Ok(super::count_missing_attachments_in_set(set, &item.name))
+                    })
+                    .unwrap_or(0);
+                missing_attachments = missing_attachments.saturating_add(missing);
                 let temp = private_staging(&private_root)?;
                 let base = history.export(&item.name, temp.path(), None, false)?;
                 let mut parts = Vec::new();
@@ -187,12 +198,21 @@ impl Account {
             out.write_all(&sealed)?;
             out.as_file().sync_all()?;
             out.persist(target).map_err(|e| e.error)?;
+            let base_note = "Includes your account key, local history and embedded files. Sign in again to restore.";
+            let note = if missing_attachments > 0 {
+                format!(
+                    "{base_note} {missing_attachments} attachment(s) were unavailable locally and could not be embedded."
+                )
+            } else {
+                base_note.into()
+            };
             Ok(BackupManifestSummary {
                 directory: path,
                 session_exported: false,
                 archives: inventory.archives.into_iter().map(|(name, _)| name).collect(),
                 total_bytes: sealed.len() as u64,
-                note: "Includes your account key, local history and embedded files. Sign in again to restore.".into(),
+                missing_attachments,
+                note,
             })
         }).await
     }

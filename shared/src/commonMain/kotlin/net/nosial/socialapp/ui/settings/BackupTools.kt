@@ -153,6 +153,7 @@ fun ExternalFileHost(
 private data class BackupInspectionInfo(
     val address: String,
     val hasIdentity: Boolean,
+    val missingAttachments: Int,
     val password: String,
 )
 
@@ -211,6 +212,7 @@ private fun BackupFileInspectorDialog(
                                 BackupInspectionInfo(
                                     address = checked.address,
                                     hasIdentity = checked.sealedIdentity() != null,
+                                    missingAttachments = checked.missingAttachments,
                                     password = pass,
                                 )
                             } finally {
@@ -243,6 +245,13 @@ private fun BackupFileInspectorDialog(
                 if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 Text("Type: $archiveKind", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 Text("Account: ${verified.address}", fontSize = 13.sp)
+                if (verified.missingAttachments > 0) {
+                    Text(
+                        "${verified.missingAttachments} attachment(s) were unavailable locally and are not included in this archive.",
+                        color = SocialColors.Danger,
+                        fontSize = 12.sp,
+                    )
+                }
                 error?.let { Text(it, color = SocialColors.Danger, fontSize = 12.sp) }
                 Text(
                     when {
@@ -501,6 +510,13 @@ fun BackupAndArchivesDialog(
                             Text(if (s.sessionExported) "Session included" else "Account key included", fontSize = 12.sp)
                             Text("Archives (${s.archives.size}): ${s.archives.joinToString()}", fontSize = 12.sp)
                             Text("Size: ${formatBytes(s.totalBytes)}", fontSize = 12.sp)
+                            if (s.missingAttachments > 0) {
+                                Text(
+                                    "Missing attachments: ${s.missingAttachments} (unavailable locally)",
+                                    color = SocialColors.Danger,
+                                    fontSize = 12.sp,
+                                )
+                            }
                             Text(s.note, color = SocialColors.TextMuted, fontSize = 11.sp)
                         }
                     }

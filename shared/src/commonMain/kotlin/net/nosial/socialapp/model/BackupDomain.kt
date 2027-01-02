@@ -10,6 +10,9 @@ data class HistoryArchiveItem(
 interface CheckedBackup : AutoCloseable {
     val address: String
 
+    val missingAttachments: Int
+        get() = 0
+
     fun sealedIdentity(): ByteArray?
 
     fun sessionBytes(): ByteArray
@@ -23,6 +26,7 @@ data class BackupManifestSummary(
     val archives: List<String>,
     val totalBytes: Long,
     val note: String,
+    val missingAttachments: Int = 0,
 )
 
 interface BackupApi {

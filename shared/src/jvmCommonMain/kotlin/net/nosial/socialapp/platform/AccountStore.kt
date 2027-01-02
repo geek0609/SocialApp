@@ -147,6 +147,10 @@ actual class AccountStore actual constructor(
             pushEndpoint = props.getProperty(PREF_PUSH_ENDPOINT).orEmpty().trim(),
             stayRunningInTray = props.getProperty(PREF_STAY_IN_TRAY) == "true",
             keepDriveCopies = props.getProperty(PREF_KEEP_DRIVE_COPIES) == "true",
+            cacheLimitMb = props.getProperty(PREF_CACHE_LIMIT_MB)?.toIntOrNull()?.coerceIn(32, 4096) ?: 256,
+            themeMode = props.getProperty(PREF_THEME_MODE)?.takeIf { it.isNotBlank() } ?: "obsidian",
+            densityMode = props.getProperty(PREF_DENSITY_MODE)?.takeIf { it.isNotBlank() } ?: "comfortable",
+            uiScalePercent = props.getProperty(PREF_UI_SCALE_PCT)?.toIntOrNull()?.coerceIn(80, 150) ?: 100,
         )
     }
 
@@ -165,6 +169,10 @@ actual class AccountStore actual constructor(
                 setProperty(PREF_PUSH_ENDPOINT, prefs.pushEndpoint.trim())
                 setProperty(PREF_STAY_IN_TRAY, prefs.stayRunningInTray.toString())
                 setProperty(PREF_KEEP_DRIVE_COPIES, prefs.keepDriveCopies.toString())
+                setProperty(PREF_CACHE_LIMIT_MB, prefs.cacheLimitMb.coerceIn(32, 4096).toString())
+                setProperty(PREF_THEME_MODE, prefs.themeMode.ifBlank { "obsidian" })
+                setProperty(PREF_DENSITY_MODE, prefs.densityMode.ifBlank { "comfortable" })
+                setProperty(PREF_UI_SCALE_PCT, prefs.uiScalePercent.coerceIn(80, 150).toString())
             }
             writePropertiesAtomically(File(dir, PREFS_FILE), props, dir, "prefs-part")
         }
@@ -479,6 +487,10 @@ actual class AccountStore actual constructor(
         private const val PREF_PUSH_ENDPOINT = "push_endpoint"
         private const val PREF_STAY_IN_TRAY = "stay_in_tray"
         private const val PREF_KEEP_DRIVE_COPIES = "keep_drive_copies"
+        private const val PREF_CACHE_LIMIT_MB = "cache_limit_mb"
+        private const val PREF_THEME_MODE = "theme_mode"
+        private const val PREF_DENSITY_MODE = "density_mode"
+        private const val PREF_UI_SCALE_PCT = "ui_scale_percent"
         private val monitors = ConcurrentHashMap<String, Any>()
     }
 }

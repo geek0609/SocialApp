@@ -117,7 +117,14 @@ internal class UniffiBackupApi(private val raw: Account) : BackupApi {
 
     override suspend fun exportFullBackup(targetDir: String, password: String): BackupManifestSummary = mapErrors {
         raw.exportFullBackup(targetDir, password).let {
-            BackupManifestSummary(it.directory, it.sessionExported, it.archives, it.totalBytes.toLong(), it.note)
+            BackupManifestSummary(
+                directory = it.directory,
+                sessionExported = it.sessionExported,
+                archives = it.archives,
+                totalBytes = it.totalBytes.toLong(),
+                note = it.note,
+                missingAttachments = it.missingAttachments.toInt(),
+            )
         }
     }
 
@@ -126,11 +133,12 @@ internal class UniffiBackupApi(private val raw: Account) : BackupApi {
             mapErrors {
                 raw.writeBackupFile(path, password).let {
                     BackupManifestSummary(
-                        it.directory,
-                        it.sessionExported,
-                        it.archives,
-                        it.totalBytes.toLong(),
-                        it.note,
+                        directory = it.directory,
+                        sessionExported = it.sessionExported,
+                        archives = it.archives,
+                        totalBytes = it.totalBytes.toLong(),
+                        note = it.note,
+                        missingAttachments = it.missingAttachments.toInt(),
                     )
                 }
             }
@@ -143,7 +151,14 @@ internal class UniffiBackupApi(private val raw: Account) : BackupApi {
         password: String,
     ): BackupManifestSummary = mapErrors {
         raw.writeDesktopBackup(path, key, keyPassword, password).let {
-            BackupManifestSummary(it.directory, it.sessionExported, it.archives, it.totalBytes.toLong(), it.note)
+            BackupManifestSummary(
+                directory = it.directory,
+                sessionExported = it.sessionExported,
+                archives = it.archives,
+                totalBytes = it.totalBytes.toLong(),
+                note = it.note,
+                missingAttachments = it.missingAttachments.toInt(),
+            )
         }
     }
 

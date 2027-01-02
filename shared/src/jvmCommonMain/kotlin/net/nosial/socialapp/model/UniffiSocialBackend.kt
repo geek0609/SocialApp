@@ -96,6 +96,7 @@ object UniffiSocialBackend : SocialBackend {
         val backup = uniffi.socialapp_core.openBackupFile(path, stagingDir, password)
         object : CheckedBackup {
             override val address = backup.address()
+            override val missingAttachments = backup.missingAttachments().toInt()
 
             override fun sealedIdentity() = mapErrors { backup.sealedIdentity() }
 

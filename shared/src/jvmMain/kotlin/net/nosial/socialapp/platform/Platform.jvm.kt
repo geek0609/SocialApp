@@ -195,7 +195,25 @@ actual object PlatformEnv {
         base
     }
 
+    actual val isDesktop: Boolean = true
+
     actual fun appDataDir(): String = dataRoot.absolutePath
+
+    actual fun writeCacheFile(path: String, bytes: ByteArray) {
+        val target = File(path).absoluteFile
+        val parent = target.parentFile ?: return
+        parent.mkdirs()
+        val tmp = File.createTempFile("cache-", ".part", parent)
+        try {
+            FileOutputStream(tmp).use { out ->
+                out.write(bytes)
+                out.fd.sync()
+            }
+            replaceFile(tmp, target)
+        } finally {
+            tmp.delete()
+        }
+    }
 
     actual suspend fun pickFile(title: String): PickedFile? {
         val file = chooseFile(title = title, saveAs = null) ?: return null

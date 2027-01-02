@@ -290,6 +290,92 @@ impl Account {
         }
         Ok(())
     }
+
+    pub fn enforce_local_cache_budget(
+        &self,
+        cache_dir: String,
+        limit_bytes: u64,
+    ) -> CoreResult<LocalCacheInfo> {
+        evict_local_cache_dir(Path::new(&cache_dir), limit_bytes)
+    }
+}
+
+fn evict_local_cache_dir(dir: &Path, limit_bytes: u64) -> CoreResult<LocalCacheInfo> {
+    if dir.file_name().is_none_or(|name| name != "file-cache") {
+        return Err(err("Choose the account's file cache."));
+    }
+    if !dir.try_exists()? {
+        return Ok(LocalCacheInfo {
+            bytes: 0,
+            limit_bytes,
+            files: 0,
+        });
+    }
+    if !dir.symlink_metadata()?.is_dir() {
+        return Err(err("Invalid file cache directory."));
+    }
+
+    let mut plain_files: Vec<(PathBuf, u64, std::time::SystemTime)> = Vec::new();
+    let mut active_bytes: u64 = 0;
+    let mut active_count: usize = 0;
+    let mut keeper_bytes: u64 = 0;
+    let mut keeper_count: usize = 0;
+
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let path = entry.path();
+        if kind.is_file() {
+            let meta = entry.metadata()?;
+            let len = meta.len();
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.ends_with(".part") || name.ends_with(".tmp") {
+                active_bytes = active_bytes.saturating_add(len);
+                active_count += 1;
+            } else {
+                let modified = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+                plain_files.push((path, len, modified));
+            }
+        } else if kind.is_dir() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.len() != 32 || !name.bytes().all(|b| b.is_ascii_hexdigit()) {
+                continue;
+            }
+            for copy in std::fs::read_dir(path)? {
+                let copy = copy?;
+                if copy.file_type()?.is_file()
+                    && copy.path().extension().is_some_and(|ext| ext == "sbx")
+                {
+                    keeper_bytes = keeper_bytes.saturating_add(copy.metadata()?.len());
+                    keeper_count += 1;
+                }
+            }
+        }
+    }
+
+    plain_files.sort_by_key(|(_, _, modified)| *modified);
+    let mut plain_bytes: u64 = plain_files.iter().map(|(_, len, _)| *len).sum();
+    let mut remaining_plain = plain_files.len();
+
+    for (path, len, _) in plain_files {
+        if plain_bytes <= limit_bytes {
+            break;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            plain_bytes = plain_bytes.saturating_sub(len);
+            remaining_plain = remaining_plain.saturating_sub(1);
+        }
+    }
+
+    Ok(LocalCacheInfo {
+        bytes: plain_bytes
+            .saturating_add(active_bytes)
+            .saturating_add(keeper_bytes),
+        limit_bytes,
+        files: count(remaining_plain + active_count + keeper_count),
+    })
 }
 
 impl AccountInner {
@@ -682,5 +768,60 @@ impl AccountInner {
             .ok_or_else(|| err("File missing"))?;
         files.set_trashed(&entry, trashed).await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::thread;
+
+    #[test]
+    fn evict_local_cache_enforces_budget_lru_and_preserves_active_and_keeper_files() {
+        let root = tempfile::tempdir().unwrap();
+        let wrong = root.path().join("other-dir");
+        fs::create_dir_all(&wrong).unwrap();
+        assert!(evict_local_cache_dir(&wrong, 10).is_err());
+
+        let cache = root.path().join("file-cache");
+        fs::create_dir_all(&cache).unwrap();
+
+        let oldest = cache.join("a-old.bin");
+        fs::write(&oldest, vec![1u8; 60]).unwrap();
+        thread::sleep(Duration::from_millis(30));
+
+        let middle = cache.join("b-mid.bin");
+        fs::write(&middle, vec![2u8; 60]).unwrap();
+        thread::sleep(Duration::from_millis(30));
+
+        let newest = cache.join("c-new.bin");
+        fs::write(&newest, vec![3u8; 60]).unwrap();
+
+        // Active temp file and encrypted keeper copy must never be evicted.
+        let active = cache.join("inflight.part");
+        fs::write(&active, vec![4u8; 40]).unwrap();
+        let keeper_dir = cache.join("0123456789abcdef0123456789abcdef");
+        fs::create_dir_all(&keeper_dir).unwrap();
+        let keeper_copy = keeper_dir.join("kept.sbx");
+        fs::write(&keeper_copy, vec![5u8; 50]).unwrap();
+
+        let info = evict_local_cache_dir(&cache, 100).unwrap();
+        assert!(!oldest.exists(), "oldest cached file must be evicted first");
+        assert!(
+            !middle.exists(),
+            "second-oldest file must be evicted to fit budget"
+        );
+        assert!(newest.exists(), "newest cached file must be preserved");
+        assert!(
+            active.exists(),
+            "active .part transfer file must be preserved"
+        );
+        assert!(
+            keeper_copy.exists(),
+            "encrypted keeper .sbx copy must be preserved"
+        );
+        assert_eq!(info.files, 3);
+        assert_eq!(info.bytes, 60 + 40 + 50);
     }
 }

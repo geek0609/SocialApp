@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Upload
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -93,6 +94,8 @@ fun FilesDrivePane(
     onOpenPortable: () -> Unit,
     keepDriveCopies: Boolean = false,
     onKeepDriveCopiesChange: ((Boolean) -> Unit)? = null,
+    cacheLimitMb: Int = 256,
+    onCacheLimitMbChange: ((Int) -> Unit)? = null,
     onPickFilePath: suspend (String) -> PickedFilePath? = PlatformEnv::pickFilePath,
     onSaveFileFromPath: suspend (String, String) -> String? = PlatformEnv::saveFileFromPath,
     onToast: (String) -> Unit,
@@ -106,8 +109,10 @@ fun FilesDrivePane(
             onPickFilePath = onPickFilePath,
             onSaveFileFromPath = onSaveFileFromPath,
             onToast = onToast,
+            initialCacheLimitMb = cacheLimitMb,
         )
     }
+    LaunchedEffect(cacheLimitMb) { state.cacheLimitMb = cacheLimitMb.coerceIn(32, 4096) }
 
     LaunchedEffect(account) { state.loadDrive() }
 
@@ -236,6 +241,7 @@ fun FilesDrivePane(
             }
 
             TransferStatusBanners(state)
+            DriveQuotaBanner(state)
 
             if (state.loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
 
@@ -277,8 +283,39 @@ fun FilesDrivePane(
         state = state,
         keepDriveCopies = keepDriveCopies,
         onKeepDriveCopiesChange = onKeepDriveCopiesChange,
+        onCacheLimitMbChange = onCacheLimitMbChange,
         onToast = onToast,
     )
+}
+
+@Composable
+private fun DriveQuotaBanner(state: FilesDriveState) {
+    val quota = state.primaryFileQuota ?: return
+    if (quota.bytesLimit <= 0L) return
+    val ratio = (quota.bytes.toFloat() / quota.bytesLimit.toFloat()).coerceIn(0f, 1f)
+    val tint = if (ratio >= 0.90f) SocialColors.Danger else MaterialTheme.colorScheme.primary
+    Surface(
+        color = SocialColors.CardBg,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(10.dp),
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Storage (${quota.scope}): ${formatBytes(quota.bytes)} / ${formatBytes(quota.bytesLimit)}",
+                    fontSize = 12.sp,
+                    color = if (ratio >= 0.90f) SocialColors.Danger else SocialColors.TextSecondary,
+                    modifier = Modifier.weight(1f),
+                )
+                Text("${(ratio * 100).toInt()}%", fontSize = 11.5.sp, color = SocialColors.TextMuted)
+            }
+            LinearProgressIndicator(
+                progress = { ratio },
+                color = tint,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
 }
 
 @Composable
@@ -331,6 +368,24 @@ private fun TransferStatusBanners(state: FilesDriveState) {
             }
         }
     }
+
+    val activeFailedKey = state.failedUpload?.first?.let { it.host to it.id }
+    for (rec in state.pendingRestarts.filter { (it.host to it.id) != activeFailedKey }) {
+        Surface(
+            color = SocialColors.CardBg,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+            shape = RoundedCornerShape(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Pending upload: ${rec.name}", color = SocialColors.TextPrimary, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+                TextButton(enabled = state.activeTransferId == null, onClick = { state.discardPersistedUpload(rec) }) { Text("Discard") }
+                TextButton(enabled = state.activeTransferId == null, onClick = { state.resumePersistedUpload(rec) }) { Text("Resume") }
+            }
+        }
+    }
 }
 
 @Composable
@@ -377,6 +432,7 @@ private fun DriveFileRow(file: FileItem, state: FilesDriveState) {
     var menuOpen by remember { mutableStateOf(false) }
     ListItem(
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier.clickable { state.openPreview(file) },
         leadingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(
@@ -413,6 +469,14 @@ private fun DriveFileRow(file: FileItem, state: FilesDriveState) {
                         Icon(Icons.Outlined.MoreVert, contentDescription = "File options")
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Preview") },
+                            leadingIcon = { Icon(Icons.Outlined.Visibility, null) },
+                            onClick = {
+                                menuOpen = false
+                                state.openPreview(file)
+                            },
+                        )
                         DropdownMenuItem(
                             text = { Text("Rename / Move") },
                             leadingIcon = { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, null) },

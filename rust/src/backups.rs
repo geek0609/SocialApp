@@ -2,7 +2,7 @@ use super::{check_size, device_fingerprint, err, on_rt, Account, CoreResult, Por
 use rsocialbox::client::history::{file_name, LocalHistory, MAIL};
 use rsocialbox::crypto::SigningKeyPair;
 use rsocialbox::files::archive::{ArchiveRecord, BlobSource};
-use rsocialbox::files::portable::PortableFile;
+use rsocialbox::files::portable::{MailFile, PortableFile, MAIL_MIME};
 use rsocialbox::files::{
     archive::ArchiveSet, key_file_is_locked, AuthKey, FileKey, SessionFile, SocialboxFile,
 };
@@ -39,6 +39,7 @@ pub struct BackupManifestSummary {
     pub session_exported: bool,
     pub archives: Vec<String>,
     pub total_bytes: u64,
+    pub missing_attachments: u32,
     pub note: String,
 }
 
@@ -158,6 +159,41 @@ struct Index {
     address: String,
     session: Part,
     archives: Vec<Archive>,
+    #[serde(default)]
+    missing_attachments: u32,
+}
+
+pub(super) fn count_missing_attachments_in_set(set: &ArchiveSet, name: &str) -> u32 {
+    let mut missing: u32 = 0;
+    for part in set.parts() {
+        if part.damage().is_some() {
+            missing = missing.saturating_add(1);
+        }
+    }
+    if name != MAIL {
+        return missing;
+    }
+    if let Ok(records) = set.latest() {
+        for rec in records {
+            if rec.deleted {
+                continue;
+            }
+            if let Ok(container) = SocialboxFile::from_bytes(&rec.object, None) {
+                if container.mime == MAIL_MIME {
+                    if let Ok(mail) = container.object::<MailFile>() {
+                        if let Ok(summary) = mail.decode_summary() {
+                            let expected = summary.attachments.max(0) as u32;
+                            let embedded = rec.blobs.len() as u32;
+                            if expected > embedded {
+                                missing = missing.saturating_add(expected - embedded);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    missing
 }
 
 fn require_passphrase(password: &str) -> CoreResult<()> {
@@ -207,7 +243,14 @@ fn snapshot(account: &super::AccountInner, dir: &Path, password: String) -> Core
     fs::write(&session_path, account.save_session(password.clone())?)?;
     let session = Part::measure(&session_path)?;
     let mut archives = Vec::new();
+    let mut missing_attachments = 0u32;
     for item in names {
+        let missing = history
+            .with_archive(&item.name, |set| {
+                Ok(count_missing_attachments_in_set(set, &item.name))
+            })
+            .unwrap_or(0);
+        missing_attachments = missing_attachments.saturating_add(missing);
         let base = history.export(&item.name, dir, Some(&password), false)?;
         let mut parts = Vec::new();
         for n in 1.. {
@@ -226,18 +269,34 @@ fn snapshot(account: &super::AccountInner, dir: &Path, password: String) -> Core
         address,
         session,
         archives,
+        missing_attachments,
     })
 }
 
 impl Index {
     fn summary(&self, path: &Path) -> BackupManifestSummary {
+        let base_note = "Includes this session, local history and embedded files. Keep your account key separately. Revoking the session prevents sign-in from this backup.";
+        let note = if self.missing_attachments > 0 {
+            format!(
+                "{base_note} {} attachment(s) were unavailable locally and could not be embedded.",
+                self.missing_attachments
+            )
+        } else {
+            base_note.into()
+        };
         BackupManifestSummary {
             directory: path.to_string_lossy().into_owned(),
             session_exported: true,
             archives: self.archives.iter().map(|a| a.name.clone()).collect(),
-            total_bytes: self.session.size + self.archives.iter()
-                .flat_map(|a| &a.parts).map(|p| p.size).sum::<u64>(),
-            note: "Includes this session, local history and embedded files. Keep your account key separately. Revoking the session prevents sign-in from this backup.".into(),
+            total_bytes: self.session.size
+                + self
+                    .archives
+                    .iter()
+                    .flat_map(|a| &a.parts)
+                    .map(|p| p.size)
+                    .sum::<u64>(),
+            missing_attachments: self.missing_attachments,
+            note,
         }
     }
 
@@ -273,6 +332,7 @@ pub struct CheckedBackup {
     address: String,
     names: Vec<String>,
     identity: Option<Vec<u8>>,
+    missing_attachments: u32,
 }
 
 fn unpack(input: &mut File, parent: &Path, password: String) -> CoreResult<CheckedBackup> {
@@ -323,6 +383,7 @@ fn unpack(input: &mut File, parent: &Path, password: String) -> CoreResult<Check
     if input.read(&mut [0])? != 0 {
         return Err(err("Unexpected data after the backup."));
     }
+    let mut missing_attachments = index.missing_attachments;
     for archive in &index.archives {
         let file_key = key.clone();
         let set = ArchiveSet::read(
@@ -333,12 +394,15 @@ fn unpack(input: &mut File, parent: &Path, password: String) -> CoreResult<Check
         if set.parts().len() != archive.parts.len() {
             return Err(err("Archive part count mismatch."));
         }
+        let scanned = count_missing_attachments_in_set(&set, &archive.name);
+        missing_attachments = missing_attachments.max(scanned);
     }
     Ok(CheckedBackup {
         staging,
         address: index.address,
         names: index.archives.into_iter().map(|a| a.name).collect(),
         identity: None,
+        missing_attachments,
     })
 }
 
@@ -363,6 +427,10 @@ impl CheckedBackup {
 
     pub fn sealed_identity(&self) -> Option<Vec<u8>> {
         self.identity.clone()
+    }
+
+    pub fn missing_attachments(&self) -> u32 {
+        self.missing_attachments
     }
 
     pub fn session_bytes(&self) -> CoreResult<Vec<u8>> {
@@ -658,5 +726,78 @@ mod tests {
             .unwrap();
         assert!(error.to_string().contains("inventory size"));
         assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn reject_oversized_desktop_archive_and_count_missing_mail_attachments() {
+        let root = tempfile::tempdir().unwrap();
+        let oversized = root.path().join("huge.sbxa");
+        {
+            let f = File::create(&oversized).unwrap();
+            f.set_len(33 * 1024 * 1024).unwrap();
+        }
+        let mut handle = File::open(&oversized).unwrap();
+        let err = desktop::open(&mut handle, root.path(), "passphrase-long".into())
+            .err()
+            .unwrap();
+        assert!(err.to_string().contains("32 MB"));
+        // Oversized rejection must not leave any staging directories behind.
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+
+        // Verify missing attachment detection on a MAIL archive with summary attachments > embedded blobs.
+        let arch_dir = root.path().join("hist");
+        fs::create_dir_all(&arch_dir).unwrap();
+        let base = file_name(MAIL);
+        let mail = rsocialbox::files::portable::MailFile {
+            recipient: rsocialbox::objects::PeerAddress::parse("alice@coffee.com").unwrap(),
+            origin: None,
+            received: 1_798_500_000_000,
+            summary: rsocialbox::encoding::Bytes(
+                rsocialbox::encoding::schema::encode_typed(
+                    "objects/inbox.capnp:MessageSummary",
+                    &rsocialbox::objects::MessageSummary {
+                        kind: rsocialbox::objects::InboxMessageType::Mail,
+                        from: rsocialbox::objects::PeerAddress::parse("bob@teapot.com").unwrap(),
+                        subject: Some("With missing attachments".into()),
+                        time: 1_798_500_000_000,
+                        snippet: Some("hi".into()),
+                        attachments: 3,
+                        thread_uuid: None,
+                        message_uuid: Some(uuid::Uuid::new_v4()),
+                        shared: None,
+                        pass: None,
+                        importance: None,
+                    },
+                )
+                .unwrap(),
+            ),
+            stamp: None,
+            message: rsocialbox::encoding::Bytes(vec![]),
+            verified: true,
+            exported: 0,
+            files: vec![],
+            authors: vec![],
+        };
+        let bytes = PortableFile::Mail(mail).to_bytes(None).unwrap();
+        let mut set = ArchiveSet::open(
+            &arch_dir,
+            &base,
+            rsocialbox::files::archive::ArchiveOptions::of(MAIL, vec![]),
+            Arc::new(|_| None),
+        )
+        .unwrap();
+        let rec = ArchiveRecord::new("delivery-1", MAIL, 1_798_500_000_000, false, bytes).unwrap();
+        set.append(
+            rec,
+            vec![BlobSource::of_bytes(
+                "att-1",
+                Some("text/plain"),
+                b"ok".to_vec(),
+            )],
+        )
+        .unwrap();
+        set.flush().unwrap();
+        // 3 expected attachments, 1 embedded blob -> 2 missing attachments reported.
+        assert_eq!(count_missing_attachments_in_set(&set, MAIL), 2);
     }
 }

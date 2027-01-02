@@ -5,14 +5,40 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import net.nosial.socialapp.model.FileItem
 import net.nosial.socialapp.model.FolderItem
 import net.nosial.socialapp.model.SocialAccount
+import net.nosial.socialapp.model.StorageUsage
 import net.nosial.socialapp.model.TransferProgressItem
+import net.nosial.socialapp.platform.DiagCategory
+import net.nosial.socialapp.platform.DiagLevel
+import net.nosial.socialapp.platform.DiagnosticLog
+import net.nosial.socialapp.platform.MAX_IMAGE_SIDE
+import net.nosial.socialapp.platform.PendingUploadRecord
+import net.nosial.socialapp.platform.PendingUploadStore
 import net.nosial.socialapp.platform.PickedFilePath
 import net.nosial.socialapp.platform.PlatformEnv
+import net.nosial.socialapp.platform.ignoreFailure
 import net.nosial.socialapp.ui.common.attempt
+import net.nosial.socialapp.ui.common.formatBytes
+
+private const val DEFAULT_CACHE_LIMIT_MB = 256
+private const val BYTES_PER_MIB = 1024L * 1024L
+
+internal fun formatQuotaError(rawMessage: String?): String {
+    val msg = rawMessage.orEmpty()
+    val lower = msg.lowercase()
+    val storageLimit = "storage" in lower && "limit" in lower
+    val isQuota = "quota" in lower || storageLimit || "insufficient" in lower
+    return if (isQuota) {
+        "Server storage quota exceeded ($msg). Delete unused files or empty Trash, then retry."
+    } else {
+        msg.ifBlank { "Transfer failed." }
+    }
+}
 
 @Stable
 internal class FilesDriveState(
@@ -22,14 +48,21 @@ internal class FilesDriveState(
     private val onPickFilePath: suspend (String) -> PickedFilePath?,
     private val onSaveFileFromPath: suspend (String, String) -> String?,
     private val onToast: (String) -> Unit,
+    initialCacheLimitMb: Int = DEFAULT_CACHE_LIMIT_MB,
+    private val autoResumeEnabled: Boolean = true,
 ) {
     val cacheDir: String = "$accountDirectory/file-cache"
     val keeperDir: String = "$accountDirectory/kept-files"
+
+    var cacheLimitMb by mutableStateOf(initialCacheLimitMb.coerceIn(32, 4096))
+    val cacheLimitBytes: Long
+        get() = cacheLimitMb.toLong() * BYTES_PER_MIB
 
     var filter by mutableStateOf("My files")
     var currentFolderId by mutableStateOf("")
     var items by mutableStateOf<List<FileItem>>(emptyList())
     var folders by mutableStateOf<List<FolderItem>>(emptyList())
+    var storageUsages by mutableStateOf<List<StorageUsage>>(emptyList())
     var loading by mutableStateOf(false)
     private var driveRequest = 0
     var selectedIds by mutableStateOf<Set<Pair<String, String>>>(emptySet())
@@ -37,6 +70,8 @@ internal class FilesDriveState(
     var activeTransferId by mutableStateOf<String?>(null)
     var activeTransferLabel by mutableStateOf<String?>(null)
     var failedUpload by mutableStateOf<Pair<FileItem, PickedFilePath>?>(null)
+    var pendingRestarts by mutableStateOf<List<PendingUploadRecord>>(emptyList())
+    private val autoResumedKeys = mutableSetOf<Pair<String, String>>()
 
     var showCreateFolder by mutableStateOf(false)
     var confirmEmptyTrash by mutableStateOf(false)
@@ -45,6 +80,13 @@ internal class FilesDriveState(
     var deleteFileTarget by mutableStateOf<FileItem?>(null)
     var grantsFileTarget by mutableStateOf<FileItem?>(null)
     var showStorageDialog by mutableStateOf(false)
+    var previewTarget by mutableStateOf<FileItem?>(null)
+    var previewContent by mutableStateOf<DrivePreviewContent>(DrivePreviewContent.Loading)
+
+    val primaryFileQuota: StorageUsage?
+        get() = storageUsages.firstOrNull { u ->
+            u.bytesLimit > 0L && (u.scope.contains("file", ignoreCase = true) || u.scope.contains("drive", ignoreCase = true))
+        } ?: storageUsages.firstOrNull { it.bytesLimit > 0L }
 
     val childFolders: List<FolderItem>
         get() = if (filter == "My files") folders.filter { it.parentId == currentFolderId } else emptyList()
@@ -96,13 +138,98 @@ internal class FilesDriveState(
         val req = ++driveRequest
         scope.launch {
             loading = true
+            var loadedItems: List<FileItem>? = null
             attempt { account.drive.files(includeTrash = targetFilter == "Trash") }
-                .onSuccess { if (req == driveRequest) items = it }
-                .onFailure { e -> if (req == driveRequest) onToast("Could not load files: ${e.message}") }
+                .onSuccess {
+                    if (req == driveRequest) {
+                        items = it
+                        loadedItems = it
+                    }
+                }
+                .onFailure { e ->
+                    DiagnosticLog.recordFailure(DiagCategory.Transfer, "drive-list", e)
+                    if (req == driveRequest) onToast("Could not load files: ${e.message}")
+                }
             attempt { account.drive.folders() }
                 .onSuccess { if (req == driveRequest) folders = it }
-            if (req == driveRequest) loading = false
+            attempt { account.security.storageUsage() }
+                .onSuccess { if (req == driveRequest) storageUsages = it }
+            if (req == driveRequest) {
+                loading = false
+                if (targetFilter != "Trash") {
+                    reconcilePendingRestarts(loadedItems.orEmpty())
+                }
+            }
         }
+    }
+
+    private fun reconcilePendingRestarts(serverItems: List<FileItem>) {
+        val byKey = serverItems.associateBy { it.host to it.id }
+        val stored = PendingUploadStore.list(accountDirectory)
+        val valid = mutableListOf<PendingUploadRecord>()
+        for (rec in stored) {
+            val matchingEntry = byKey[rec.host to rec.id]
+            if (matchingEntry == null || !PendingUploadStore.isSourceValid(rec)) {
+                PendingUploadStore.cleanupSource(accountDirectory, rec)
+                PendingUploadStore.remove(accountDirectory, rec.host, rec.id)
+            } else {
+                valid += rec
+            }
+        }
+        pendingRestarts = valid
+        if (autoResumeEnabled && activeTransferId == null) {
+            val next = valid.firstOrNull { (it.host to it.id) !in autoResumedKeys }
+            if (next != null) {
+                autoResumedKeys += next.host to next.id
+                resumePersistedUpload(next, automatic = true)
+            }
+        }
+    }
+
+    fun resumePersistedUpload(record: PendingUploadRecord, automatic: Boolean = false) {
+        if (activeTransferId != null) return
+        scope.launch {
+            if (!PendingUploadStore.isSourceValid(record)) {
+                PendingUploadStore.cleanupSource(accountDirectory, record)
+                PendingUploadStore.remove(accountDirectory, record.host, record.id)
+                pendingRestarts = pendingRestarts.filterNot { it.host == record.host && it.id == record.id }
+                onToast("Original file for ${record.name} is no longer available. Use Resume upload from original file.")
+                return@launch
+            }
+            val tid = "auto-res-${record.id}"
+            activeTransferId = tid
+            activeTransferLabel = if (automatic) "Resuming ${record.name}…" else "Retrying ${record.name}…"
+            DiagnosticLog.record(DiagCategory.Transfer, DiagLevel.Info, "upload-resume", "Resuming persisted upload (auto=$automatic)")
+            try {
+                attempt { account.drive.resumeUpload(record.host, record.id, record.sourcePath, tid) }
+                    .onSuccess {
+                        PendingUploadStore.cleanupSource(accountDirectory, record)
+                        PendingUploadStore.remove(accountDirectory, record.host, record.id)
+                        pendingRestarts = pendingRestarts.filterNot { it.host == record.host && it.id == record.id }
+                        failedUpload?.takeIf { it.first.host == record.host && it.first.id == record.id }?.let {
+                            if (it.second.temporary) PlatformEnv.discardTransferFile(it.second.path)
+                            failedUpload = null
+                        }
+                        onToast("Resumed upload of ${record.name}")
+                        loadDrive()
+                    }
+                    .onFailure { e ->
+                        DiagnosticLog.recordFailure(DiagCategory.Transfer, "upload-resume", e)
+                        onToast("Resume interrupted: ${formatQuotaError(e.message)}")
+                    }
+            } finally {
+                if (activeTransferId == tid) {
+                    activeTransferId = null
+                    activeTransferLabel = null
+                }
+            }
+        }
+    }
+
+    fun discardPersistedUpload(record: PendingUploadRecord) {
+        PendingUploadStore.cleanupSource(accountDirectory, record)
+        PendingUploadStore.remove(accountDirectory, record.host, record.id)
+        pendingRestarts = pendingRestarts.filterNot { it.host == record.host && it.id == record.id }
     }
 
     fun dispose() {
@@ -136,6 +263,16 @@ internal class FilesDriveState(
             val picked = attempt { onPickFilePath("Upload file") }
                 .onFailure { onToast("Could not open file: ${it.message}") }
                 .getOrNull() ?: return@launch
+            val quota = primaryFileQuota
+            if (quota != null && quota.bytesLimit > 0L && quota.bytes + picked.size > quota.bytesLimit) {
+                val remaining = (quota.bytesLimit - quota.bytes).coerceAtLeast(0L)
+                if (picked.temporary) PlatformEnv.discardTransferFile(picked.path)
+                onToast(
+                    "Storage quota exceeded: ${picked.name} (${formatBytes(picked.size)}) exceeds " +
+                        "${formatBytes(remaining)} remaining. Delete files or empty Trash first.",
+                )
+                return@launch
+            }
             val tid = "up-${System.currentTimeMillis()}"
             val folder = currentFolderId
             try {
@@ -148,7 +285,8 @@ internal class FilesDriveState(
                         onToast("Uploaded ${picked.name}")
                         loadDrive()
                     }.onFailure { e ->
-                        onToast("Upload interrupted: ${e.message}")
+                        DiagnosticLog.recordFailure(DiagCategory.Transfer, "upload", e)
+                        onToast("Upload interrupted: ${formatQuotaError(e.message)}")
                         if (before != null) {
                             val entry = attempt { account.drive.files(false) }.getOrNull()?.singleOrNull {
                                 (it.host to it.id) !in before && it.name == picked.name &&
@@ -157,6 +295,22 @@ internal class FilesDriveState(
                             if (entry != null) {
                                 failedUpload?.second?.let { if (it.temporary) PlatformEnv.discardTransferFile(it.path) }
                                 failedUpload = entry to picked
+                                val prepared = withContext(Dispatchers.IO) {
+                                    PendingUploadStore.prepareSource(accountDirectory, picked)
+                                }
+                                if (prepared != null) {
+                                    val rec = PendingUploadRecord(
+                                        host = entry.host,
+                                        id = entry.id,
+                                        name = picked.name,
+                                        size = picked.size,
+                                        folderId = folder,
+                                        sourcePath = prepared.first,
+                                        persistedCopy = prepared.second,
+                                    )
+                                    PendingUploadStore.save(accountDirectory, rec)
+                                    pendingRestarts = (pendingRestarts.filterNot { it.host == rec.host && it.id == rec.id }) + rec
+                                }
                             }
                         }
                     }
@@ -168,8 +322,9 @@ internal class FilesDriveState(
     }
 
     fun discardFailedUpload() {
-        val failed = failedUpload ?: return
-        if (failed.second.temporary) PlatformEnv.discardTransferFile(failed.second.path)
+        val (entry, picked) = failedUpload ?: return
+        if (picked.temporary) PlatformEnv.discardTransferFile(picked.path)
+        pendingRestarts.firstOrNull { it.host == entry.host && it.id == entry.id }?.let(::discardPersistedUpload)
         failedUpload = null
     }
 
@@ -184,15 +339,86 @@ internal class FilesDriveState(
                 attempt { account.drive.resumeUpload(entry.host, entry.id, picked.path, tid) }
                     .onSuccess {
                         if (picked.temporary) PlatformEnv.discardTransferFile(picked.path)
+                        pendingRestarts.firstOrNull { it.host == entry.host && it.id == entry.id }?.let(::discardPersistedUpload)
                         failedUpload = null
                         onToast("Resumed upload of ${picked.name}")
                         loadDrive()
                     }
-                    .onFailure { e -> onToast("Resume failed: ${e.message}") }
+                    .onFailure { e ->
+                        DiagnosticLog.recordFailure(DiagCategory.Transfer, "upload-resume", e)
+                        onToast("Resume failed: ${formatQuotaError(e.message)}")
+                    }
             } finally {
                 if (activeTransferId == tid) {
                     activeTransferId = null
                     activeTransferLabel = null
+                }
+            }
+        }
+    }
+
+    fun openPreview(file: FileItem) {
+        previewTarget = file
+        val kind = classifyDrivePreview(file)
+        if (kind == DrivePreviewKind.Unsupported) {
+            previewContent = DrivePreviewContent.Unavailable(
+                "Inline preview supports images up to ${formatBytes(MAX_IMAGE_PREVIEW_BYTES)} " +
+                    "and text/code files up to ${formatBytes(MAX_TEXT_PREVIEW_BYTES)}. Download this file to open it externally.",
+            )
+            return
+        }
+        previewContent = DrivePreviewContent.Loading
+        scope.launch {
+            val result = attempt {
+                val bytes = account.drive.download(file.host, file.id)
+                withContext(Dispatchers.IO) {
+                    ignoreFailure(tag = "preview-cache-write", category = DiagCategory.Transfer) {
+                        val safeId = file.id.replace(Regex("""[^A-Za-z0-9._-]"""), "_")
+                        val cacheTarget = "$cacheDir/preview-$safeId"
+                        PlatformEnv.writeCacheFile(cacheTarget, bytes)
+                        account.drive.enforceLocalCacheBudget(cacheDir, cacheLimitBytes)
+                    }
+                }
+                when (kind) {
+                    DrivePreviewKind.Image -> {
+                        val bitmap = withContext(Dispatchers.Default) { PlatformEnv.decodeImage(bytes, MAX_IMAGE_SIDE) }
+                        if (bitmap != null) {
+                            DrivePreviewContent.ImageReady(bitmap)
+                        } else {
+                            DrivePreviewContent.Unavailable("Could not decode image preview.")
+                        }
+                    }
+                    DrivePreviewKind.Text -> {
+                        val limit = MAX_TEXT_PREVIEW_BYTES.toInt()
+                        val truncated = bytes.size > limit
+                        val slice = if (truncated) bytes.copyOf(limit) else bytes
+                        DrivePreviewContent.TextReady(slice.decodeToString(), truncated)
+                    }
+                    DrivePreviewKind.Unsupported -> DrivePreviewContent.Unavailable("Preview unavailable.")
+                }
+            }
+            if (previewTarget?.id == file.id && previewTarget?.host == file.host) {
+                previewContent = result.getOrElse { e ->
+                    DiagnosticLog.recordFailure(DiagCategory.Transfer, "drive-preview", e)
+                    DrivePreviewContent.Unavailable(e.message ?: "Could not load file preview.")
+                }
+            }
+        }
+    }
+
+    fun closePreview() {
+        previewTarget = null
+        previewContent = DrivePreviewContent.Loading
+    }
+
+    fun updateCacheLimitMb(newLimitMb: Int, onSaved: ((Int) -> Unit)? = null) {
+        val clamped = newLimitMb.coerceIn(32, 4096)
+        cacheLimitMb = clamped
+        onSaved?.invoke(clamped)
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                ignoreFailure(tag = "cache-budget-enforce", category = DiagCategory.Transfer) {
+                    account.drive.enforceLocalCacheBudget(cacheDir, clamped.toLong() * BYTES_PER_MIB)
                 }
             }
         }

@@ -1060,6 +1060,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_enable_local_keeper(
     ): Int
+    external fun uniffi_socialapp_core_checksum_method_account_enforce_local_cache_budget(
+    ): Int
     external fun uniffi_socialapp_core_checksum_method_account_files(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_account_grant_file_access(
@@ -1339,6 +1341,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_socialapp_core_checksum_method_checkedbackup_address(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_checkedbackup_merge(
+    ): Int
+    external fun uniffi_socialapp_core_checksum_method_checkedbackup_missing_attachments(
     ): Int
     external fun uniffi_socialapp_core_checksum_method_checkedbackup_sealed_identity(
     ): Int
@@ -1646,6 +1650,8 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_enable_local_keeper(`ptr`: Long,`directory`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_socialapp_core_fn_method_account_enforce_local_cache_budget(`ptr`: Long,`cacheDir`: RustBuffer.ByValue,`limitBytes`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_socialapp_core_fn_method_account_files(`ptr`: Long,`includeTrash`: Byte,
     ): Long
     external fun uniffi_socialapp_core_fn_method_account_grant_file_access(`ptr`: Long,`id`: RustBuffer.ByValue,`grantees`: RustBuffer.ByValue,
@@ -1930,6 +1936,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_socialapp_core_fn_method_checkedbackup_merge(`ptr`: Long,`account`: Long,`password`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_socialapp_core_fn_method_checkedbackup_missing_attachments(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Int
     external fun uniffi_socialapp_core_fn_method_checkedbackup_sealed_identity(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_socialapp_core_fn_method_checkedbackup_session_bytes(`ptr`: Long,uniffi_out_err: Pointer, 
@@ -2556,6 +2564,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_socialapp_core_checksum_method_account_enable_local_keeper() and 0xFFFF) != 49233) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_socialapp_core_checksum_method_account_enforce_local_cache_budget() and 0xFFFF) != 59516) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_socialapp_core_checksum_method_account_files() and 0xFFFF) != 44225) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2974,6 +2985,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_checkedbackup_merge() and 0xFFFF) != 53696) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_socialapp_core_checksum_method_checkedbackup_missing_attachments() and 0xFFFF) != 19376) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_socialapp_core_checksum_method_checkedbackup_sealed_identity() and 0xFFFF) != 14409) {
@@ -3873,6 +3887,8 @@ public interface AccountInterface {
     suspend fun `emptyTrash`(): kotlin.UInt
     
     fun `enableLocalKeeper`(`directory`: kotlin.String)
+    
+    fun `enforceLocalCacheBudget`(`cacheDir`: kotlin.String, `limitBytes`: kotlin.ULong): LocalCacheInfo
     
     suspend fun `files`(`includeTrash`: kotlin.Boolean): List<FileItem>
     
@@ -7259,6 +7275,22 @@ open class Account: Disposable, AutoCloseable, AccountInterface
     
 
     
+    @Throws(CoreException::class)override fun `enforceLocalCacheBudget`(`cacheDir`: kotlin.String, `limitBytes`: kotlin.ULong): LocalCacheInfo {
+            return FfiConverterTypeLocalCacheInfo.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_socialapp_core_fn_method_account_enforce_local_cache_budget(
+        it,
+        
+        FfiConverterString.lower(`cacheDir`),
+        FfiConverterULong.lower(`limitBytes`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(CoreException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `files`(`includeTrash`: kotlin.Boolean) : List<FileItem> {
@@ -10515,6 +10547,8 @@ public interface CheckedBackupInterface {
     
     fun `merge`(`account`: Account, `password`: kotlin.String): kotlin.ULong
     
+    fun `missingAttachments`(): kotlin.UInt
+    
     fun `sealedIdentity`(): kotlin.ByteArray?
     
     fun `sessionBytes`(): kotlin.ByteArray
@@ -10651,6 +10685,19 @@ open class CheckedBackup: Disposable, AutoCloseable, CheckedBackupInterface
         
         FfiConverterTypeAccount.lower(`account`),
         FfiConverterString.lower(`password`),_status)
+}
+    }
+    )
+    }
+    
+
+    override fun `missingAttachments`(): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_socialapp_core_fn_method_checkedbackup_missing_attachments(
+        it,
+        _status)
 }
     }
     )
@@ -12110,6 +12157,8 @@ data class BackupManifestSummary (
     , 
     var `totalBytes`: kotlin.ULong
     , 
+    var `missingAttachments`: kotlin.UInt
+    , 
     var `note`: kotlin.String
     
 ){
@@ -12131,6 +12180,7 @@ public object FfiConverterTypeBackupManifestSummary: FfiConverterRustBuffer<Back
             FfiConverterBoolean.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterULong.read(buf),
+            FfiConverterUInt.read(buf),
             FfiConverterString.read(buf),
         )
     }
@@ -12140,6 +12190,7 @@ public object FfiConverterTypeBackupManifestSummary: FfiConverterRustBuffer<Back
             FfiConverterBoolean.allocationSize(value.`sessionExported`) +
             FfiConverterSequenceString.allocationSize(value.`archives`) +
             FfiConverterULong.allocationSize(value.`totalBytes`) +
+            FfiConverterUInt.allocationSize(value.`missingAttachments`) +
             FfiConverterString.allocationSize(value.`note`)
     )
 
@@ -12148,6 +12199,7 @@ public object FfiConverterTypeBackupManifestSummary: FfiConverterRustBuffer<Back
             FfiConverterBoolean.write(value.`sessionExported`, buf)
             FfiConverterSequenceString.write(value.`archives`, buf)
             FfiConverterULong.write(value.`totalBytes`, buf)
+            FfiConverterUInt.write(value.`missingAttachments`, buf)
             FfiConverterString.write(value.`note`, buf)
     }
 }

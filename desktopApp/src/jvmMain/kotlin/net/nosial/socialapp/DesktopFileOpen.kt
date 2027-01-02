@@ -1,7 +1,15 @@
 package net.nosial.socialapp
 
+import net.nosial.socialapp.platform.DiagCategory
 import net.nosial.socialapp.platform.ignoreFailure
 import java.awt.Desktop
+import java.awt.Window
+import java.awt.datatransfer.DataFlavor
+import java.awt.dnd.DnDConstants
+import java.awt.dnd.DropTarget
+import java.awt.dnd.DropTargetAdapter
+import java.awt.dnd.DropTargetDragEvent
+import java.awt.dnd.DropTargetDropEvent
 import java.io.File
 
 internal const val MAX_PORTABLE_OPEN_BYTES = 16L * 1024L * 1024L
@@ -107,6 +115,52 @@ internal object DesktopOpenFileQueue {
         synchronized(lock) {
             queued.clear()
             listener = null
+        }
+    }
+}
+
+/** Installs an AWT drag-and-drop listener on [window] so dropped Socialbox files open directly. */
+internal fun installWindowFileDropTarget(
+    window: Window,
+    onFiles: (List<File>) -> Unit,
+): DropTarget? = runCatching {
+    DropTarget(
+        window,
+        DnDConstants.ACTION_COPY,
+        object : DropTargetAdapter() {
+            override fun dragEnter(dtde: DropTargetDragEvent) {
+                if (dtde.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) {
+                    dtde.acceptDrag(DnDConstants.ACTION_COPY)
+                } else {
+                    dtde.rejectDrag()
+                }
+            }
+
+            override fun drop(dtde: DropTargetDropEvent) {
+                if (!dtde.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) {
+                    dtde.rejectDrop()
+                    return
+                }
+                dtde.acceptDrop(DnDConstants.ACTION_COPY)
+                val files = runCatching {
+                    val raw = dtde.transferable.getTransferData(DataFlavor.javaFileListFlavor)
+                    (raw as? List<*>)?.filterIsInstance<File>().orEmpty()
+                }.getOrDefault(emptyList())
+                dtde.dropComplete(files.isNotEmpty())
+                if (files.isNotEmpty()) {
+                    onFiles(files)
+                }
+            }
+        },
+        true,
+    )
+}.getOrNull()
+
+internal fun uninstallWindowFileDropTarget(window: Window, target: DropTarget?) {
+    ignoreFailure(tag = "drop-target-uninstall", category = DiagCategory.Platform) {
+        target?.isActive = false
+        if (window.dropTarget === target) {
+            window.dropTarget = null
         }
     }
 }

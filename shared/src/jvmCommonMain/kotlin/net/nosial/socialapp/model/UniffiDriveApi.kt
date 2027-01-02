@@ -135,6 +135,10 @@ internal class UniffiDriveApi(private val raw: Account) : DriveApi {
         raw.localCacheInfo(cacheDir, limitBytes.coerceAtLeast(0L).toULong()).toModel()
     }
 
+    override fun enforceLocalCacheBudget(cacheDir: String, limitBytes: Long): LocalCacheInfo = mapErrors {
+        raw.enforceLocalCacheBudget(cacheDir, limitBytes.coerceAtLeast(0L).toULong()).toModel()
+    }
+
     override fun clearLocalCache(cacheDir: String) = mapErrors {
         raw.clearLocalCache(cacheDir)
     }

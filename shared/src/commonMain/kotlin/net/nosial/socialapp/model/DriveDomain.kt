@@ -126,6 +126,9 @@ interface DriveApi {
     fun localCacheInfo(cacheDir: String, limitBytes: Long = 256L * 1024 * 1024): LocalCacheInfo =
         LocalCacheInfo(0L, limitBytes, 0)
 
+    fun enforceLocalCacheBudget(cacheDir: String, limitBytes: Long = 256L * 1024 * 1024): LocalCacheInfo =
+        localCacheInfo(cacheDir, limitBytes)
+
     fun clearLocalCache(cacheDir: String) {}
 }
 

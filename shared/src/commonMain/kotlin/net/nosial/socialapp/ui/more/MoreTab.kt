@@ -145,6 +145,8 @@ fun MoreTab(
                     accountDirectory = session.directoryPath(),
                     keepDriveCopies = accountPrefs.keepDriveCopies,
                     onKeepDriveCopiesChange = { on -> onPrefsChange?.invoke(accountPrefs.copy(keepDriveCopies = on)) },
+                    cacheLimitMb = accountPrefs.cacheLimitMb,
+                    onCacheLimitMbChange = { mb -> onPrefsChange?.invoke(accountPrefs.copy(cacheLimitMb = mb)) },
                     onBack = onBack,
                     onOpenPortable = ::openPortablePicker,
                     onToast = onToast,
