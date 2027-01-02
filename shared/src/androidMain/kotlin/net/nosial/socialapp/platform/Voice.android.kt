@@ -58,7 +58,7 @@ internal actual suspend fun recordVoice(
         check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Microphone is busy." }
         captureWave(stopped, onSeconds) { buffer -> mic.read(buffer, 0, buffer.size) }
     } finally {
-        if (mic.recordingState == AudioRecord.RECORDSTATE_RECORDING) runCatching { mic.stop() }
+        if (mic.recordingState == AudioRecord.RECORDSTATE_RECORDING) ignoreFailure { mic.stop() }
         mic.release()
     }
 }
@@ -89,7 +89,7 @@ internal actual suspend fun playAudio(bytes: ByteArray) = withContext(Dispatcher
             delay(100)
         }
     } finally {
-        runCatching { if (player.isPlaying) player.stop() }
+        ignoreFailure { if (player.isPlaying) player.stop() }
         player.release()
     }
 }

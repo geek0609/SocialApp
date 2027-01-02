@@ -72,6 +72,7 @@ import net.nosial.socialapp.platform.DeviceSession
 import net.nosial.socialapp.platform.NotificationTapTarget
 import net.nosial.socialapp.platform.PlatformNotifications
 import net.nosial.socialapp.platform.TrafficLedger
+import net.nosial.socialapp.platform.ignoreFailure
 import net.nosial.socialapp.theme.LocalAppUiSettings
 import net.nosial.socialapp.theme.SocialColors
 import net.nosial.socialapp.ui.boards.BoardsTab
@@ -174,7 +175,7 @@ fun SocialShell(
             accountLocked = false,
         )
         if (toDismiss.isNotEmpty()) {
-            runCatching { account.notifications.dismissAlerts(toDismiss) }
+            ignoreFailure { account.notifications.dismissAlerts(toDismiss) }
         }
         for (req in toShow) {
             PlatformNotifications.show(req)
@@ -319,14 +320,14 @@ fun SocialShell(
         scope.launch {
             val currentPrefs = latestAccountPrefs
             if (currentPrefs.pushEndpoint.isNotBlank()) {
-                runCatching { account.notifications.setPushEndpoint(null) }
+                ignoreFailure { account.notifications.setPushEndpoint(null) }
                 onPrefsChange?.invoke(currentPrefs.copy(pushEndpoint = ""))
             }
             val slot = latestActiveSlotId
             val removed = withContext(Dispatchers.Default) {
                 if (!slot.isNullOrBlank()) {
-                    runCatching { PlatformNotifications.unregisterPush(slot) }
-                    runCatching { PlatformNotifications.cancelAllForAccount(slot) }
+                    ignoreFailure { PlatformNotifications.unregisterPush(slot) }
+                    ignoreFailure { PlatformNotifications.cancelAllForAccount(slot) }
                 }
                 runCatching { session.forgetCurrent() }.isSuccess
             }

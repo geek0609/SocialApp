@@ -187,7 +187,7 @@ fun SpaceManagementDialog(
                             for (m in roleInfo.members) {
                                 ListItem(
                                     colors = ListItemDefaults.colors(containerColor = SocialColors.CardBg),
-                                    headlineContent = { Text(m.address, fontSize = 13.sp) },
+                                    content = { Text(m.address, fontSize = 13.sp) },
                                     supportingContent = {
                                         Text(
                                             buildString {
@@ -296,7 +296,7 @@ fun SpaceManagementDialog(
                                 for (jr in roleInfo.joinRequests) {
                                     ListItem(
                                         colors = ListItemDefaults.colors(containerColor = SocialColors.CardBg),
-                                        headlineContent = { Text(jr.address) },
+                                        content = { Text(jr.address) },
                                         supportingContent = { if (jr.note.isNotBlank()) Text(jr.note, fontSize = 12.sp) },
                                         trailingContent = {
                                             Row {

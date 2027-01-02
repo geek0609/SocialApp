@@ -271,7 +271,7 @@ actual class AccountStore actual constructor(
         val exported = withContext(Dispatchers.Default) { legacyAccount.saveSession(targetSecret) }
 
         // Release locks on the legacy root directory before copying history and verifying reopen.
-        runCatching { legacyAccount.disconnect() }
+        ignoreFailure { legacyAccount.disconnect() }
 
         withContext(Dispatchers.Default) {
             copyLegacyData(root, targetDir)
@@ -295,15 +295,15 @@ actual class AccountStore actual constructor(
         } catch (e: Throwable) {
             // Preserve the recoverable legacy original untouched if verification fails.
             withContext(Dispatchers.Default) {
-                runCatching { targetSession.forget() }
-                runCatching { targetSession.deleteKey() }
+                ignoreFailure { targetSession.forget() }
+                ignoreFailure { targetSession.deleteKey() }
             }
             throw e
         }
 
         withContext(Dispatchers.Default) {
             targetSession.markUnlocked(targetSession.read(), targetSecret)
-            runCatching { targetSession.syncIfRenewed(reopened) }
+            ignoreFailure { targetSession.syncIfRenewed(reopened) }
             exclusively {
                 val props = readProperties(indexFile)
                 props.setProperty("$SLOT_PREFIX$targetId$ADDR_SUFFIX", address)
@@ -312,8 +312,8 @@ actual class AccountStore actual constructor(
                 writePropertiesAtomically(indexFile, props, root, "accounts-part")
             }
             // Only remove the legacy root session after verified reopen and index commit.
-            runCatching { legacySession.forget() }
-            runCatching { legacySession.deleteKey() }
+            ignoreFailure { legacySession.forget() }
+            ignoreFailure { legacySession.deleteKey() }
         }
 
         val slot = SavedAccountSlot(
@@ -329,8 +329,8 @@ actual class AccountStore actual constructor(
     actual fun forgetAccount(slotId: String, eraseLocalData: Boolean) {
         exclusively {
             val session = sessionFor(slotId)
-            runCatching { session.forget() }
-            runCatching { session.deleteKey() }
+            ignoreFailure { session.forget() }
+            ignoreFailure { session.deleteKey() }
             sessions.remove(slotId)
             lastRecordedTraffic.remove(slotId)
             lastRecordedParts.remove(slotId)
@@ -428,7 +428,7 @@ actual class AccountStore actual constructor(
 
     private fun readProperties(file: File): Properties = Properties().apply {
         if (file.isFile) {
-            runCatching { FileInputStream(file).use { load(it) } }
+            ignoreFailure { FileInputStream(file).use { load(it) } }
         }
     }
 

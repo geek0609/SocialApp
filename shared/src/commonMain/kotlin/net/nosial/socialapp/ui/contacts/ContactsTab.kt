@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Contacts
@@ -26,7 +27,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Mail
-import androidx.compose.material.icons.outlined.Notes
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Refresh
@@ -216,7 +216,7 @@ fun ContactsTab(
                             ListItem(
                                 colors = ListItemDefaults.colors(containerColor = bg),
                                 leadingContent = { Avatar(c.displayName) },
-                                headlineContent = { Text(c.displayName) },
+                                content = { Text(c.displayName) },
                                 supportingContent = { Text(c.address, color = SocialColors.TextMuted) },
                                 trailingContent = {
                                     when {
@@ -320,7 +320,7 @@ fun ContactsTab(
                                     tint = if (c.verified) SocialColors.Verified else SocialColors.TextMuted,
                                 )
                             },
-                            headlineContent = {
+                            content = {
                                 Text(
                                     if (c.verified) {
                                         "Trusted contact"
@@ -337,8 +337,8 @@ fun ContactsTab(
                             HorizontalDivider(color = SocialColors.Divider)
                             ListItem(
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                leadingContent = { Icon(Icons.Outlined.Notes, null) },
-                                headlineContent = { Text("Notes") },
+                                leadingContent = { Icon(Icons.AutoMirrored.Outlined.Notes, null) },
+                                content = { Text("Notes") },
                                 supportingContent = { Text(c.notes, color = SocialColors.TextMuted) },
                             )
                         }

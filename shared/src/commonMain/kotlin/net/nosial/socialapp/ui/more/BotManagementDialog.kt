@@ -151,7 +151,7 @@ fun BotManagementDialog(
                     for (c in bot.commands) {
                         ListItem(
                             colors = ListItemDefaults.colors(containerColor = SocialColors.CardBg),
-                            headlineContent = { Text("/${c.command}") },
+                            content = { Text("/${c.command}") },
                             supportingContent = { if (c.description.isNotBlank()) Text(c.description, fontSize = 12.sp) },
                             trailingContent = {
                                 TextButton(enabled = !busy, onClick = {
@@ -202,7 +202,7 @@ fun BotManagementDialog(
                         val raw = bot.rawKeys[idx]
                         ListItem(
                             colors = ListItemDefaults.colors(containerColor = SocialColors.CardBg),
-                            headlineContent = { Text(fp, fontSize = 12.sp) },
+                            content = { Text(fp, fontSize = 12.sp) },
                             trailingContent = {
                                 TextButton(enabled = !busy, onClick = {
                                     scope.launch {

@@ -60,7 +60,7 @@ internal fun AccessUnlockContent(state: AccessState) {
                     ListItem(
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         leadingContent = { Avatar(slot.address, size = 32.dp, isSelf = isSelected) },
-                        headlineContent = { Text(slot.address, fontWeight = FontWeight.Medium) },
+                        content = { Text(slot.address, fontWeight = FontWeight.Medium) },
                         supportingContent = {
                             Text(
                                 when {

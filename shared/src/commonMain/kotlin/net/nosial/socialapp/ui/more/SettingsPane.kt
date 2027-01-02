@@ -20,11 +20,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Save
@@ -378,7 +378,7 @@ private fun SessionAndDeviceCard(
         ListItem(
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             leadingContent = { Icon(Icons.Outlined.Public, null) },
-            headlineContent = { Text("Make account discoverable") },
+            content = { Text("Make account discoverable") },
             supportingContent = {
                 Text("Allow other users to find your address without a reach pass", color = SocialColors.TextMuted)
             },
@@ -410,7 +410,7 @@ private fun SessionAndDeviceCard(
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 leadingContent = { Icon(Icons.Outlined.Lock, null) },
-                headlineContent = { Text("Ask for a passphrase when the app opens") },
+                content = { Text("Ask for a passphrase when the app opens") },
                 supportingContent = {
                     Text(
                         if (asksPassphrase) "On" else "Off. Anyone using this device while it’s unlocked can open your account.",
@@ -428,7 +428,7 @@ private fun SessionAndDeviceCard(
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 leadingContent = { Icon(Icons.Outlined.Save, null) },
-                headlineContent = { Text("Save session on this device") },
+                content = { Text("Save session on this device") },
                 supportingContent = {
                     Text("Open the app without choosing your .sbkey file again", color = SocialColors.TextMuted)
                 },
@@ -462,7 +462,7 @@ private fun SessionAndDeviceCard(
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 leadingContent = { Icon(Icons.Outlined.Lock, null) },
-                headlineContent = { Text("Lock account") },
+                content = { Text("Lock account") },
                 supportingContent = {
                     Text("Keep session active on server and require unlock", color = SocialColors.TextMuted)
                 },
@@ -473,7 +473,7 @@ private fun SessionAndDeviceCard(
         ListItem(
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             leadingContent = { Icon(Icons.Outlined.DeleteSweep, null) },
-            headlineContent = { Text("Clear saved session") },
+            content = { Text("Clear saved session") },
             modifier = Modifier.clickable {
                 runCatching { session.forget() }
                     .onSuccess {
@@ -488,7 +488,7 @@ private fun SessionAndDeviceCard(
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 leadingContent = { Icon(Icons.Outlined.DeleteSweep, null, tint = SocialColors.Danger) },
-                headlineContent = { Text("Forget this device", color = SocialColors.Danger) },
+                content = { Text("Forget this device", color = SocialColors.Danger) },
                 supportingContent = {
                     Text("Remove saved session, device key and local data for this account", color = SocialColors.TextMuted)
                 },
@@ -498,8 +498,8 @@ private fun SessionAndDeviceCard(
         HorizontalDivider(color = SocialColors.Divider)
         ListItem(
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            leadingContent = { Icon(Icons.Outlined.Logout, null, tint = SocialColors.Danger) },
-            headlineContent = { Text("Sign out", color = SocialColors.Danger) },
+            leadingContent = { Icon(Icons.AutoMirrored.Outlined.Logout, null, tint = SocialColors.Danger) },
+            content = { Text("Sign out", color = SocialColors.Danger) },
             modifier = Modifier.clickable(onClick = onSignOut),
         )
     }

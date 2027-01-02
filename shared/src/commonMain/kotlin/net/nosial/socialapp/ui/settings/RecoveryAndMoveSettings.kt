@@ -85,7 +85,7 @@ fun RecoveryAndMoveSettings(
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 leadingContent = { Icon(Icons.Outlined.Security, null) },
-                headlineContent = { Text("Device linking, recovery & moves", fontWeight = FontWeight.SemiBold) },
+                content = { Text("Device linking, recovery & moves", fontWeight = FontWeight.SemiBold) },
                 supportingContent = {
                     Text(
                         "Link another device, back up keys, replace recovery code, recover or move server",
@@ -103,7 +103,7 @@ fun RecoveryAndMoveSettings(
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { Icon(Icons.Outlined.Link, null) },
-                    headlineContent = { Text("Link a new device") },
+                    content = { Text("Link a new device") },
                     supportingContent = { Text("Verify safety code and approve a device link request", color = SocialColors.TextMuted) },
                     modifier = Modifier.clickable { showLinkApproveDialog = true },
                 )
@@ -111,7 +111,7 @@ fun RecoveryAndMoveSettings(
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { Icon(Icons.Outlined.Save, null) },
-                    headlineContent = { Text("Export pinned identity (.sbkey)") },
+                    content = { Text("Export pinned identity (.sbkey)") },
                     supportingContent = { Text("Embed current server keys and log head into an updated backup", color = SocialColors.TextMuted) },
                     modifier = Modifier.clickable { showExportDialog = true },
                 )
@@ -119,7 +119,7 @@ fun RecoveryAndMoveSettings(
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { Icon(Icons.Outlined.Key, null) },
-                    headlineContent = { Text("Replace recovery code") },
+                    content = { Text("Replace recovery code") },
                     supportingContent = { Text("Generate a new 13-group recovery code using your key or old code", color = SocialColors.TextMuted) },
                     modifier = Modifier.clickable { showReplaceRecoveryDialog = true },
                 )
@@ -127,7 +127,7 @@ fun RecoveryAndMoveSettings(
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { Icon(Icons.Outlined.Restore, null) },
-                    headlineContent = { Text("Recover account") },
+                    content = { Text("Recover account") },
                     supportingContent = {
                         Text(
                             "Preview recovery consequences, undo changes, revoke sessions, or recover to a new server",
@@ -140,7 +140,7 @@ fun RecoveryAndMoveSettings(
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { Icon(Icons.Outlined.MoveUp, null) },
-                    headlineContent = { Text("Move account to another server") },
+                    content = { Text("Move account to another server") },
                     supportingContent = {
                         Text(
                             "Transfer account log, contacts, sessions and synced state to a new address",
@@ -153,7 +153,7 @@ fun RecoveryAndMoveSettings(
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { Icon(Icons.Outlined.Refresh, null) },
-                    headlineContent = { Text("Rotate keys") },
+                    content = { Text("Rotate keys") },
                     supportingContent = {
                         Text("Rotate the account identity key or start a fresh root secret generation", color = SocialColors.TextMuted)
                     },

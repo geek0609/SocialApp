@@ -29,7 +29,7 @@ private class AndroidKeychain(directory: String) : DeviceKeychain {
 
     override fun delete() {
         synchronized(monitor) {
-            runCatching {
+            ignoreFailure {
                 val ks = KeyStore.getInstance(STORE).apply { load(null) }
                 if (ks.containsAlias(alias)) ks.deleteEntry(alias)
             }

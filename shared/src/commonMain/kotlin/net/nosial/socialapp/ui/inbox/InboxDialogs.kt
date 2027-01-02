@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.AllInbox
 import androidx.compose.material.icons.outlined.Archive
@@ -16,7 +17,6 @@ import androidx.compose.material.icons.outlined.Drafts
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Inbox
-import androidx.compose.material.icons.outlined.Label
 import androidx.compose.material.icons.outlined.MarkEmailUnread
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.People
@@ -173,7 +173,7 @@ private fun FoldersSheet(state: InboxState, accent: Color) {
                         containerColor = if (active) lerp(SocialColors.CardBg, accent, 0.22f) else Color.Transparent,
                     ),
                     leadingContent = { Icon(icon, null) },
-                    headlineContent = { Text(name) },
+                    content = { Text(name) },
                     modifier = Modifier.clickable {
                         state.showFolders = false
                         if (name == "Notifications") {
@@ -200,7 +200,7 @@ private fun FoldersSheet(state: InboxState, accent: Color) {
                             containerColor = if (active) lerp(SocialColors.CardBg, accent, 0.22f) else Color.Transparent,
                         ),
                         leadingContent = { Icon(Icons.Outlined.Folder, null) },
-                        headlineContent = { Text(cf.name) },
+                        content = { Text(cf.name) },
                         modifier = Modifier.clickable {
                             state.showFolders = false
                             state.switchFolder(cf.id, cf.name, notifications = false)
@@ -224,8 +224,8 @@ private fun FoldersSheet(state: InboxState, accent: Color) {
                         colors = ListItemDefaults.colors(
                             containerColor = if (active) lerp(SocialColors.CardBg, accent, 0.22f) else Color.Transparent,
                         ),
-                        leadingContent = { Icon(Icons.Outlined.Label, null) },
-                        headlineContent = { Text(lbl.name) },
+                        leadingContent = { Icon(Icons.AutoMirrored.Outlined.Label, null) },
+                        content = { Text(lbl.name) },
                         modifier = Modifier.clickable {
                             state.showFolders = false
                             state.switchFolder(key, "Label: ${lbl.name}", notifications = false)

@@ -16,9 +16,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -28,8 +28,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,7 +61,10 @@ internal fun AccountSwitcherSheet(
     val uiSettings = LocalAppUiSettings.current
     val addr = profile?.address?.takeIf { it.isNotBlank() } ?: "Signed in"
     val dom = profile?.domain.orEmpty()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -76,7 +80,7 @@ internal fun AccountSwitcherSheet(
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 leadingContent = { Avatar(addr, isSelf = true) },
-                headlineContent = { Text(addr, fontWeight = FontWeight.SemiBold) },
+                content = { Text(addr, fontWeight = FontWeight.SemiBold) },
                 supportingContent = { Text(dom.ifBlank { "Connected" }, color = SocialColors.TextMuted) },
                 trailingContent = { Icon(Icons.Outlined.Check, null, tint = SocialColors.Verified) },
             )
@@ -126,7 +130,7 @@ internal fun AccountSwitcherSheet(
                         ListItem(
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             leadingContent = { Avatar(other.address, size = 32.dp) },
-                            headlineContent = { Text(other.address) },
+                            content = { Text(other.address) },
                             supportingContent = {
                                 Text(
                                     if (other.needsPassphrase) "Passphrase required" else "Ready to switch",
@@ -148,7 +152,7 @@ internal fun AccountSwitcherSheet(
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { Icon(Icons.Outlined.PersonAdd, null) },
-                    headlineContent = { Text("Add account") },
+                    content = { Text("Add account") },
                     modifier = Modifier.clickable {
                         onDismiss()
                         onAddAccount()
@@ -159,7 +163,7 @@ internal fun AccountSwitcherSheet(
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { Icon(Icons.Outlined.Lock, null) },
-                    headlineContent = { Text("Lock account") },
+                    content = { Text("Lock account") },
                     modifier = Modifier.clickable {
                         onDismiss()
                         onLock(null)
@@ -169,7 +173,7 @@ internal fun AccountSwitcherSheet(
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 leadingContent = { Icon(Icons.Outlined.Settings, null) },
-                headlineContent = { Text("Settings & data usage") },
+                content = { Text("Settings & data usage") },
                 modifier = Modifier.clickable {
                     onDismiss()
                     onOpenSettings()
@@ -177,8 +181,8 @@ internal fun AccountSwitcherSheet(
             )
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                leadingContent = { Icon(Icons.Outlined.Logout, null, tint = SocialColors.Danger) },
-                headlineContent = { Text("Sign out", color = SocialColors.Danger) },
+                leadingContent = { Icon(Icons.AutoMirrored.Outlined.Logout, null, tint = SocialColors.Danger) },
+                content = { Text("Sign out", color = SocialColors.Danger) },
                 modifier = Modifier.clickable {
                     onDismiss()
                     onSignOut()

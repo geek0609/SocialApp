@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Reply
+import androidx.compose.material.icons.automirrored.outlined.Shortcut
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
@@ -24,7 +25,6 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.Shortcut
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -229,7 +229,7 @@ internal fun ChatDialogsHost(
                         ListItem(
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             leadingContent = { Avatar(dest.title, isGroup = dest.isGroup, size = 34.dp) },
-                            headlineContent = { Text(dest.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            content = { Text(dest.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             modifier = Modifier.clickable {
                                 if (fromChat != null) {
                                     state.forwardMessage(fromChat, msg, dest)
@@ -261,7 +261,7 @@ internal fun ChatDialogsHost(
                         for (att in files) {
                             ListItem(
                                 colors = ListItemDefaults.colors(containerColor = SocialColors.CardBg),
-                                headlineContent = {
+                                content = {
                                     Text(att.name.ifBlank { att.kind }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 },
                                 supportingContent = {
@@ -298,7 +298,7 @@ internal fun ChatDialogsHost(
                     for (conv in hist) {
                         ListItem(
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            headlineContent = { Text(conv.title) },
+                            content = { Text(conv.title) },
                             supportingContent = { Text(conv.state, color = SocialColors.TextMuted, fontSize = 12.sp) },
                             modifier = Modifier.clickable {
                                 state.peerHistoryDialog = null
@@ -330,7 +330,7 @@ private fun NewChatBottomSheet(state: ChatsState) {
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 leadingContent = { Icon(Icons.Outlined.Person, null) },
-                headlineContent = { Text("Direct chat") },
+                content = { Text("Direct chat") },
                 supportingContent = { Text("Start a conversation by Socialbox address", color = SocialColors.TextMuted) },
                 modifier = Modifier.clickable {
                     state.showNewChatSheet = false
@@ -340,7 +340,7 @@ private fun NewChatBottomSheet(state: ChatsState) {
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 leadingContent = { Icon(Icons.Outlined.GroupAdd, null) },
-                headlineContent = { Text("Create group") },
+                content = { Text("Create group") },
                 supportingContent = { Text("Create a new group on your server", color = SocialColors.TextMuted) },
                 modifier = Modifier.clickable {
                     state.showNewChatSheet = false
@@ -350,7 +350,7 @@ private fun NewChatBottomSheet(state: ChatsState) {
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 leadingContent = { Icon(Icons.Outlined.Explore, null) },
-                headlineContent = { Text("Find a group") },
+                content = { Text("Find a group") },
                 supportingContent = { Text("Browse public groups in a server directory", color = SocialColors.TextMuted) },
                 modifier = Modifier.clickable {
                     state.showNewChatSheet = false
@@ -398,7 +398,7 @@ private fun MessageActionsBottomSheet(
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 leadingContent = { Icon(Icons.AutoMirrored.Outlined.Reply, null) },
-                headlineContent = { Text("Reply") },
+                content = { Text("Reply") },
                 modifier = Modifier.clickable {
                     state.sheetMessage = null
                     state.replyingTo = msg
@@ -407,8 +407,8 @@ private fun MessageActionsBottomSheet(
             )
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                leadingContent = { Icon(Icons.Outlined.Shortcut, null) },
-                headlineContent = { Text("Forward") },
+                leadingContent = { Icon(Icons.AutoMirrored.Outlined.Shortcut, null) },
+                content = { Text("Forward") },
                 modifier = Modifier.clickable {
                     state.sheetMessage = null
                     state.forwardTargetMsg = msg
@@ -417,7 +417,7 @@ private fun MessageActionsBottomSheet(
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 leadingContent = { Icon(Icons.Outlined.ContentCopy, null) },
-                headlineContent = { Text("Copy text") },
+                content = { Text("Copy text") },
                 modifier = Modifier.clickable {
                     state.sheetMessage = null
                     onCopyText(msg.previewSummary(), "Copied to clipboard")
@@ -427,7 +427,7 @@ private fun MessageActionsBottomSheet(
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { Icon(Icons.Outlined.PushPin, null) },
-                    headlineContent = { Text(if (msg.pinned) "Unpin message" else "Pin message") },
+                    content = { Text(if (msg.pinned) "Unpin message" else "Pin message") },
                     modifier = Modifier.clickable {
                         state.sheetMessage = null
                         val action = if (msg.pinned) "unpin" else "pin"
@@ -437,7 +437,7 @@ private fun MessageActionsBottomSheet(
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { Icon(Icons.Outlined.Delete, null, tint = SocialColors.Danger) },
-                    headlineContent = { Text("Remove message (moderator)", color = SocialColors.Danger) },
+                    content = { Text("Remove message (moderator)", color = SocialColors.Danger) },
                     modifier = Modifier.clickable {
                         state.sheetMessage = null
                         state.moderateMessage(chat, msg, "remove", "Message removed")
@@ -448,7 +448,7 @@ private fun MessageActionsBottomSheet(
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { Icon(Icons.Outlined.ErrorOutline, null, tint = SocialColors.Danger) },
-                    headlineContent = { Text("Report message", color = SocialColors.Danger) },
+                    content = { Text("Report message", color = SocialColors.Danger) },
                     modifier = Modifier.clickable {
                         state.sheetMessage = null
                         state.reportMsgTarget = chat to msg
@@ -460,7 +460,7 @@ private fun MessageActionsBottomSheet(
                     ListItem(
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         leadingContent = { Icon(Icons.Outlined.Edit, null) },
-                        headlineContent = { Text("Edit") },
+                        content = { Text("Edit") },
                         modifier = Modifier.clickable {
                             state.sheetMessage = null
                             state.editingMessage = msg
@@ -472,7 +472,7 @@ private fun MessageActionsBottomSheet(
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { Icon(Icons.Outlined.Delete, null, tint = SocialColors.Danger) },
-                    headlineContent = { Text("Delete", color = SocialColors.Danger) },
+                    content = { Text("Delete", color = SocialColors.Danger) },
                     modifier = Modifier.clickable {
                         state.sheetMessage = null
                         if (chat != null) state.deleteMessage(chat, msg)

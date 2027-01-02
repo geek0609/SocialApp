@@ -285,7 +285,7 @@ actual object PlatformNotifications {
         if (pendingIntent != null) {
             builder.setContentIntent(pendingIntent)
         }
-        runCatching { nm.notify(tag, notifIntId, builder.build()) }
+        ignoreFailure { nm.notify(tag, notifIntId, builder.build()) }
     }
 
     actual fun cancel(id: String) {
@@ -306,7 +306,7 @@ actual object PlatformNotifications {
         activeByAccount.remove(tag)?.forEach { notifId ->
             nm.cancel(tag, notifId)
         }
-        runCatching {
+        ignoreFailure {
             for (sbn in nm.activeNotifications) {
                 if (sbn.tag == tag) {
                     nm.cancel(sbn.tag, sbn.id)
@@ -362,7 +362,7 @@ actual object PlatformNotifications {
             setPackage(dist)
             putExtra("token", token)
         }
-        runCatching { ctx.sendBroadcast(intent) }
+        ignoreFailure { ctx.sendBroadcast(intent) }
     }
 
     actual fun isTraySupported(): Boolean = false

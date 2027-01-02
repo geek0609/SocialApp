@@ -77,8 +77,8 @@ internal actual suspend fun playAudio(bytes: ByteArray) = withContext(Dispatcher
                 line.drain()
             } finally {
                 if (!finished) {
-                    runCatching { line.stop() }
-                    runCatching { line.flush() }
+                    ignoreFailure { line.stop() }
+                    ignoreFailure { line.flush() }
                 }
             }
         }

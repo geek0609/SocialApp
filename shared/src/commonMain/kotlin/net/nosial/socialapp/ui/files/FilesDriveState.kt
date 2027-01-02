@@ -247,9 +247,9 @@ internal class FilesDriveState(
                 }
                 activeTransferId = tid
                 activeTransferLabel = "Downloading ${file.name}…"
-                attempt { account.drive.downloadToPath(file.host, file.id, tempPath, tid) }
+                val downloaded = attempt { account.drive.downloadToPath(file.host, file.id, tempPath, tid) }
                     .onFailure { onToast("Download failed: ${it.message}") }
-                    .getOrNull() ?: return@launch
+                if (downloaded.isFailure) return@launch
                 activeTransferId = null
                 val saved = attempt { onSaveFileFromPath(file.name, tempPath) }
                     .onFailure { onToast("Save failed: ${it.message}") }

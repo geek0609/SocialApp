@@ -374,7 +374,7 @@ private fun DriveAttachmentPickerDialog(
                             leadingContent = {
                                 Checkbox(checked = checked, onCheckedChange = { onToggleRef(ref) })
                             },
-                            headlineContent = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            content = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             supportingContent = { Text(formatBytes(file.size), color = SocialColors.TextMuted, fontSize = 12.sp) },
                             modifier = Modifier.clickable { onToggleRef(ref) },
                         )

@@ -20,6 +20,7 @@ import net.nosial.socialapp.model.MailLabelItem
 import net.nosial.socialapp.model.MailReceiptItem
 import net.nosial.socialapp.model.MailSummary
 import net.nosial.socialapp.model.SocialAccount
+import net.nosial.socialapp.platform.ignoreFailure
 import net.nosial.socialapp.ui.common.attempt
 import net.nosial.socialapp.ui.common.saveFile
 
@@ -370,7 +371,7 @@ internal class InboxState(
                     }
                 } else {
                     if (letter.id.isNotEmpty()) {
-                        runCatching { account.mail.deleteDraft(letter.id) }
+                        ignoreFailure { account.mail.deleteDraft(letter.id) }
                     }
                     composeRequest = null
                     deliveryOutcomes = emptyList()
@@ -414,10 +415,10 @@ internal class InboxState(
                         current.handled = true
                         if (pendingSend === current) pendingSend = null
                         withContext(NonCancellable) {
-                            runCatching {
+                            ignoreFailure {
                                 sendRaw(letter, replyToId, replyAllToId, forwardOfId)
                                 if (letter.id.isNotEmpty()) {
-                                    runCatching { account.mail.deleteDraft(letter.id) }
+                                    ignoreFailure { account.mail.deleteDraft(letter.id) }
                                 }
                             }
                         }

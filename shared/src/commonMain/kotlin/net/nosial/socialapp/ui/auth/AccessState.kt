@@ -27,6 +27,7 @@ import net.nosial.socialapp.platform.MIN_PASSPHRASE
 import net.nosial.socialapp.platform.PickedFile
 import net.nosial.socialapp.platform.PlatformEnv
 import net.nosial.socialapp.platform.SavedAccountSlot
+import net.nosial.socialapp.platform.ignoreFailure
 import net.nosial.socialapp.platform.keep
 import net.nosial.socialapp.ui.common.matches
 import net.nosial.socialapp.ui.common.pickFile
@@ -254,7 +255,7 @@ internal class AccessState(
                 } else {
                     targetSession.markUnlocked(bytes, secret)
                     withContext(Dispatchers.Default) {
-                        runCatching { targetSession.syncIfRenewed(acct) }
+                        ignoreFailure { targetSession.syncIfRenewed(acct) }
                     }
                     if (store != null && slot != null) {
                         store.setActiveSlot(slot.slotId)
@@ -307,7 +308,7 @@ internal class AccessState(
                     try {
                         probe.newKey() == null
                     } finally {
-                        runCatching { probe.deleteKey() }
+                        ignoreFailure { probe.deleteKey() }
                     }
                 } else {
                     !session.exists() && session.newKey() == null
@@ -368,7 +369,7 @@ internal class AccessState(
                         finishAuth(acct, slot?.slotId, existing, notice ?: "Restored $count new records.")
                     } catch (failure: Throwable) {
                         withContext(NonCancellable) {
-                            runCatching { if (identity != null) acct.signOut() else acct.disconnect() }
+                            ignoreFailure { if (identity != null) acct.signOut() else acct.disconnect() }
                         }
                         throw failure
                     }
@@ -566,7 +567,7 @@ internal class AccessState(
     fun cancelPendingLink() {
         val active = pendingLink ?: return
         pendingLink = null
-        scope.launch { runCatching { active.cancel() } }
+        scope.launch { ignoreFailure { active.cancel() } }
     }
 
     suspend fun pollPendingLink(handle: PendingLinkHandle) {
@@ -604,7 +605,7 @@ internal class AccessState(
             if (pendingLink === handle) {
                 pendingLink = null
                 withContext(NonCancellable) {
-                    runCatching { handle.cancel() }
+                    ignoreFailure { handle.cancel() }
                 }
             }
         }
@@ -628,7 +629,7 @@ internal class AccessState(
                         dnsMocks = dnsMocksPath.trim(),
                         prefs = currentConnectionPrefs(slot.slotId),
                     )
-                    runCatching { acct.disconnect() }
+                    ignoreFailure { acct.disconnect() }
                     slotSession.markUnlocked(bytes, secret)
                     reopened
                 }.getOrElse { acct }

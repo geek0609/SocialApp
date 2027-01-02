@@ -7,13 +7,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -267,7 +267,7 @@ private fun MoreMenuPane(
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 leadingContent = { Avatar(addr, isSelf = true) },
-                headlineContent = { Text(addr, fontWeight = FontWeight.SemiBold) },
+                content = { Text(addr, fontWeight = FontWeight.SemiBold) },
                 supportingContent = { Text(dom.ifBlank { "Connected" }, color = SocialColors.TextMuted) },
                 trailingContent = { Icon(Icons.Outlined.KeyboardArrowDown, null) },
                 modifier = Modifier.clickable(onClick = onOpenAccountSheet),
@@ -313,28 +313,28 @@ private fun MoreMenuPane(
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 leadingContent = { Icon(Icons.Outlined.Backup, null) },
-                headlineContent = { Text("History archives & backups") },
+                content = { Text("History archives & backups") },
                 supportingContent = { Text("Export or import .sba archives and inspect .sbkey files", color = SocialColors.TextMuted) },
                 modifier = Modifier.clickable(onClick = onOpenBackups),
             )
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 leadingContent = { Icon(Icons.Outlined.Description, null) },
-                headlineContent = { Text("Open Socialbox file") },
+                content = { Text("Open Socialbox file") },
                 supportingContent = { Text("Inspect and verify .sbmail, .sbchat or .sbpost", color = SocialColors.TextMuted) },
                 modifier = Modifier.clickable(onClick = onOpenPortable),
             )
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 leadingContent = { Icon(Icons.Outlined.Flag, null) },
-                headlineContent = { Text("Report a link or server") },
+                content = { Text("Report a link or server") },
                 supportingContent = { Text("Send abuse evidence to server administrators", color = SocialColors.TextMuted) },
                 modifier = Modifier.clickable(onClick = onReportLink),
             )
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                leadingContent = { Icon(Icons.Outlined.Logout, null, tint = SocialColors.Danger) },
-                headlineContent = { Text("Sign out", color = SocialColors.Danger) },
+                leadingContent = { Icon(Icons.AutoMirrored.Outlined.Logout, null, tint = SocialColors.Danger) },
+                content = { Text("Sign out", color = SocialColors.Danger) },
                 modifier = Modifier.clickable(onClick = onSignOut),
             )
         }
@@ -355,7 +355,7 @@ private fun MoreMenuRow(
             containerColor = if (selected) lerp(SocialColors.SurfaceBg, accent, 0.2f) else Color.Transparent,
         ),
         leadingContent = { Icon(icon, null) },
-        headlineContent = { Text(title) },
+        content = { Text(title) },
         supportingContent = { Text(subtitle, color = SocialColors.TextMuted) },
         modifier = Modifier.clickable(onClick = onClick),
     )

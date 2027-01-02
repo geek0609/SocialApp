@@ -155,7 +155,7 @@ internal fun BotsPane(
                         ListItem(
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             leadingContent = { Avatar(b.address) },
-                            headlineContent = { Text(b.address) },
+                            content = { Text(b.address) },
                             supportingContent = {
                                 Text(
                                     "${b.commands} commands · Created ${PlatformEnv.formatTimestamp(b.created)}",

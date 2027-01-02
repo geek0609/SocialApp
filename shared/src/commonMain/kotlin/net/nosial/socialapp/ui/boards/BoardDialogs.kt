@@ -70,7 +70,7 @@ internal fun BoardDialogs(
                     ListItem(
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         leadingContent = { Avatar(b.title, size = 32.dp) },
-                        headlineContent = { Text(b.title) },
+                        content = { Text(b.title) },
                         supportingContent = { Text(b.address, color = SocialColors.TextMuted) },
                         modifier = Modifier.clickable {
                             state.showBoardsSheet = false
@@ -82,7 +82,7 @@ internal fun BoardDialogs(
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { Icon(Icons.Outlined.Add, null) },
-                    headlineContent = { Text("Create a board") },
+                    content = { Text("Create a board") },
                     modifier = Modifier.clickable {
                         state.showBoardsSheet = false
                         state.showCreateBoard = true
@@ -91,7 +91,7 @@ internal fun BoardDialogs(
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { Icon(Icons.Outlined.Explore, null) },
-                    headlineContent = { Text("Discover boards") },
+                    content = { Text("Discover boards") },
                     modifier = Modifier.clickable {
                         state.showBoardsSheet = false
                         state.activeBoard = null

@@ -43,7 +43,7 @@ actual fun systemKeychain(directory: String): DeviceKeychain = object : DeviceKe
     override fun key(create: Boolean): String? = deviceKey(directory, create)
 
     override fun delete() {
-        runCatching { deleteDeviceKey(directory) }
+        ignoreFailure { deleteDeviceKey(directory) }
     }
 }
 
@@ -105,7 +105,7 @@ object DesktopTrayHost {
         val icon = trayIcon ?: return
         trayIcon = null
         onTapTarget = null
-        runCatching { SystemTray.getSystemTray().remove(icon) }
+        ignoreFailure { SystemTray.getSystemTray().remove(icon) }
     }
 
     internal fun showNotification(request: SystemNotificationRequest) {
@@ -119,13 +119,13 @@ object DesktopTrayHost {
         val icon = trayIcon
         if (icon != null) {
             SwingUtilities.invokeLater {
-                runCatching { icon.displayMessage(request.title, request.body, TrayIcon.MessageType.INFO) }
+                ignoreFailure { icon.displayMessage(request.title, request.body, TrayIcon.MessageType.INFO) }
             }
             return
         }
         val os = System.getProperty("os.name").orEmpty().lowercase(Locale.US)
         if (os.contains("linux")) {
-            runCatching {
+            ignoreFailure {
                 ProcessBuilder("notify-send", "-a", "SocialApp", "--", request.title, request.body)
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                     .redirectError(ProcessBuilder.Redirect.DISCARD)

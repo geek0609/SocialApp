@@ -51,12 +51,12 @@ internal fun ProfileSettings(account: SocialAccount, refresh: () -> Unit) = key(
     Card {
         ListItem(
             modifier = Modifier.clickable { open = true },
-            headlineContent = { Text("Edit profile") },
+            content = { Text("Edit profile") },
             supportingContent = { Text("Photo, personal details and visibility") },
         )
         ListItem(
             modifier = Modifier.clickable { links = true },
-            headlineContent = { Text("Look up a Socialbox link") },
+            content = { Text("Look up a Socialbox link") },
         )
     }
     if (open) ProfileEditor(account, refresh) { open = false }

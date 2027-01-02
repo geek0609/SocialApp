@@ -2,6 +2,7 @@ package net.nosial.socialapp.model
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import net.nosial.socialapp.platform.ignoreFailure
 import uniffi.socialapp_core.Account
 import uniffi.socialapp_core.PendingDeviceLink
 import uniffi.socialapp_core.completeRegistration as coreCompleteRegistration
@@ -32,7 +33,7 @@ private class UniffiPendingLinkHandle(
     }
 
     override suspend fun cancel() {
-        runCatching { raw.cancel() }
+        ignoreFailure { raw.cancel() }
     }
 }
 

@@ -19,6 +19,7 @@ import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.model.SpaceDetails
 import net.nosial.socialapp.model.SpaceSummary
 import net.nosial.socialapp.platform.PlatformEnv
+import net.nosial.socialapp.platform.ignoreFailure
 import net.nosial.socialapp.ui.common.MediaCache
 import net.nosial.socialapp.ui.common.attempt
 import net.nosial.socialapp.ui.common.pickFile
@@ -142,7 +143,7 @@ internal class ChatsState(
                 loadingMessages = false
                 messagesError = null
                 unreadChatIds = unreadChatIds - id - chat.peer
-                scope.launch { runCatching { account.notifications.markChatRead(id) } }
+                scope.launch { ignoreFailure { account.notifications.markChatRead(id) } }
             }
         } catch (e: Throwable) {
             if (selected?.id == id && current == generation) {
@@ -310,7 +311,7 @@ internal class ChatsState(
             val elapsed = lastTypingMark?.elapsedNow()?.inWholeMilliseconds ?: Long.MAX_VALUE
             if (elapsed > 4_000L) {
                 lastTypingMark = TimeSource.Monotonic.markNow()
-                scope.launch { runCatching { account.chats.sendTyping(chat.id) } }
+                scope.launch { ignoreFailure { account.chats.sendTyping(chat.id) } }
             }
         }
     }
@@ -328,7 +329,7 @@ internal class ChatsState(
                     account.chats.editMessage(chat.id, edit.id, text)
                 } else {
                     account.chats.sendText(chat.id, text, replyingTo?.id.orEmpty())
-                    scope.launch { runCatching { account.chats.saveDraft(chat.id, "", "") } }
+                    scope.launch { ignoreFailure { account.chats.saveDraft(chat.id, "", "") } }
                 }
                 composer = ""
                 replyingTo = null
@@ -364,7 +365,7 @@ internal class ChatsState(
                     caption = caption,
                     replyTo = replyingTo?.id.orEmpty(),
                 )
-                scope.launch { runCatching { account.chats.saveDraft(chat.id, "", "") } }
+                scope.launch { ignoreFailure { account.chats.saveDraft(chat.id, "", "") } }
                 composer = ""
                 replyingTo = null
                 editingMessage = null
@@ -376,7 +377,7 @@ internal class ChatsState(
                 busy = false
             }
             if (ok) {
-                runCatching { loadMessagesFor(chat) }
+                ignoreFailure { loadMessagesFor(chat) }
             }
         }
     }

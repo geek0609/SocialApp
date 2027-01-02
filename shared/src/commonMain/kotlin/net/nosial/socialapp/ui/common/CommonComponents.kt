@@ -18,8 +18,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.Close
@@ -37,10 +41,13 @@ import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -101,6 +108,37 @@ fun Avatar(
 }
 
 @Composable
+private fun rememberSyncedTextFieldState(
+    value: String,
+    onValueChange: (String) -> Unit,
+): Pair<TextFieldState, (String) -> Unit> {
+    val textState = rememberTextFieldState(initialText = value)
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
+    var lastSynced by remember { mutableStateOf(value) }
+    LaunchedEffect(value) {
+        if (value != lastSynced) {
+            lastSynced = value
+            if (textState.text.toString() != value) {
+                textState.setTextAndPlaceCursorAtEnd(value)
+            }
+        }
+    }
+    LaunchedEffect(textState) {
+        snapshotFlow { textState.text.toString() }.collect { current ->
+            if (current != lastSynced) {
+                lastSynced = current
+                currentOnValueChange(current)
+            }
+        }
+    }
+    return textState to { next ->
+        lastSynced = next
+        if (next.isEmpty()) textState.clearText() else textState.setTextAndPlaceCursorAtEnd(next)
+        currentOnValueChange(next)
+    }
+}
+
+@Composable
 fun SearchPill(
     value: String,
     onValueChange: (String) -> Unit,
@@ -109,6 +147,7 @@ fun SearchPill(
     trailing: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val (textState, resetText) = rememberSyncedTextFieldState(value, onValueChange)
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -137,7 +176,7 @@ fun SearchPill(
                     .padding(end = if (trailing == null && value.isEmpty()) 14.dp else 4.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (value.isEmpty()) {
+                if (textState.text.isEmpty()) {
                     Text(
                         text = hint,
                         color = SocialColors.TextMuted,
@@ -147,9 +186,8 @@ fun SearchPill(
                     )
                 }
                 BasicTextField(
-                    value = value,
-                    onValueChange = onValueChange,
-                    singleLine = true,
+                    state = textState,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     textStyle = TextStyle(
                         color = SocialColors.TextPrimary,
@@ -159,9 +197,9 @@ fun SearchPill(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            if (value.isNotEmpty()) {
+            if (textState.text.isNotEmpty()) {
                 IconButton(
-                    onClick = { onValueChange("") },
+                    onClick = { resetText("") },
                     modifier = Modifier.size(36.dp),
                 ) {
                     Icon(
@@ -191,16 +229,16 @@ internal fun ComposerField(
     readOnly: Boolean = false,
 ) {
     val style = MaterialTheme.typography.bodyLarge.copy(color = SocialColors.TextPrimary, fontSize = 15.sp)
+    val (textState, _) = rememberSyncedTextFieldState(value, onValueChange)
     BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
+        state = textState,
         readOnly = readOnly,
-        maxLines = 5,
+        lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
         textStyle = style,
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         modifier = modifier,
-        decorationBox = { field ->
+        decorator = { field ->
             Box(
                 modifier = Modifier
                     .heightIn(min = 44.dp)
@@ -209,7 +247,7 @@ internal fun ComposerField(
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (value.isEmpty()) Text(hint, style = style, color = SocialColors.TextMuted, maxLines = 1)
+                if (textState.text.isEmpty()) Text(hint, style = style, color = SocialColors.TextMuted, maxLines = 1)
                 field()
             }
         },

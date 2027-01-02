@@ -298,7 +298,7 @@ private fun NotificationStackRow(
                 }
             }
         },
-        headlineContent = {
+        content = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = latest?.title?.ifBlank { stack.sender } ?: stack.sender,

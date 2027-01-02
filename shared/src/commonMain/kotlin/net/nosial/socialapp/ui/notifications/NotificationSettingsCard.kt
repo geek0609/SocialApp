@@ -92,7 +92,7 @@ fun NotificationSettingsCard(
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { Icon(Icons.Outlined.ErrorOutline, null, tint = SocialColors.Danger) },
-                    headlineContent = { Text("System notification permission denied") },
+                    content = { Text("System notification permission denied") },
                     supportingContent = {
                         Text("In-app inbox and notifications still work. Grant permission for OS alerts.", color = SocialColors.TextMuted)
                     },
@@ -115,7 +115,7 @@ fun NotificationSettingsCard(
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 leadingContent = { Icon(Icons.Outlined.Notifications, null) },
-                headlineContent = { Text("Show system notifications") },
+                content = { Text("Show system notifications") },
                 supportingContent = {
                     Text("Raise OS banners for unmuted alerts and notifications", color = SocialColors.TextMuted)
                 },
@@ -139,7 +139,7 @@ fun NotificationSettingsCard(
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 leadingContent = { Icon(Icons.Outlined.Security, null) },
-                headlineContent = { Text("Redact notification previews") },
+                content = { Text("Redact notification previews") },
                 supportingContent = {
                     Text("Hide message text on OS banners; locked accounts are always redacted", color = SocialColors.TextMuted)
                 },
@@ -158,7 +158,7 @@ fun NotificationSettingsCard(
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { Icon(Icons.Outlined.Sync, null) },
-                    headlineContent = { Text("Stay running in system tray on close") },
+                    content = { Text("Stay running in system tray on close") },
                     supportingContent = {
                         Text(
                             if (prefs.stayRunningInTray) {

@@ -134,7 +134,7 @@ internal fun ChatListPane(
                             ListItem(
                                 colors = ListItemDefaults.colors(containerColor = bg),
                                 leadingContent = { Avatar(row.title, isGroup = row.isGroup) },
-                                headlineContent = {
+                                content = {
                                     Text(
                                         text = row.title,
                                         fontWeight = FontWeight.Medium,
@@ -254,7 +254,7 @@ private fun DiscoverGroupsList(state: ChatsState) {
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { Avatar(g.address, isGroup = true) },
-                    headlineContent = { Text(g.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    content = { Text(g.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     supportingContent = {
                         Text(
                             text = buildString {

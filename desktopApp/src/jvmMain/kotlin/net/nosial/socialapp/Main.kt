@@ -18,6 +18,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import net.nosial.socialapp.platform.AccountStore
 import net.nosial.socialapp.platform.DesktopTrayHost
 import net.nosial.socialapp.platform.PlatformEnv
+import net.nosial.socialapp.platform.ignoreFailure
 import java.io.File
 import javax.swing.SwingUtilities
 import java.awt.Window as AwtWindow
@@ -69,7 +70,7 @@ fun main(args: Array<String>) = application {
         windowVisible = true
         activeWindow?.let { win ->
             SwingUtilities.invokeLater {
-                runCatching {
+                ignoreFailure {
                     win.toFront()
                     win.requestFocus()
                 }
@@ -83,7 +84,7 @@ fun main(args: Array<String>) = application {
         DesktopTrayHost.uninstall()
         scope.launch {
             withTimeoutOrNull(3_000L) {
-                runCatching { appState.closeAndWait() }
+                ignoreFailure { appState.closeAndWait() }
             }
             exitApplication()
         }

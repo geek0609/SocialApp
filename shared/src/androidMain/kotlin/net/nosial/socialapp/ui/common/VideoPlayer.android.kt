@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import net.nosial.socialapp.platform.MemoryMedia
 import net.nosial.socialapp.platform.OnMediaBackground
+import net.nosial.socialapp.platform.ignoreFailure
 
 @Composable
 internal actual fun VideoPlayer(bytes: ByteArray, onError: (String) -> Unit) {
@@ -76,7 +77,7 @@ internal actual fun VideoPlayer(bytes: ByteArray, onError: (String) -> Unit) {
         }
     }
     OnMediaBackground {
-        if (playing) runCatching { player?.pause() }
+        if (playing) ignoreFailure { player?.pause() }
         playing = false
     }
     key(bytes) {

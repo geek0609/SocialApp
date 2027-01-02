@@ -210,7 +210,7 @@ private fun ServerCapabilitiesCard(
             modifier = Modifier.clickable(onClick = onToggle),
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             leadingContent = { Icon(Icons.Outlined.Dns, null) },
-            headlineContent = { Text("Server & capabilities") },
+            content = { Text("Server & capabilities") },
             supportingContent = { Text("Status, documents, quotas and host trust", color = SocialColors.TextMuted) },
             trailingContent = { Text(if (expanded) "Hide" else "Show") },
         )
@@ -311,7 +311,7 @@ private fun ConnectionPreferencesCard(
             modifier = Modifier.clickable(onClick = onToggle),
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             leadingContent = { Icon(Icons.Outlined.Tune, null) },
-            headlineContent = { Text("Connection preferences") },
+            content = { Text("Connection preferences") },
             supportingContent = {
                 Text(
                     "Transport: ${prefs.transport.uppercase()} · Timeout: ${prefs.timeoutSecs}s",
@@ -409,7 +409,7 @@ private fun SecurityLifecycleCard(
             modifier = Modifier.clickable(onClick = onToggle),
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             leadingContent = { Icon(Icons.Outlined.Security, null) },
-            headlineContent = { Text("Account security & lifecycle") },
+            content = { Text("Account security & lifecycle") },
             supportingContent = { Text("Password, authenticator, session lifetime and deletion", color = SocialColors.TextMuted) },
             trailingContent = { Text(if (expanded) "Hide" else "Show") },
         )

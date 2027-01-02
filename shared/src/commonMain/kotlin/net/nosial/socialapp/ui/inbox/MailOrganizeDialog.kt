@@ -143,7 +143,7 @@ private fun OrganizeFoldersSection(
     for (f in folders.filter { !it.standard }) {
         ListItem(
             colors = ListItemDefaults.colors(containerColor = SocialColors.CardBg),
-            headlineContent = { Text(f.name) },
+            content = { Text(f.name) },
             trailingContent = {
                 IconButton(onClick = {
                     scope.launch {
@@ -210,7 +210,7 @@ private fun OrganizeLabelsSection(
     for (l in labels) {
         ListItem(
             colors = ListItemDefaults.colors(containerColor = SocialColors.CardBg),
-            headlineContent = { Text(l.name) },
+            content = { Text(l.name) },
             supportingContent = { if (l.color.isNotBlank()) Text(l.color, color = SocialColors.TextMuted, fontSize = 12.sp) },
             trailingContent = {
                 IconButton(onClick = {
@@ -326,7 +326,7 @@ private fun OrganizeRulesSection(
     for (r in rules) {
         ListItem(
             colors = ListItemDefaults.colors(containerColor = SocialColors.CardBg),
-            headlineContent = { Text("#${r.position} ${r.name}") },
+            content = { Text("#${r.position} ${r.name}") },
             supportingContent = { Text("${r.field} = ${r.value}", color = SocialColors.TextMuted, fontSize = 12.sp) },
             trailingContent = {
                 IconButton(onClick = {
@@ -412,7 +412,7 @@ private fun OrganizeRoutingSection(
         val folderName = folders.find { it.id == cr.folderId }?.name ?: "Default"
         ListItem(
             colors = ListItemDefaults.colors(containerColor = SocialColors.CardBg),
-            headlineContent = { Text(cr.address) },
+            content = { Text(cr.address) },
             supportingContent = {
                 Text(
                     "Folder: $folderName" +

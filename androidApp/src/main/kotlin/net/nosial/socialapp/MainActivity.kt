@@ -23,6 +23,7 @@ import net.nosial.socialapp.platform.AccountStore
 import net.nosial.socialapp.platform.AndroidPlatformBridge
 import net.nosial.socialapp.platform.NotificationTapTarget
 import net.nosial.socialapp.platform.PlatformEnv
+import net.nosial.socialapp.platform.ignoreFailure
 
 /** Keeps the open account when Android recreates the activity, and disconnects it when the app is closed. */
 class AppHolder : ViewModel() {
@@ -44,7 +45,7 @@ class AppHolder : ViewModel() {
 
     fun registerPushEndpoint(account: SocialAccount, endpoint: String?) {
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { account.notifications.setPushEndpoint(endpoint) }
+            ignoreFailure { account.notifications.setPushEndpoint(endpoint) }
         }
     }
 

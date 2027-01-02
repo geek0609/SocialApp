@@ -16,9 +16,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Shortcut
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.Shortcut
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -104,7 +104,7 @@ internal fun MessageBubbleRow(
                             modifier = Modifier.padding(bottom = 4.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Shortcut,
+                                imageVector = Icons.AutoMirrored.Outlined.Shortcut,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(14.dp),

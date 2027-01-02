@@ -255,7 +255,7 @@ private fun DraftsList(state: InboxState) {
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { Icon(Icons.Outlined.Drafts, null) },
-                    headlineContent = {
+                    content = {
                         Text(
                             draft.subject.ifBlank { "(No subject)" },
                             maxLines = 1,
@@ -307,7 +307,7 @@ private fun MailSummaryRow(
                 Avatar(item.from)
             }
         },
-        headlineContent = {
+        content = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = item.from,

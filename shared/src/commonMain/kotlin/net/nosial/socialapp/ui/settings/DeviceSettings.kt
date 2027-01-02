@@ -72,7 +72,7 @@ internal fun DeviceSettings(
             modifier = Modifier.clickable { expanded = !expanded },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             leadingContent = { Icon(Icons.Outlined.Devices, null) },
-            headlineContent = { Text("Devices") },
+            content = { Text("Devices") },
             supportingContent = { Text("View and revoke active sessions") },
             trailingContent = { Text(if (expanded) "Hide" else "Show") },
         )

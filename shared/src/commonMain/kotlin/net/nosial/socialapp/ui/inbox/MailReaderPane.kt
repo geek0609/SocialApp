@@ -306,7 +306,7 @@ private fun MailReaderExtras(detail: MailDetail, state: InboxState, accent: Colo
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { Icon(Icons.Outlined.AttachFile, null) },
-                    headlineContent = { Text(att.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    content = { Text(att.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     supportingContent = { Text("${formatBytes(att.size)} · ${att.contentType}", color = SocialColors.TextMuted) },
                     trailingContent = {
                         IconButton(onClick = { state.downloadAttachment(att) }) {

@@ -355,7 +355,7 @@ fun BackupAndArchivesDialog(
                 for (a in archives) {
                     ListItem(
                         colors = ListItemDefaults.colors(containerColor = SocialColors.CardBg),
-                        headlineContent = { Text(a.name, fontSize = 13.sp) },
+                        content = { Text(a.name, fontSize = 13.sp) },
                         supportingContent = {
                             Text("${a.fileName} · ${formatBytes(a.bytes)} · ${a.parts} part(s)", color = SocialColors.TextMuted, fontSize = 12.sp)
                         },

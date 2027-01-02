@@ -136,7 +136,7 @@ private fun DiscoverBoardsList(state: BoardsState) {
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { Avatar(b.title) },
-                    headlineContent = { Text(b.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    content = { Text(b.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     supportingContent = {
                         Text(
                             text = buildString {

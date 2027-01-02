@@ -258,7 +258,7 @@ fun AdminConsolePane(
                     for (l in logs) {
                         ListItem(
                             colors = ListItemDefaults.colors(containerColor = SocialColors.CardBg),
-                            headlineContent = { Text("${l.method} · ${l.target}", fontSize = 13.sp) },
+                            content = { Text("${l.method} · ${l.target}", fontSize = 13.sp) },
                             supportingContent = {
                                 Text("By ${l.actor}" + if (l.detail.isNotBlank()) " — ${l.detail}" else "", fontSize = 12.sp)
                             },
@@ -411,7 +411,7 @@ private fun AdminServerSection(
         for (inv in invitations) {
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = SocialColors.CardBg),
-                headlineContent = { Text(inv.id.take(12)) },
+                content = { Text(inv.id.take(12)) },
                 supportingContent = { Text("${inv.code} · by ${inv.creator}", fontSize = 12.sp) },
                 trailingContent = {
                     TextButton(onClick = {
@@ -450,7 +450,7 @@ private fun AdminAccountsSection(
     for (acc in accounts) {
         ListItem(
             colors = ListItemDefaults.colors(containerColor = SocialColors.CardBg),
-            headlineContent = { Text(acc.address) },
+            content = { Text(acc.address) },
             supportingContent = { Text("${acc.status} · ${acc.flags.joinToString()}", fontSize = 12.sp) },
             trailingContent = {
                 Row {
@@ -509,7 +509,7 @@ private fun AdminReportsSection(
     for (r in reports) {
         ListItem(
             colors = ListItemDefaults.colors(containerColor = SocialColors.CardBg),
-            headlineContent = { Text(r.subject) },
+            content = { Text(r.subject) },
             supportingContent = {
                 Column {
                     Text("${r.reporters} reporter(s) · ${r.reasons.joinToString()}", fontSize = 12.sp)
@@ -547,7 +547,7 @@ private fun AdminSpacesSection(
     for (sp in spaces) {
         ListItem(
             colors = ListItemDefaults.colors(containerColor = SocialColors.CardBg),
-            headlineContent = { Text(sp.address) },
+            content = { Text(sp.address) },
             supportingContent = { Text("Owner: ${sp.owner.ifBlank { "private" }} · listed=${sp.listed}", fontSize = 12.sp) },
             trailingContent = {
                 TextButton(onClick = { onWithhold(sp.address) }) { Text("Withhold", color = SocialColors.Danger) }
@@ -581,7 +581,7 @@ private fun AdminBlocksSection(
     for (b in blocks) {
         ListItem(
             colors = ListItemDefaults.colors(containerColor = SocialColors.CardBg),
-            headlineContent = { Text(b.subject) },
+            content = { Text(b.subject) },
             supportingContent = { Text("By ${b.actor}", fontSize = 12.sp) },
             trailingContent = {
                 TextButton(onClick = {
@@ -619,7 +619,7 @@ private fun AdminRolesSection(
     for (a in admins) {
         ListItem(
             colors = ListItemDefaults.colors(containerColor = SocialColors.CardBg),
-            headlineContent = { Text(a.address) },
+            content = { Text(a.address) },
             supportingContent = { Text("${a.permissions.joinToString()}${if (a.configured) " (configured)" else ""}", fontSize = 12.sp) },
             trailingContent = {
                 if (!a.configured) {

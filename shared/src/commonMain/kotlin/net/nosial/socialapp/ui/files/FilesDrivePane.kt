@@ -18,6 +18,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
+import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CreateNewFolder
@@ -25,11 +27,9 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RestoreFromTrash
@@ -339,7 +339,7 @@ private fun DriveFolderRow(folder: FolderItem, state: FilesDriveState) {
     ListItem(
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         leadingContent = { Icon(Icons.Outlined.Folder, null, tint = MaterialTheme.colorScheme.primary) },
-        headlineContent = { Text(folder.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        content = { Text(folder.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = { Text("Folder", color = SocialColors.TextMuted, fontSize = 12.sp) },
         trailingContent = {
             Box {
@@ -383,10 +383,10 @@ private fun DriveFileRow(file: FileItem, state: FilesDriveState) {
                     checked = isChecked,
                     onCheckedChange = { checked -> state.toggleSelection(fileKey, checked) },
                 )
-                Icon(Icons.Outlined.InsertDriveFile, null)
+                Icon(Icons.AutoMirrored.Outlined.InsertDriveFile, null)
             }
         },
-        headlineContent = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        content = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
             Text(
                 "${formatBytes(file.size)} · ${file.contentType.ifBlank { "file" }} · ${file.host}",
@@ -415,7 +415,7 @@ private fun DriveFileRow(file: FileItem, state: FilesDriveState) {
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(
                             text = { Text("Rename / Move") },
-                            leadingIcon = { Icon(Icons.Outlined.DriveFileMove, null) },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, null) },
                             onClick = {
                                 menuOpen = false
                                 state.moveFileTarget = file

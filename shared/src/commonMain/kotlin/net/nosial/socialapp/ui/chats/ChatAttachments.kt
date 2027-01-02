@@ -20,9 +20,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Stop
@@ -145,7 +145,7 @@ private fun ImageAttachmentTile(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.padding(12.dp),
             ) {
-                Icon(Icons.Outlined.InsertDriveFile, null, tint = SocialColors.TextMuted)
+                Icon(Icons.AutoMirrored.Outlined.InsertDriveFile, null, tint = SocialColors.TextMuted)
                 Text(
                     text = attachment.name.ifBlank { "Image" },
                     fontSize = 12.sp,
@@ -395,7 +395,7 @@ private fun FileAttachmentTile(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Outlined.InsertDriveFile, null, tint = SocialColors.TextMuted, modifier = Modifier.size(24.dp))
+            Icon(Icons.AutoMirrored.Outlined.InsertDriveFile, null, tint = SocialColors.TextMuted, modifier = Modifier.size(24.dp))
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(

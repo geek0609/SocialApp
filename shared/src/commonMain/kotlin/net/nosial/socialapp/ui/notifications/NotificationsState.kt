@@ -11,6 +11,7 @@ import net.nosial.socialapp.model.NotificationItem
 import net.nosial.socialapp.model.NotificationStackItem
 import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.platform.PlatformNotifications
+import net.nosial.socialapp.platform.ignoreFailure
 
 @Stable
 internal class NotificationsState(
@@ -117,7 +118,7 @@ internal class NotificationsState(
 
     fun openAlertChat(alert: NotificationItem) {
         scope.launch {
-            runCatching { account.notifications.dismissAlerts(listOf(alert.id)) }
+            ignoreFailure { account.notifications.dismissAlerts(listOf(alert.id)) }
             refresh(syncRemote = false)
         }
         onOpenChat(alert.targetChat)
@@ -186,7 +187,7 @@ internal class NotificationsState(
     fun runAction(item: NotificationItem, action: NotificationActionItem) {
         if (action.kind == "open") {
             scope.launch {
-                runCatching { account.notifications.setRead(listOf(item.id), true) }
+                ignoreFailure { account.notifications.setRead(listOf(item.id), true) }
                 refresh(syncRemote = false)
             }
             when {

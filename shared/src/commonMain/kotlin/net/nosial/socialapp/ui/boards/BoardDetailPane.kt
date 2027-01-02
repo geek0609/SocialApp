@@ -21,9 +21,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.GridView
@@ -418,7 +418,7 @@ private fun BoardPostsView(board: SpaceSummary, state: BoardsState) {
             val err = state.boardError
             if (err != null) {
                 EmptyView(
-                    icon = Icons.Outlined.Article,
+                    icon = Icons.AutoMirrored.Outlined.Article,
                     title = "Could not load posts",
                     subtitle = err,
                     action = {
@@ -426,7 +426,7 @@ private fun BoardPostsView(board: SpaceSummary, state: BoardsState) {
                     },
                 )
             } else if (state.boardPosts.isEmpty()) {
-                if (!state.loadingBoard) EmptyView(icon = Icons.Outlined.Article, title = "No posts yet")
+                if (!state.loadingBoard) EmptyView(icon = Icons.AutoMirrored.Outlined.Article, title = "No posts yet")
             } else {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
                     items(state.boardPosts, key = { it.id }) { p ->

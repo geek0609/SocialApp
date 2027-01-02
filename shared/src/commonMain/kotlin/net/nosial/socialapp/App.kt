@@ -25,6 +25,7 @@ import net.nosial.socialapp.platform.KeepResult
 import net.nosial.socialapp.platform.NotificationTapTarget
 import net.nosial.socialapp.platform.PlatformEnv
 import net.nosial.socialapp.platform.PlatformNotifications
+import net.nosial.socialapp.platform.ignoreFailure
 import net.nosial.socialapp.platform.keep
 import net.nosial.socialapp.theme.AppUiSettings
 import net.nosial.socialapp.theme.SocialAppTheme
@@ -86,8 +87,8 @@ class AppState(
             val curSession = session
             if (open != null) {
                 backgroundScope.launch {
-                    runCatching { curSession.syncIfRenewed(open) }
-                    runCatching { open.disconnect() }
+                    ignoreFailure { curSession.syncIfRenewed(open) }
+                    ignoreFailure { open.disconnect() }
                 }
             }
             store.setActiveSlot(slot)
@@ -110,8 +111,8 @@ class AppState(
         val curSession = session
         account = null
         backgroundScope.launch {
-            runCatching { curSession.syncIfRenewed(open) }
-            runCatching { open.disconnect() }
+            ignoreFailure { curSession.syncIfRenewed(open) }
+            ignoreFailure { open.disconnect() }
         }
     }
 
@@ -121,8 +122,8 @@ class AppState(
         val curSession = session
         account = null
         withContext(Dispatchers.Default) {
-            runCatching { curSession.syncIfRenewed(open) }
-            runCatching { open.disconnect() }
+            ignoreFailure { curSession.syncIfRenewed(open) }
+            ignoreFailure { open.disconnect() }
         }
     }
 }
@@ -266,8 +267,8 @@ fun SocialAppRoot(
                         scope.launch {
                             if (open != null) {
                                 withContext(Dispatchers.Default) {
-                                    runCatching { curSession.syncIfRenewed(open) }
-                                    runCatching { open.disconnect() }
+                                    ignoreFailure { curSession.syncIfRenewed(open) }
+                                    ignoreFailure { open.disconnect() }
                                 }
                             }
                             if (activeStore != null) {
@@ -290,8 +291,8 @@ fun SocialAppRoot(
                         scope.launch {
                             if (open != null) {
                                 withContext(Dispatchers.Default) {
-                                    runCatching { curSession.syncIfRenewed(open) }
-                                    runCatching { open.disconnect() }
+                                    ignoreFailure { curSession.syncIfRenewed(open) }
+                                    ignoreFailure { open.disconnect() }
                                 }
                             }
                             state.lockedSlotId = null
@@ -310,8 +311,8 @@ fun SocialAppRoot(
                         scope.launch {
                             if (open != null) {
                                 withContext(Dispatchers.Default) {
-                                    runCatching { curSession.syncIfRenewed(open) }
-                                    runCatching { open.disconnect() }
+                                    ignoreFailure { curSession.syncIfRenewed(open) }
+                                    ignoreFailure { open.disconnect() }
                                 }
                             }
                             state.lockedSlotId = lockedSlot ?: ""
@@ -332,21 +333,21 @@ fun SocialAppRoot(
                             if (open != null) {
                                 withContext(Dispatchers.Default) {
                                     if (prefs.pushEndpoint.isNotBlank()) {
-                                        runCatching { open.notifications.setPushEndpoint(null) }
+                                        ignoreFailure { open.notifications.setPushEndpoint(null) }
                                     }
-                                    runCatching { open.disconnect() }
+                                    ignoreFailure { open.disconnect() }
                                 }
                             }
                             withContext(Dispatchers.Default) {
                                 if (!slot.isNullOrBlank()) {
-                                    runCatching { PlatformNotifications.unregisterPush(slot) }
-                                    runCatching { PlatformNotifications.cancelAllForAccount(slot) }
+                                    ignoreFailure { PlatformNotifications.unregisterPush(slot) }
+                                    ignoreFailure { PlatformNotifications.cancelAllForAccount(slot) }
                                 }
                                 if (activeStore != null && slot != null) {
-                                    runCatching { activeStore.forgetAccount(slot, eraseLocalData = true) }
+                                    ignoreFailure { activeStore.forgetAccount(slot, eraseLocalData = true) }
                                 } else {
-                                    runCatching { curSession.forget() }
-                                    runCatching { curSession.deleteKey() }
+                                    ignoreFailure { curSession.forget() }
+                                    ignoreFailure { curSession.deleteKey() }
                                 }
                             }
                             val nextSlot = activeStore?.activeSlotId()
@@ -385,7 +386,7 @@ fun SocialAppRoot(
                                     if (oldSlot != null && oldSlot != registered.slotId) {
                                         val oldPrefs = activeStore.prefsFor(oldSlot)
                                         activeStore.savePrefs(registered.slotId, oldPrefs)
-                                        runCatching { activeStore.forgetAccount(oldSlot, eraseLocalData = false) }
+                                        ignoreFailure { activeStore.forgetAccount(oldSlot, eraseLocalData = false) }
                                     }
                                     registered to saved
                                 }
@@ -420,7 +421,7 @@ fun SocialAppRoot(
                         scope.launch {
                             if (activeStore != null && slot != null) {
                                 withContext(Dispatchers.Default) {
-                                    runCatching { activeStore.forgetAccount(slot, eraseLocalData = false) }
+                                    ignoreFailure { activeStore.forgetAccount(slot, eraseLocalData = false) }
                                 }
                             }
                             val nextSlot = activeStore?.activeSlotId()?.takeIf { it != slot }
