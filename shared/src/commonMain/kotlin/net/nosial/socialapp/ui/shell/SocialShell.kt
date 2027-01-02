@@ -1,45 +1,16 @@
 package net.nosial.socialapp.ui.shell
 
-import net.nosial.socialapp.ui.boards.BoardsTab
-import net.nosial.socialapp.ui.chats.ChatsTab
-import net.nosial.socialapp.ui.common.Avatar
-import net.nosial.socialapp.ui.contacts.ContactsTab
-import net.nosial.socialapp.ui.inbox.InboxTab
-import net.nosial.socialapp.ui.more.MoreTab
-
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.PersonAdd
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import kotlin.time.TimeSource
-import net.nosial.socialapp.platform.AccountPrefs
-import net.nosial.socialapp.platform.AccountStore
-import net.nosial.socialapp.platform.TrafficLedger
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Contacts
@@ -47,25 +18,18 @@ import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Inbox
-import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.Menu
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
@@ -74,7 +38,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -88,10 +51,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -102,11 +66,21 @@ import net.nosial.socialapp.model.NotificationDeduplicator
 import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.model.SocialBackend
 import net.nosial.socialapp.model.SyncStatus
+import net.nosial.socialapp.platform.AccountPrefs
+import net.nosial.socialapp.platform.AccountStore
 import net.nosial.socialapp.platform.DeviceSession
 import net.nosial.socialapp.platform.NotificationTapTarget
 import net.nosial.socialapp.platform.PlatformNotifications
+import net.nosial.socialapp.platform.TrafficLedger
 import net.nosial.socialapp.theme.LocalAppUiSettings
 import net.nosial.socialapp.theme.SocialColors
+import net.nosial.socialapp.ui.boards.BoardsTab
+import net.nosial.socialapp.ui.chats.ChatsTab
+import net.nosial.socialapp.ui.common.Avatar
+import net.nosial.socialapp.ui.contacts.ContactsTab
+import net.nosial.socialapp.ui.inbox.InboxTab
+import net.nosial.socialapp.ui.more.MoreTab
+import kotlin.time.TimeSource
 
 private data class NavDest(
     val icon: ImageVector,
@@ -122,7 +96,6 @@ private val Destinations = listOf(
     NavDest(Icons.Outlined.Menu, Icons.Filled.Menu, "More"),
 )
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SocialShell(
     account: SocialAccount,
@@ -245,16 +218,11 @@ fun SocialShell(
             return@LaunchedEffect
         }
         tab = route.tab.coerceIn(0, Destinations.lastIndex)
-        if (route.chatId.isNotBlank()) {
-            pendingChatId = route.chatId
-        }
-        if (route.notificationId.isNotBlank()) {
-            pendingNotificationId = route.notificationId
-        }
+        if (route.chatId.isNotBlank()) pendingChatId = route.chatId
+        if (route.notificationId.isNotBlank()) pendingNotificationId = route.notificationId
         onConsumedRoute()
     }
 
-    // Account-scoped live update follower backed by Keeper's durable delta hub (replaces 8s polling).
     LaunchedEffect(account) {
         var seq = 0L
         while (true) {
@@ -291,7 +259,6 @@ fun SocialShell(
                 if (touchAlerts || touchInbox) refreshNotificationsAndDeliver(syncRemote = false)
                 if (touchProfile) refreshProfile()
             } else {
-                // Keep empty-returning fakes from tight-looping while still responsive to real streams.
                 delay(1_000)
             }
             runCatching { account.syncStatus() }.onSuccess { syncStatus = it }
@@ -312,7 +279,9 @@ fun SocialShell(
                 .onSuccess { failed = false }
                 .onFailure {
                     if (!failed) {
-                        scope.launch { snackbar.showSnackbar("Could not update the saved session. You may have to sign in again next time.") }
+                        scope.launch {
+                            snackbar.showSnackbar("Could not update the saved session. You may have to sign in again next time.")
+                        }
                     }
                     failed = true
                 }
@@ -414,9 +383,7 @@ fun SocialShell(
                     onConsumedPendingChatId = { pendingChatId = null },
                     liveRevision = chatRevision,
                     syncStatus = syncStatus,
-                    onVisibleChatChange = { chatId ->
-                        visibleChatId = chatId
-                    },
+                    onVisibleChatChange = { visibleChatId = it },
                     onRetryOutbox = {
                         scope.launch {
                             runCatching { account.retryOutbox() }
@@ -503,10 +470,8 @@ fun SocialShell(
         }
 
         val showBar = !wide && !uiSettings.detailOpen
-        // One tree for both widths, so a rotation or resize keeps the open tab's state.
         Scaffold(
             containerColor = SocialColors.SurfaceBg,
-            // The tabs' own bars reach behind the system bars
             contentWindowInsets = WindowInsets(0),
             snackbarHost = { SnackbarHost(snackbar, if (showBar) Modifier else Modifier.navigationBarsPadding()) },
             bottomBar = {
@@ -516,27 +481,7 @@ fun SocialShell(
                             NavigationBarItem(
                                 selected = tab == idx,
                                 onClick = { tab = idx },
-                                icon = {
-                                    if (idx == 1 && unreadNotifications > 0) {
-                                        BadgedBox(
-                                            badge = {
-                                                Badge(modifier = Modifier.testTag("inbox_unread_badge")) {
-                                                    Text(if (unreadNotifications > 99) "99+" else "$unreadNotifications")
-                                                }
-                                            },
-                                        ) {
-                                            Icon(
-                                                imageVector = if (tab == idx) dest.selectedIcon else dest.icon,
-                                                contentDescription = dest.label,
-                                            )
-                                        }
-                                    } else {
-                                        Icon(
-                                            imageVector = if (tab == idx) dest.selectedIcon else dest.icon,
-                                            contentDescription = dest.label,
-                                        )
-                                    }
-                                },
+                                icon = { NavDestinationIcon(dest, idx, selected = tab == idx, unreadNotifications = unreadNotifications) },
                                 label = { Text(dest.label) },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -569,27 +514,7 @@ fun SocialShell(
                             NavigationRailItem(
                                 selected = tab == idx,
                                 onClick = { tab = idx },
-                                icon = {
-                                    if (idx == 1 && unreadNotifications > 0) {
-                                        BadgedBox(
-                                            badge = {
-                                                Badge(modifier = Modifier.testTag("inbox_unread_badge")) {
-                                                    Text(if (unreadNotifications > 99) "99+" else "$unreadNotifications")
-                                                }
-                                            },
-                                        ) {
-                                            Icon(
-                                                imageVector = if (tab == idx) dest.selectedIcon else dest.icon,
-                                                contentDescription = dest.label,
-                                            )
-                                        }
-                                    } else {
-                                        Icon(
-                                            imageVector = if (tab == idx) dest.selectedIcon else dest.icon,
-                                            contentDescription = dest.label,
-                                        )
-                                    }
-                                },
+                                icon = { NavDestinationIcon(dest, idx, selected = tab == idx, unreadNotifications = unreadNotifications) },
                                 label = { Text(dest.label) },
                             )
                         }
@@ -604,133 +529,43 @@ fun SocialShell(
     }
 
     if (showAccountSheet) {
-        val addr = profile?.address?.takeIf { it.isNotBlank() } ?: "Signed in"
-        val dom = profile?.domain.orEmpty()
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showAccountSheet = false },
-            sheetState = sheetState,
-            containerColor = SocialColors.CardBg,
+        AccountSwitcherSheet(
+            profile = profile,
+            store = store,
+            activeSlotId = activeSlotId,
+            onAccentChange = onAccentChange,
+            onSwitchAccount = onSwitchAccount,
+            onAddAccount = onAddAccount,
+            onLock = onLock,
+            onOpenSettings = {
+                refreshProfile()
+                tab = 4
+            },
+            onSignOut = ::doSignOut,
+            onDismiss = { showAccountSheet = false },
+        )
+    }
+}
+
+@Composable
+private fun NavDestinationIcon(
+    dest: NavDest,
+    index: Int,
+    selected: Boolean,
+    unreadNotifications: Int,
+) {
+    val icon = if (selected) dest.selectedIcon else dest.icon
+    if (index == 1 && unreadNotifications > 0) {
+        BadgedBox(
+            badge = {
+                Badge(modifier = Modifier.testTag("inbox_unread_badge")) {
+                    Text(if (unreadNotifications > 99) "99+" else "$unreadNotifications")
+                }
+            },
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = 24.dp),
-            ) {
-                ListItem(
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    leadingContent = { Avatar(addr, isSelf = true) },
-                    headlineContent = { Text(addr, fontWeight = FontWeight.SemiBold) },
-                    supportingContent = { Text(dom.ifBlank { "Connected" }, color = SocialColors.TextMuted) },
-                    trailingContent = { Icon(Icons.Outlined.Check, null, tint = SocialColors.Verified) },
-                )
-                HorizontalDivider(color = SocialColors.Divider)
-                Text(
-                    text = "Account accent",
-                    color = SocialColors.TextMuted,
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                ) {
-                    for ((label, color) in SocialColors.AccentPalette) {
-                        FilterChip(
-                            selected = uiSettings.accent == color,
-                            onClick = {
-                                if (onAccentChange != null) onAccentChange(label, color) else uiSettings.accent = color
-                                showAccountSheet = false
-                            },
-                            label = { Text(label) },
-                            leadingIcon = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(12.dp)
-                                        .clip(CircleShape)
-                                        .background(color),
-                                )
-                            },
-                        )
-                    }
-                }
-                if (store != null && onSwitchAccount != null) {
-                    val others = store.listAccounts().filter { it.slotId != activeSlotId }
-                    if (others.isNotEmpty()) {
-                        Spacer(Modifier.height(10.dp))
-                        HorizontalDivider(color = SocialColors.Divider)
-                        Text(
-                            text = "Switch account",
-                            color = SocialColors.TextMuted,
-                            fontSize = 13.sp,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        )
-                        for (other in others) {
-                            ListItem(
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                leadingContent = { Avatar(other.address, size = 32.dp) },
-                                headlineContent = { Text(other.address) },
-                                supportingContent = {
-                                    Text(
-                                        if (other.needsPassphrase) "Passphrase required" else "Ready to switch",
-                                        color = SocialColors.TextMuted,
-                                        fontSize = 12.sp,
-                                    )
-                                },
-                                modifier = Modifier.clickable {
-                                    showAccountSheet = false
-                                    onSwitchAccount(other.slotId)
-                                },
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider(color = SocialColors.Divider)
-                if (onAddAccount != null) {
-                    ListItem(
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        leadingContent = { Icon(Icons.Outlined.PersonAdd, null) },
-                        headlineContent = { Text("Add account") },
-                        modifier = Modifier.clickable {
-                            showAccountSheet = false
-                            onAddAccount()
-                        },
-                    )
-                }
-                if (onLock != null) {
-                    ListItem(
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        leadingContent = { Icon(Icons.Outlined.Lock, null) },
-                        headlineContent = { Text("Lock account") },
-                        modifier = Modifier.clickable {
-                            showAccountSheet = false
-                            onLock(null)
-                        },
-                    )
-                }
-                ListItem(
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    leadingContent = { Icon(Icons.Outlined.Settings, null) },
-                    headlineContent = { Text("Settings & data usage") },
-                    modifier = Modifier.clickable {
-                        showAccountSheet = false
-                        refreshProfile()
-                        tab = 4
-                    },
-                )
-                ListItem(
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    leadingContent = { Icon(Icons.Outlined.Logout, null, tint = SocialColors.Danger) },
-                    headlineContent = { Text("Sign out", color = SocialColors.Danger) },
-                    modifier = Modifier.clickable {
-                        showAccountSheet = false
-                        doSignOut()
-                    },
-                )
-            }
+            Icon(imageVector = icon, contentDescription = dest.label)
         }
+    } else {
+        Icon(imageVector = icon, contentDescription = dest.label)
     }
 }
