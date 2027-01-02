@@ -1,0 +1,47 @@
+# cargo-deny policy for socialapp_core
+# See ../LICENSES/THIRD_PARTY_NOTICES.md for the upstream rSocialbox license note.
+
+[graph]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+    "aarch64-linux-android",
+]
+all-features = false
+
+[advisories]
+version = 2
+yanked = "warn"
+ignore = [
+    { id = "RUSTSEC-2026-0752", reason = "socialapp_core uses zbus strictly as a Linux Secret Service client via keyring/secret-service 5.2.0 (which pins zbus ^5) and does not host a D-Bus service." },
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.8
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "ISC",
+    "MPL-2.0",
+    "Zlib",
+    "CC0-1.0",
+    "Unicode-3.0",
+    "CDLA-Permissive-2.0",
+    # Upstream rsocialbox currently declares GPL-2.0-only; tracked in LICENSES/THIRD_PARTY_NOTICES.md.
+    "GPL-2.0-only",
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = ["https://github.com/nosial/rSocialbox.git"]

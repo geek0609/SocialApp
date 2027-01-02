@@ -2,6 +2,7 @@
 name = "socialapp_core"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
 publish = false
 
 [lib]
@@ -11,11 +12,15 @@ crate-type = ["cdylib", "rlib"]
 [[bin]]
 name = "uniffi-bindgen"
 path = "src/bin/uniffi_bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
 
 [dependencies]
-uniffi = { version = "0.33.0", features = ["cli"] }
+uniffi = { version = "0.33.0" }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
-rsocialbox = { git = "https://github.com/nosial/rSocialbox.git", rev = "eef232e278d874264f2fac7f5ecb86c182b7db37" }
+rsocialbox = { version = "1.0.0", git = "https://github.com/nosial/rSocialbox.git", rev = "eef232e278d874264f2fac7f5ecb86c182b7db37" }
 uuid = { version = "1", features = ["v4"] }
 thiserror = "2"
 async-trait = "0.1"
@@ -38,3 +43,6 @@ ndk-context = "0.1"
 
 [profile.release]
 strip = true
+lto = "thin"
+codegen-units = 1
+opt-level = "s"
