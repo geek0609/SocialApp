@@ -18,19 +18,12 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Notes
-import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Mail
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -78,6 +71,13 @@ import net.nosial.socialapp.ui.common.ResizableSplitPane
 import net.nosial.socialapp.ui.common.SearchPill
 import net.nosial.socialapp.ui.common.TextPromptDialog
 import net.nosial.socialapp.ui.common.attempt
+import net.nosial.socialapp.ui.icons.automirrored.outlined.Notes
+import net.nosial.socialapp.ui.icons.outlined.Block
+import net.nosial.socialapp.ui.icons.outlined.Contacts
+import net.nosial.socialapp.ui.icons.outlined.Forum
+import net.nosial.socialapp.ui.icons.outlined.Mail
+import net.nosial.socialapp.ui.icons.outlined.PersonAdd
+import net.nosial.socialapp.ui.icons.outlined.VerifiedUser
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

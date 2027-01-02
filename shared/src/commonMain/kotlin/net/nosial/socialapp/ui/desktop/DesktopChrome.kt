@@ -22,16 +22,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -59,6 +55,10 @@ import net.nosial.socialapp.platform.SavedAccountSlot
 import net.nosial.socialapp.theme.LocalAppUiSettings
 import net.nosial.socialapp.theme.LocalSocialPalette
 import net.nosial.socialapp.ui.common.Avatar
+import net.nosial.socialapp.ui.icons.automirrored.outlined.Logout
+import net.nosial.socialapp.ui.icons.outlined.PersonAdd
+import net.nosial.socialapp.ui.icons.outlined.Tune
+import net.nosial.socialapp.ui.icons.outlined.Wifi
 
 @Composable
 internal fun DesktopAccountRail(

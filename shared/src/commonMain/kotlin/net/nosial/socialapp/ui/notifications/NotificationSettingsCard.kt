@@ -9,11 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -46,6 +43,9 @@ import net.nosial.socialapp.platform.AccountPrefs
 import net.nosial.socialapp.platform.NotificationPermissionState
 import net.nosial.socialapp.platform.PlatformNotifications
 import net.nosial.socialapp.theme.SocialColors
+import net.nosial.socialapp.ui.icons.outlined.ErrorOutline
+import net.nosial.socialapp.ui.icons.outlined.Security
+import net.nosial.socialapp.ui.icons.outlined.Sync
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

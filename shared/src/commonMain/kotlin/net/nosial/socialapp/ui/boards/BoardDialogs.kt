@@ -10,7 +10,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -42,6 +41,7 @@ import net.nosial.socialapp.ui.common.Avatar
 import net.nosial.socialapp.ui.common.CreateSpaceOptionsDialog
 import net.nosial.socialapp.ui.common.SpaceManagementDialog
 import net.nosial.socialapp.ui.common.TextPromptDialog
+import net.nosial.socialapp.ui.icons.outlined.Explore
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

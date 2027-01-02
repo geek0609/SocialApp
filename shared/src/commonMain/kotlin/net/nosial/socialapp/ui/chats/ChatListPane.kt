@@ -12,8 +12,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Forum
-import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.FloatingActionButton
@@ -46,6 +44,8 @@ import net.nosial.socialapp.ui.common.Avatar
 import net.nosial.socialapp.ui.common.EmptyView
 import net.nosial.socialapp.ui.common.SearchPill
 import net.nosial.socialapp.ui.common.SectionTabRow
+import net.nosial.socialapp.ui.icons.outlined.Forum
+import net.nosial.socialapp.ui.icons.outlined.Groups
 
 @Composable
 internal fun ChatListPane(

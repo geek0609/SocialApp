@@ -5,13 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.MoveUp
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Restore
-import androidx.compose.material.icons.outlined.Save
-import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -38,6 +32,12 @@ import net.nosial.socialapp.platform.PickedFile
 import net.nosial.socialapp.platform.PlatformEnv
 import net.nosial.socialapp.theme.SocialColors
 import net.nosial.socialapp.ui.common.pickFile
+import net.nosial.socialapp.ui.icons.outlined.Key
+import net.nosial.socialapp.ui.icons.outlined.Link
+import net.nosial.socialapp.ui.icons.outlined.MoveUp
+import net.nosial.socialapp.ui.icons.outlined.Restore
+import net.nosial.socialapp.ui.icons.outlined.Save
+import net.nosial.socialapp.ui.icons.outlined.Security
 
 private class TransitionQuestion(val asked: ServerQuestion) {
     val answer = CompletableDeferred<String?>()

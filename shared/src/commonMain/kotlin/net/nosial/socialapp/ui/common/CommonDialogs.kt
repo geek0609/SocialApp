@@ -17,8 +17,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.VerifiedUser
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -49,6 +47,8 @@ import net.nosial.socialapp.model.PortablePreview
 import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.model.SocialBackend
 import net.nosial.socialapp.theme.SocialColors
+import net.nosial.socialapp.ui.icons.outlined.VerifiedUser
+import net.nosial.socialapp.ui.icons.outlined.WarningAmber
 
 /** With [confirmFieldLabel], what is typed has to be typed twice. */
 @Composable

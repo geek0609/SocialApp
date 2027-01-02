@@ -12,8 +12,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,6 +35,8 @@ import net.nosial.socialapp.platform.MIN_PASSPHRASE
 import net.nosial.socialapp.theme.SocialColors
 import net.nosial.socialapp.ui.common.NewPassphraseFields
 import net.nosial.socialapp.ui.common.matches
+import net.nosial.socialapp.ui.icons.outlined.ContentCopy
+import net.nosial.socialapp.ui.icons.outlined.Download
 
 @Composable
 internal fun AccessRegisterContent(

@@ -1,26 +1,26 @@
 package net.nosial.socialapp.ui.desktop
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AdminPanelSettings
-import androidx.compose.material.icons.outlined.Backup
-import androidx.compose.material.icons.outlined.BugReport
-import androidx.compose.material.icons.outlined.Contacts
-import androidx.compose.material.icons.outlined.Devices
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Forum
-import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material.icons.outlined.SmartToy
-import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import net.nosial.socialapp.ui.icons.outlined.AdminPanelSettings
+import net.nosial.socialapp.ui.icons.outlined.Backup
+import net.nosial.socialapp.ui.icons.outlined.BugReport
+import net.nosial.socialapp.ui.icons.outlined.Contacts
+import net.nosial.socialapp.ui.icons.outlined.Devices
+import net.nosial.socialapp.ui.icons.outlined.Folder
+import net.nosial.socialapp.ui.icons.outlined.Forum
+import net.nosial.socialapp.ui.icons.outlined.GridView
+import net.nosial.socialapp.ui.icons.outlined.Inbox
+import net.nosial.socialapp.ui.icons.outlined.Public
+import net.nosial.socialapp.ui.icons.outlined.Security
+import net.nosial.socialapp.ui.icons.outlined.SmartToy
+import net.nosial.socialapp.ui.icons.outlined.Storage
+import net.nosial.socialapp.ui.icons.outlined.Tune
 
 /** Top-level workspace sections matching SocialDesktop's top bar. */
 enum class DesktopSection(

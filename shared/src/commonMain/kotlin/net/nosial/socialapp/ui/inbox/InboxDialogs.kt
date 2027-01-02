@@ -8,19 +8,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.AllInbox
-import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Drafts
-import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Inbox
-import androidx.compose.material.icons.outlined.MarkEmailUnread
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.People
-import androidx.compose.material.icons.outlined.Report
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,6 +34,16 @@ import net.nosial.socialapp.theme.LocalAppUiSettings
 import net.nosial.socialapp.theme.SocialColors
 import net.nosial.socialapp.ui.admin.ReportAbuseDialog
 import net.nosial.socialapp.ui.common.TextPromptDialog
+import net.nosial.socialapp.ui.icons.automirrored.outlined.Label
+import net.nosial.socialapp.ui.icons.outlined.AllInbox
+import net.nosial.socialapp.ui.icons.outlined.Archive
+import net.nosial.socialapp.ui.icons.outlined.Drafts
+import net.nosial.socialapp.ui.icons.outlined.Flag
+import net.nosial.socialapp.ui.icons.outlined.Folder
+import net.nosial.socialapp.ui.icons.outlined.Inbox
+import net.nosial.socialapp.ui.icons.outlined.MarkEmailUnread
+import net.nosial.socialapp.ui.icons.outlined.People
+import net.nosial.socialapp.ui.icons.outlined.Report
 
 private val MailFolders: List<Pair<String, ImageVector>> = listOf(
     "Inbox" to Icons.Outlined.Inbox,

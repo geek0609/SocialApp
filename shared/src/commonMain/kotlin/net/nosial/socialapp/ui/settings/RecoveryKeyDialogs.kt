@@ -15,7 +15,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -45,6 +44,7 @@ import net.nosial.socialapp.theme.SocialColors
 import net.nosial.socialapp.ui.common.NewPassphraseFields
 import net.nosial.socialapp.ui.common.PassphraseField
 import net.nosial.socialapp.ui.common.matches
+import net.nosial.socialapp.ui.icons.outlined.FolderOpen
 
 @Composable
 internal fun ApproveDeviceLinkDialog(

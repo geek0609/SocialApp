@@ -19,18 +19,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Reply
-import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Call
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Forum
-import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -77,6 +69,14 @@ import net.nosial.socialapp.ui.common.Avatar
 import net.nosial.socialapp.ui.common.ComposerField
 import net.nosial.socialapp.ui.common.EmptyView
 import net.nosial.socialapp.ui.common.SendButton
+import net.nosial.socialapp.ui.icons.automirrored.outlined.Reply
+import net.nosial.socialapp.ui.icons.outlined.AttachFile
+import net.nosial.socialapp.ui.icons.outlined.ChatBubbleOutline
+import net.nosial.socialapp.ui.icons.outlined.ErrorOutline
+import net.nosial.socialapp.ui.icons.outlined.Forum
+import net.nosial.socialapp.ui.icons.outlined.Mic
+import net.nosial.socialapp.ui.icons.outlined.NotificationsActive
+import net.nosial.socialapp.ui.icons.outlined.NotificationsOff
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

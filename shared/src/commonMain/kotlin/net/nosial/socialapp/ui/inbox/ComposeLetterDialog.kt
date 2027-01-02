@@ -16,9 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -56,6 +54,8 @@ import net.nosial.socialapp.model.Letter
 import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.theme.SocialColors
 import net.nosial.socialapp.ui.common.formatBytes
+import net.nosial.socialapp.ui.icons.outlined.AttachFile
+import net.nosial.socialapp.ui.icons.outlined.Save
 
 @Composable
 fun ComposeLetterDialog(

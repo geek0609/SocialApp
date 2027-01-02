@@ -21,12 +21,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Article
-import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -61,6 +57,10 @@ import net.nosial.socialapp.ui.common.EmptyView
 import net.nosial.socialapp.ui.common.MarkupView
 import net.nosial.socialapp.ui.common.SendButton
 import net.nosial.socialapp.ui.common.startLine
+import net.nosial.socialapp.ui.icons.automirrored.outlined.Article
+import net.nosial.socialapp.ui.icons.automirrored.outlined.Reply
+import net.nosial.socialapp.ui.icons.outlined.Download
+import net.nosial.socialapp.ui.icons.outlined.GridView
 
 @Composable
 internal fun BoardDetailPane(

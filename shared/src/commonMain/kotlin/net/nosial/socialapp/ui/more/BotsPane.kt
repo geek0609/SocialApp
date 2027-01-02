@@ -17,9 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -65,6 +63,8 @@ import net.nosial.socialapp.ui.common.EmptyView
 import net.nosial.socialapp.ui.common.NewPassphraseFields
 import net.nosial.socialapp.ui.common.attempt
 import net.nosial.socialapp.ui.common.matches
+import net.nosial.socialapp.ui.icons.outlined.Download
+import net.nosial.socialapp.ui.icons.outlined.SmartToy
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

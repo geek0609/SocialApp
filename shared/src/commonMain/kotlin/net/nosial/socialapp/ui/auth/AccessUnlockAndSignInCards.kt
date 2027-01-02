@@ -13,9 +13,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -40,6 +37,9 @@ import androidx.compose.ui.unit.sp
 import net.nosial.socialapp.theme.SocialColors
 import net.nosial.socialapp.ui.common.Avatar
 import net.nosial.socialapp.ui.common.PassphraseField
+import net.nosial.socialapp.ui.icons.outlined.DeleteOutline
+import net.nosial.socialapp.ui.icons.outlined.FolderOpen
+import net.nosial.socialapp.ui.icons.outlined.LockOpen
 
 @Composable
 internal fun AccessUnlockContent(state: AccessState) {

@@ -10,9 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BugReport
-import androidx.compose.material.icons.outlined.DeleteSweep
-import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -38,6 +35,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.nosial.socialapp.platform.DiagnosticLog
 import net.nosial.socialapp.ui.common.attempt
+import net.nosial.socialapp.ui.icons.outlined.BugReport
+import net.nosial.socialapp.ui.icons.outlined.DeleteSweep
+import net.nosial.socialapp.ui.icons.outlined.Save
 
 @Composable
 fun DiagnosticsCard(

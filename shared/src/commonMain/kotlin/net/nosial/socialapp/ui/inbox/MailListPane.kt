@@ -16,17 +16,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Flag
-import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Drafts
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
@@ -58,6 +52,12 @@ import net.nosial.socialapp.ui.common.Avatar
 import net.nosial.socialapp.ui.common.EmptyView
 import net.nosial.socialapp.ui.common.SearchPill
 import net.nosial.socialapp.ui.common.SectionTabRow
+import net.nosial.socialapp.ui.icons.filled.Flag
+import net.nosial.socialapp.ui.icons.outlined.CheckBox
+import net.nosial.socialapp.ui.icons.outlined.Drafts
+import net.nosial.socialapp.ui.icons.outlined.Flag
+import net.nosial.socialapp.ui.icons.outlined.Inbox
+import net.nosial.socialapp.ui.icons.outlined.Tune
 
 @Composable
 internal fun MailListPane(

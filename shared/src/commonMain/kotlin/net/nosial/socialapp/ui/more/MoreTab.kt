@@ -7,15 +7,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.outlined.AdminPanelSettings
-import androidx.compose.material.icons.outlined.Backup
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -58,6 +51,13 @@ import net.nosial.socialapp.ui.common.ResizableSplitPane
 import net.nosial.socialapp.ui.common.TextPromptDialog
 import net.nosial.socialapp.ui.common.pickFile
 import net.nosial.socialapp.ui.files.FilesDrivePane
+import net.nosial.socialapp.ui.icons.automirrored.outlined.Logout
+import net.nosial.socialapp.ui.icons.outlined.AdminPanelSettings
+import net.nosial.socialapp.ui.icons.outlined.Backup
+import net.nosial.socialapp.ui.icons.outlined.Description
+import net.nosial.socialapp.ui.icons.outlined.Flag
+import net.nosial.socialapp.ui.icons.outlined.Folder
+import net.nosial.socialapp.ui.icons.outlined.SmartToy
 import net.nosial.socialapp.ui.settings.BackupAndArchivesDialog
 
 private enum class MoreSection { Files, Bots, Settings, Admin }

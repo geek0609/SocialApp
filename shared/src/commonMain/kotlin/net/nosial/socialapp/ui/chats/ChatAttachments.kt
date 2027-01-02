@@ -20,12 +20,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,6 +58,10 @@ import net.nosial.socialapp.ui.common.Avatar
 import net.nosial.socialapp.ui.common.MediaCache
 import net.nosial.socialapp.ui.common.formatBytes
 import net.nosial.socialapp.ui.common.formatDuration
+import net.nosial.socialapp.ui.icons.automirrored.outlined.InsertDriveFile
+import net.nosial.socialapp.ui.icons.outlined.Download
+import net.nosial.socialapp.ui.icons.outlined.Link
+import net.nosial.socialapp.ui.icons.outlined.Stop
 
 @Composable
 internal fun ChatAttachmentView(

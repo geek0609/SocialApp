@@ -16,9 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Shortcut
 import androidx.compose.material.icons.outlined.Call
-import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -42,6 +40,8 @@ import net.nosial.socialapp.ui.common.MarkupView
 import net.nosial.socialapp.ui.common.MediaCache
 import net.nosial.socialapp.ui.common.senderColor
 import net.nosial.socialapp.ui.common.startLine
+import net.nosial.socialapp.ui.icons.automirrored.outlined.Shortcut
+import net.nosial.socialapp.ui.icons.outlined.PushPin
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

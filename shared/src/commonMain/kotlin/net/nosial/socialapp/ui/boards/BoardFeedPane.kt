@@ -16,11 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.ArrowDownward
-import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Menu
-import androidx.compose.material.icons.outlined.ModeComment
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -51,6 +47,10 @@ import net.nosial.socialapp.ui.common.Avatar
 import net.nosial.socialapp.ui.common.EmptyView
 import net.nosial.socialapp.ui.common.SearchPill
 import net.nosial.socialapp.ui.common.SectionTabRow
+import net.nosial.socialapp.ui.icons.outlined.ArrowDownward
+import net.nosial.socialapp.ui.icons.outlined.ArrowUpward
+import net.nosial.socialapp.ui.icons.outlined.GridView
+import net.nosial.socialapp.ui.icons.outlined.ModeComment
 
 @Composable
 internal fun BoardFeedPane(

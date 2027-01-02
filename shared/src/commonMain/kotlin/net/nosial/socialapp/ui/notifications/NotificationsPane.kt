@@ -25,14 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.MarkEmailRead
-import androidx.compose.material.icons.outlined.MarkEmailUnread
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.VerifiedUser
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -79,6 +73,12 @@ import net.nosial.socialapp.theme.SocialColors
 import net.nosial.socialapp.ui.common.Avatar
 import net.nosial.socialapp.ui.common.EmptyView
 import net.nosial.socialapp.ui.common.ResizableSplitPane
+import net.nosial.socialapp.ui.icons.outlined.MarkEmailRead
+import net.nosial.socialapp.ui.icons.outlined.MarkEmailUnread
+import net.nosial.socialapp.ui.icons.outlined.NotificationsActive
+import net.nosial.socialapp.ui.icons.outlined.NotificationsOff
+import net.nosial.socialapp.ui.icons.outlined.VerifiedUser
+import net.nosial.socialapp.ui.icons.outlined.WarningAmber
 
 @Composable
 fun NotificationsPane(

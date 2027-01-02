@@ -14,7 +14,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -55,6 +54,7 @@ import net.nosial.socialapp.theme.SocialColors
 import net.nosial.socialapp.ui.common.PassphraseField
 import net.nosial.socialapp.ui.common.attempt
 import net.nosial.socialapp.ui.common.pickFile
+import net.nosial.socialapp.ui.icons.outlined.Devices
 
 private fun DeviceInfo.shortId() = fingerprint.take(12).chunked(4).joinToString(" ")
 

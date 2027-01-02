@@ -11,10 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -58,6 +55,9 @@ import net.nosial.socialapp.platform.PlatformEnv
 import net.nosial.socialapp.theme.SocialColors
 import net.nosial.socialapp.ui.common.attempt
 import net.nosial.socialapp.ui.common.formatBytes
+import net.nosial.socialapp.ui.icons.outlined.Dns
+import net.nosial.socialapp.ui.icons.outlined.Security
+import net.nosial.socialapp.ui.icons.outlined.Tune
 
 @Composable
 internal fun AccountSecuritySettings(

@@ -17,19 +17,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Forward
-import androidx.compose.material.icons.automirrored.outlined.Reply
-import androidx.compose.material.icons.automirrored.outlined.ReplyAll
-import androidx.compose.material.icons.outlined.Archive
-import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.DeleteForever
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.MarkEmailRead
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.NotificationsOff
-import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -70,6 +60,16 @@ import net.nosial.socialapp.ui.common.Avatar
 import net.nosial.socialapp.ui.common.EmptyView
 import net.nosial.socialapp.ui.common.MarkupView
 import net.nosial.socialapp.ui.common.formatBytes
+import net.nosial.socialapp.ui.icons.automirrored.outlined.Forward
+import net.nosial.socialapp.ui.icons.automirrored.outlined.Reply
+import net.nosial.socialapp.ui.icons.automirrored.outlined.ReplyAll
+import net.nosial.socialapp.ui.icons.outlined.Archive
+import net.nosial.socialapp.ui.icons.outlined.AttachFile
+import net.nosial.socialapp.ui.icons.outlined.DeleteForever
+import net.nosial.socialapp.ui.icons.outlined.Download
+import net.nosial.socialapp.ui.icons.outlined.MarkEmailRead
+import net.nosial.socialapp.ui.icons.outlined.NotificationsOff
+import net.nosial.socialapp.ui.icons.outlined.VerifiedUser
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

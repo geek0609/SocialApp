@@ -20,14 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.outlined.ArrowDownward
-import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -76,6 +70,12 @@ import net.nosial.socialapp.platform.keep
 import net.nosial.socialapp.theme.SocialColors
 import net.nosial.socialapp.ui.common.TextPromptDialog
 import net.nosial.socialapp.ui.common.formatBytes
+import net.nosial.socialapp.ui.icons.automirrored.outlined.Logout
+import net.nosial.socialapp.ui.icons.outlined.ArrowDownward
+import net.nosial.socialapp.ui.icons.outlined.ArrowUpward
+import net.nosial.socialapp.ui.icons.outlined.DeleteSweep
+import net.nosial.socialapp.ui.icons.outlined.Public
+import net.nosial.socialapp.ui.icons.outlined.Save
 import net.nosial.socialapp.ui.notifications.NotificationSettingsCard
 import net.nosial.socialapp.ui.settings.AccountSecuritySettings
 import net.nosial.socialapp.ui.settings.DeviceSettings

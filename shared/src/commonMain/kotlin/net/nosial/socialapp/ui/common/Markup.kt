@@ -24,8 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -63,6 +61,8 @@ import net.nosial.socialapp.model.MarkupNode
 import net.nosial.socialapp.platform.PlatformEnv
 import net.nosial.socialapp.theme.LocalAppUiSettings
 import net.nosial.socialapp.theme.SocialColors
+import net.nosial.socialapp.ui.icons.outlined.ExpandLess
+import net.nosial.socialapp.ui.icons.outlined.ExpandMore
 
 private val BLOCK_TAGS = setOf(
     "p", "h1", "h2", "h3", "blockquote", "pre", "ul", "ol", "hr", "table", "details", "progress", "location", "img",

@@ -14,17 +14,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Reply
-import androidx.compose.material.icons.automirrored.outlined.Shortcut
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Explore
-import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -63,6 +55,14 @@ import net.nosial.socialapp.ui.common.TextPromptDialog
 import net.nosial.socialapp.ui.common.VideoPlayerDialog
 import net.nosial.socialapp.ui.common.VoiceMessageDialog
 import net.nosial.socialapp.ui.common.formatBytes
+import net.nosial.socialapp.ui.icons.automirrored.outlined.Reply
+import net.nosial.socialapp.ui.icons.automirrored.outlined.Shortcut
+import net.nosial.socialapp.ui.icons.outlined.ContentCopy
+import net.nosial.socialapp.ui.icons.outlined.Download
+import net.nosial.socialapp.ui.icons.outlined.ErrorOutline
+import net.nosial.socialapp.ui.icons.outlined.Explore
+import net.nosial.socialapp.ui.icons.outlined.GroupAdd
+import net.nosial.socialapp.ui.icons.outlined.PushPin
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

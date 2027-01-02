@@ -18,9 +18,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -59,6 +56,9 @@ import net.nosial.socialapp.theme.SocialColors
 import net.nosial.socialapp.ui.common.PortableFileInspectorHost
 import net.nosial.socialapp.ui.common.TextPromptDialog
 import net.nosial.socialapp.ui.common.pickFile
+import net.nosial.socialapp.ui.icons.outlined.Description
+import net.nosial.socialapp.ui.icons.outlined.Dns
+import net.nosial.socialapp.ui.icons.outlined.Forum
 
 @Composable
 fun AccessScreen(

@@ -23,26 +23,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Forum
-import androidx.compose.material.icons.outlined.Mail
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.PersonAdd
-import androidx.compose.material.icons.outlined.RssFeed
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material.icons.outlined.Upload
-import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -92,6 +77,21 @@ import net.nosial.socialapp.ui.common.attempt
 import net.nosial.socialapp.ui.common.formatBytes
 import net.nosial.socialapp.ui.files.FilesDriveDialogs
 import net.nosial.socialapp.ui.files.FilesDriveState
+import net.nosial.socialapp.ui.icons.automirrored.outlined.InsertDriveFile
+import net.nosial.socialapp.ui.icons.outlined.Block
+import net.nosial.socialapp.ui.icons.outlined.ContentCopy
+import net.nosial.socialapp.ui.icons.outlined.CreateNewFolder
+import net.nosial.socialapp.ui.icons.outlined.Description
+import net.nosial.socialapp.ui.icons.outlined.Download
+import net.nosial.socialapp.ui.icons.outlined.Folder
+import net.nosial.socialapp.ui.icons.outlined.Forum
+import net.nosial.socialapp.ui.icons.outlined.Mail
+import net.nosial.socialapp.ui.icons.outlined.PersonAdd
+import net.nosial.socialapp.ui.icons.outlined.RssFeed
+import net.nosial.socialapp.ui.icons.outlined.StarBorder
+import net.nosial.socialapp.ui.icons.outlined.Storage
+import net.nosial.socialapp.ui.icons.outlined.Upload
+import net.nosial.socialapp.ui.icons.outlined.VerifiedUser
 
 /** SocialDesktop-style Files view: Upload sidebar on left, structured table + inline previews on right. */
 @Composable

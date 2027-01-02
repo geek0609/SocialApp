@@ -17,8 +17,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -60,6 +58,8 @@ import net.nosial.socialapp.ui.common.PassphraseField
 import net.nosial.socialapp.ui.common.TextPromptDialog
 import net.nosial.socialapp.ui.common.attempt
 import net.nosial.socialapp.ui.common.matches
+import net.nosial.socialapp.ui.icons.outlined.ContentCopy
+import net.nosial.socialapp.ui.icons.outlined.Download
 
 @Composable
 internal fun RecoverAccountDialog(
