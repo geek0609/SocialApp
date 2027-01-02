@@ -112,7 +112,14 @@ fun main(args: Array<String>) {
             state = windowState,
         ) {
             LaunchedEffect(window) { activeWindow = window }
+            DisposableEffect(window) {
+                val dropTarget = installWindowFileDropTarget(window) { files ->
+                    files.firstOrNull()?.let(DesktopOpenFileQueue::enqueue)
+                }
+                onDispose { uninstallWindowFileDropTarget(window, dropTarget) }
+            }
             SocialAppRoot(
+                desktopWorkspace = true,
                 state = appState,
                 onStayRunningInTrayChange = { stayRunningInTray = it },
             )

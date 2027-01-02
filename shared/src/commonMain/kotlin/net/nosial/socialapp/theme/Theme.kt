@@ -3,19 +3,24 @@ package net.nosial.socialapp.theme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import net.nosial.socialapp.resources.Res
@@ -98,12 +103,108 @@ const val DEFAULT_MASTER_PANE_WIDTH_DP = 360f
 const val MIN_MASTER_PANE_WIDTH_DP = 260f
 const val MAX_MASTER_PANE_WIDTH_DP = 560f
 
+enum class AppThemeMode(val id: String, val label: String) {
+    Obsidian("obsidian", "Obsidian"),
+    Slate("slate", "Slate"),
+    Light("light", "Light"),
+    ;
+
+    companion object {
+        fun fromId(id: String): AppThemeMode =
+            entries.firstOrNull { it.id.equals(id.trim(), ignoreCase = true) } ?: Obsidian
+    }
+}
+
+enum class AppDensityMode(val id: String, val label: String, val factor: Float) {
+    Comfortable("comfortable", "Comfortable", 1.0f),
+    Compact("compact", "Compact", 0.92f),
+    ;
+
+    companion object {
+        fun fromId(id: String): AppDensityMode =
+            entries.firstOrNull { it.id.equals(id.trim(), ignoreCase = true) } ?: Comfortable
+    }
+}
+
+@Immutable
+data class SocialPalette(
+    val isDark: Boolean,
+    val surfaceBg: Color,
+    val barBg: Color,
+    val cardBg: Color,
+    val pillBg: Color,
+    val hoverBg: Color,
+    val divider: Color,
+    val outline: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val textMuted: Color,
+    val verified: Color,
+    val danger: Color,
+)
+
+val ObsidianPalette = SocialPalette(
+    isDark = true,
+    surfaceBg = SocialColors.SurfaceBg,
+    barBg = SocialColors.BarBg,
+    cardBg = SocialColors.CardBg,
+    pillBg = SocialColors.PillBg,
+    hoverBg = Color(0xFF1F1F1F),
+    divider = SocialColors.Divider,
+    outline = SocialColors.Outline,
+    textPrimary = SocialColors.TextPrimary,
+    textSecondary = SocialColors.TextSecondary,
+    textMuted = SocialColors.TextMuted,
+    verified = SocialColors.Verified,
+    danger = SocialColors.Danger,
+)
+
+val SlatePalette = SocialPalette(
+    isDark = true,
+    surfaceBg = Color(0xFF0E1621),
+    barBg = Color(0xFF17212B),
+    cardBg = Color(0xFF1D2936),
+    pillBg = Color(0xFF212C38),
+    hoverBg = Color(0xFF2A3745),
+    divider = Color(0xFF253240),
+    outline = Color(0xFF384859),
+    textPrimary = Color(0xFFF1F4F7),
+    textSecondary = Color(0xFFC9D4DF),
+    textMuted = Color(0xFFA5B4C2),
+    verified = Color(0xFF4ADE80),
+    danger = Color(0xFFFF7B7B),
+)
+
+val LightPalette = SocialPalette(
+    isDark = false,
+    surfaceBg = Color(0xFFEEF1F5),
+    barBg = Color(0xFFFFFFFF),
+    cardBg = Color(0xFFFFFFFF),
+    pillBg = Color(0xFFE7EBF0),
+    hoverBg = Color(0xFFF1F4F7),
+    divider = Color(0xFFD8DEE5),
+    outline = Color(0xFFBFC8D2),
+    textPrimary = Color(0xFF12161A),
+    textSecondary = Color(0xFF33414D),
+    textMuted = Color(0xFF54606B),
+    verified = Color(0xFF15803D),
+    danger = Color(0xFFDC2626),
+)
+
+val LocalSocialPalette = compositionLocalOf { ObsidianPalette }
+
 @Stable
 class AppUiSettings(
     initialAccent: Color = SocialColors.PinkAccent,
     initialMasterPaneWidthDp: Float = DEFAULT_MASTER_PANE_WIDTH_DP,
+    initialThemeMode: AppThemeMode = AppThemeMode.Obsidian,
+    initialDensityMode: AppDensityMode = AppDensityMode.Comfortable,
+    initialUiScalePercent: Int = 100,
 ) {
     var accent by mutableStateOf(initialAccent)
+    var themeMode by mutableStateOf(initialThemeMode)
+    var densityMode by mutableStateOf(initialDensityMode)
+    var uiScalePercent by mutableIntStateOf(initialUiScalePercent.coerceIn(80, 150))
 
     /** Whether a detail view covers the whole narrow layout, which hides the navigation bar. */
     var detailOpen by mutableStateOf(false)
@@ -117,6 +218,16 @@ class AppUiSettings(
     fun resetMasterPaneWidth() {
         masterPaneWidthDp = DEFAULT_MASTER_PANE_WIDTH_DP
     }
+
+    fun stepUiScale(deltaPercent: Int): Int {
+        uiScalePercent = (uiScalePercent + deltaPercent).coerceIn(80, 150)
+        return uiScalePercent
+    }
+
+    fun resetUiScale(): Int {
+        uiScalePercent = 100
+        return uiScalePercent
+    }
 }
 
 val LocalAppUiSettings = compositionLocalOf { AppUiSettings() }
@@ -128,35 +239,70 @@ fun SocialAppTheme(
     content: @Composable () -> Unit,
 ) {
     val accent = settings.accent
-    val primary = lerp(accent, Color.White, 0.25f)
-    val primaryContainer = lerp(SocialColors.SurfaceBg, accent, 0.28f)
-    val onPrimaryContainer = lerp(accent, Color.White, 0.45f)
+    val palette = when (settings.themeMode) {
+        AppThemeMode.Obsidian -> ObsidianPalette
+        AppThemeMode.Slate -> SlatePalette
+        AppThemeMode.Light -> LightPalette
+    }
 
-    val colorScheme = darkColorScheme(
-        primary = primary,
-        onPrimary = Color.Black,
-        primaryContainer = primaryContainer,
-        onPrimaryContainer = onPrimaryContainer,
-        secondary = accent,
-        onSecondary = Color.White,
-        secondaryContainer = SocialColors.ReactionChipBg,
-        onSecondaryContainer = SocialColors.TextPrimary,
-        background = SocialColors.SurfaceBg,
-        onBackground = SocialColors.TextPrimary,
-        surface = SocialColors.SurfaceBg,
-        onSurface = SocialColors.TextPrimary,
-        surfaceVariant = SocialColors.CardBg,
-        onSurfaceVariant = SocialColors.TextMuted,
-        surfaceContainerLowest = SocialColors.SurfaceBg,
-        surfaceContainerLow = SocialColors.BarBg,
-        surfaceContainer = SocialColors.CardBg,
-        surfaceContainerHigh = SocialColors.SurfaceContainerHigh,
-        surfaceContainerHighest = SocialColors.SurfaceContainerHighest,
-        outline = SocialColors.Outline,
-        outlineVariant = SocialColors.Divider,
-        error = SocialColors.Danger,
-        onError = Color.Black,
-    )
+    val colorScheme = if (palette.isDark) {
+        val primary = lerp(accent, Color.White, 0.25f)
+        val primaryContainer = lerp(palette.surfaceBg, accent, 0.28f)
+        val onPrimaryContainer = lerp(accent, Color.White, 0.45f)
+        darkColorScheme(
+            primary = primary,
+            onPrimary = Color.Black,
+            primaryContainer = primaryContainer,
+            onPrimaryContainer = onPrimaryContainer,
+            secondary = accent,
+            onSecondary = Color.White,
+            secondaryContainer = palette.pillBg,
+            onSecondaryContainer = palette.textPrimary,
+            background = palette.surfaceBg,
+            onBackground = palette.textPrimary,
+            surface = palette.surfaceBg,
+            onSurface = palette.textPrimary,
+            surfaceVariant = palette.cardBg,
+            onSurfaceVariant = palette.textMuted,
+            surfaceContainerLowest = palette.surfaceBg,
+            surfaceContainerLow = palette.barBg,
+            surfaceContainer = palette.cardBg,
+            surfaceContainerHigh = palette.hoverBg,
+            surfaceContainerHighest = palette.outline,
+            outline = palette.outline,
+            outlineVariant = palette.divider,
+            error = palette.danger,
+            onError = Color.Black,
+        )
+    } else {
+        val primaryContainer = lerp(Color.White, accent, 0.16f)
+        val onPrimaryContainer = lerp(accent, Color.Black, 0.35f)
+        lightColorScheme(
+            primary = accent,
+            onPrimary = Color.White,
+            primaryContainer = primaryContainer,
+            onPrimaryContainer = onPrimaryContainer,
+            secondary = accent,
+            onSecondary = Color.White,
+            secondaryContainer = palette.pillBg,
+            onSecondaryContainer = palette.textPrimary,
+            background = palette.surfaceBg,
+            onBackground = palette.textPrimary,
+            surface = palette.surfaceBg,
+            onSurface = palette.textPrimary,
+            surfaceVariant = palette.cardBg,
+            onSurfaceVariant = palette.textMuted,
+            surfaceContainerLowest = palette.barBg,
+            surfaceContainerLow = palette.surfaceBg,
+            surfaceContainer = palette.cardBg,
+            surfaceContainerHigh = palette.pillBg,
+            surfaceContainerHighest = palette.divider,
+            outline = palette.outline,
+            outlineVariant = palette.divider,
+            error = palette.danger,
+            onError = Color.White,
+        )
+    }
 
     val fontFamily = if (useCustomFont) {
         FontFamily(
@@ -193,7 +339,24 @@ fun SocialAppTheme(
         labelSmall = base.labelSmall.copy(fontFamily = fontFamily, letterSpacing = 0.sp),
     )
 
-    CompositionLocalProvider(LocalAppUiSettings provides settings) {
+    val baseDensity = LocalDensity.current
+    val combinedScale = (settings.uiScalePercent / 100f) * settings.densityMode.factor
+    val scaledDensity = remember(baseDensity, combinedScale) {
+        if (combinedScale == 1.0f) {
+            baseDensity
+        } else {
+            Density(
+                density = baseDensity.density * combinedScale,
+                fontScale = baseDensity.fontScale,
+            )
+        }
+    }
+
+    CompositionLocalProvider(
+        LocalAppUiSettings provides settings,
+        LocalSocialPalette provides palette,
+        LocalDensity provides scaledDensity,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = typography,

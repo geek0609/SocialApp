@@ -27,6 +27,8 @@ import net.nosial.socialapp.platform.PlatformEnv
 import net.nosial.socialapp.platform.PlatformNotifications
 import net.nosial.socialapp.platform.ignoreFailure
 import net.nosial.socialapp.platform.keep
+import net.nosial.socialapp.theme.AppDensityMode
+import net.nosial.socialapp.theme.AppThemeMode
 import net.nosial.socialapp.theme.AppUiSettings
 import net.nosial.socialapp.theme.SocialAppTheme
 import net.nosial.socialapp.theme.SocialColors
@@ -136,6 +138,7 @@ fun SocialAppRoot(
     initialTab: Int = 0,
     uiSettings: AppUiSettings = remember { AppUiSettings() },
     useCustomFont: Boolean = true,
+    desktopWorkspace: Boolean = false,
     session: DeviceSession? = null,
     store: AccountStore? = null,
     idleCheckIntervalMs: Long = 15_000L,
@@ -169,6 +172,9 @@ fun SocialAppRoot(
             val color = SocialColors.AccentPalette.firstOrNull { it.first == loaded.accentName }?.second
                 ?: SocialColors.PinkAccent
             uiSettings.accent = color
+            uiSettings.themeMode = AppThemeMode.fromId(loaded.themeMode)
+            uiSettings.densityMode = AppDensityMode.fromId(loaded.densityMode)
+            uiSettings.uiScalePercent = loaded.uiScalePercent.coerceIn(80, 150)
         } else {
             onStayRunningInTrayChange?.invoke(false)
         }
@@ -225,6 +231,7 @@ fun SocialAppRoot(
                     account = current,
                     backend = backend,
                     initialTab = initialTab,
+                    desktopWorkspace = desktopWorkspace,
                     session = state.session,
                     store = activeStore,
                     activeSlotId = state.activeSlotId,
@@ -239,6 +246,9 @@ fun SocialAppRoot(
                     resumeTick = state.resumeTick,
                     onPrefsChange = { updated ->
                         prefs = updated
+                        uiSettings.themeMode = AppThemeMode.fromId(updated.themeMode)
+                        uiSettings.densityMode = AppDensityMode.fromId(updated.densityMode)
+                        uiSettings.uiScalePercent = updated.uiScalePercent.coerceIn(80, 150)
                         onStayRunningInTrayChange?.invoke(updated.stayRunningInTray)
                         val slot = state.activeSlotId
                         if (activeStore != null && slot != null) {

@@ -69,6 +69,9 @@ import net.nosial.socialapp.model.SyncStatus
 import net.nosial.socialapp.platform.AccountPrefs
 import net.nosial.socialapp.platform.AccountStore
 import net.nosial.socialapp.platform.DeviceSession
+import net.nosial.socialapp.platform.DiagCategory
+import net.nosial.socialapp.platform.DiagLevel
+import net.nosial.socialapp.platform.DiagnosticLog
 import net.nosial.socialapp.platform.NotificationTapTarget
 import net.nosial.socialapp.platform.PlatformNotifications
 import net.nosial.socialapp.platform.TrafficLedger
@@ -79,6 +82,7 @@ import net.nosial.socialapp.ui.boards.BoardsTab
 import net.nosial.socialapp.ui.chats.ChatsTab
 import net.nosial.socialapp.ui.common.Avatar
 import net.nosial.socialapp.ui.contacts.ContactsTab
+import net.nosial.socialapp.ui.desktop.DesktopWorkspaceShell
 import net.nosial.socialapp.ui.inbox.InboxTab
 import net.nosial.socialapp.ui.more.MoreTab
 import kotlin.time.TimeSource
@@ -102,6 +106,7 @@ fun SocialShell(
     account: SocialAccount,
     backend: SocialBackend,
     initialTab: Int = 0,
+    desktopWorkspace: Boolean = false,
     session: DeviceSession,
     store: AccountStore? = null,
     activeSlotId: String? = null,
@@ -167,7 +172,7 @@ fun SocialShell(
         val (toShow, toDismiss) = deduplicator.planDeliveries(
             items = combined,
             mutedKeys = mutedKeys,
-            visibleChatId = if (tab == 0) visibleChatId else null,
+            visibleChatId = if (desktopWorkspace || tab == 0) visibleChatId else null,
             accountSlotId = latestActiveSlotId.orEmpty(),
             accountAddress = profile?.address.orEmpty(),
             notificationsEnabled = currentPrefs.notificationsEnabled,
@@ -227,13 +232,18 @@ fun SocialShell(
     LaunchedEffect(account) {
         var seq = 0L
         while (true) {
-            val deltas = runCatching { account.waitUpdates(seq, 20_000) }.getOrNull()
+            val deltas = runCatching { account.waitUpdates(seq, 20_000) }
+                .onFailure { DiagnosticLog.recordFailure(DiagCategory.Sync, "wait-updates", it) }
+                .getOrNull()
             if (deltas == null) {
                 delay(2_000)
                 continue
             }
             if (deltas.isNotEmpty()) {
                 seq = maxOf(seq, deltas.maxOf { it.seq })
+                if (deltas.any { it.reset || it.kind == "reset" || it.kind == "resync" }) {
+                    DiagnosticLog.record(DiagCategory.Sync, DiagLevel.Info, "delta-reset", "Received stream reset/resync at seq=$seq")
+                }
                 var touchChats = false
                 var touchInbox = false
                 var touchAlerts = false
@@ -369,6 +379,71 @@ fun SocialShell(
                 }
             },
     ) {
+        if (desktopWorkspace) {
+            DesktopWorkspaceShell(
+                account = account,
+                backend = backend,
+                initialTab = initialTab,
+                session = session,
+                store = store,
+                activeSlotId = activeSlotId,
+                profile = profile,
+                trafficLedger = trafficLedger,
+                syncStatus = syncStatus,
+                accountPrefs = accountPrefs,
+                chatRevision = chatRevision,
+                inboxRevision = inboxRevision,
+                unreadNotifications = unreadNotifications,
+                pendingChatPeer = pendingChatPeer,
+                onConsumedPendingChatPeer = { pendingChatPeer = null },
+                pendingChatId = pendingChatId,
+                onConsumedPendingChatId = { pendingChatId = null },
+                pendingMailTo = pendingMailTo,
+                onConsumedPendingMailTo = { pendingMailTo = null },
+                pendingNotificationId = pendingNotificationId,
+                onConsumedPendingNotificationId = { pendingNotificationId = null },
+                onVisibleChatChange = { visibleChatId = it },
+                onUnreadNotificationsChange = { unreadNotifications = it },
+                onRetryOutbox = {
+                    scope.launch {
+                        runCatching { account.retryOutbox() }
+                            .onSuccess { sent ->
+                                showToast(if (sent > 0) "Sent $sent queued item(s)." else "No queued sends ready yet.")
+                                chatRevision++
+                                runCatching { account.syncStatus() }.onSuccess { syncStatus = it }
+                            }
+                            .onFailure { e -> showToast(e.message ?: "Retry failed.") }
+                    }
+                },
+                onReconcileHistory = {
+                    scope.launch {
+                        runCatching { account.reconcileHistory() }
+                            .onSuccess { count ->
+                                showToast(if (count > 0) "Recovered $count missed message(s)." else "Checked devices for missed messages.")
+                                if (count > 0) chatRevision++
+                                runCatching { account.syncStatus() }.onSuccess { syncStatus = it }
+                            }
+                            .onFailure { e -> showToast(e.message ?: "Sync check failed.") }
+                    }
+                },
+                onPrefsChange = onPrefsChange,
+                onAccentChange = onAccentChange,
+                onSwitchAccount = onSwitchAccount,
+                onAddAccount = onAddAccount,
+                onLock = onLock,
+                onForgetDevice = onForgetDevice,
+                onRefreshProfile = ::refreshProfile,
+                onAccountTransitioned = onAccountTransitioned,
+                onSignOut = ::doSignOut,
+                snackbar = snackbar,
+                onToast = ::showToast,
+                onUserActivity = { lastActivity = TimeSource.Monotonic.markNow() },
+                onRequestChatPeer = { pendingChatPeer = it },
+                onRequestMailTo = { pendingMailTo = it },
+                onRequestOpenChat = { pendingChatId = it },
+            )
+            return@BoxWithConstraints
+        }
         val wide = maxWidth >= 840.dp
         val mobileAvatarSlot: (@Composable () -> Unit)? = if (wide) null else accountAvatarButton
 
