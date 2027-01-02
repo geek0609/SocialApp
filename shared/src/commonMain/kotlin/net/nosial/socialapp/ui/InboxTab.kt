@@ -236,10 +236,10 @@ fun InboxTab(
 
     fun refreshMetadata() {
         scope.launch {
-            runCatching { account.mailFolders() }.onSuccess { list ->
+            runCatching { account.mail.folders() }.onSuccess { list ->
                 customFolders = list.filter { !it.standard }
             }
-            runCatching { account.mailLabels() }.onSuccess { mailLabels = it }
+            runCatching { account.mail.labels() }.onSuccess { mailLabels = it }
         }
     }
 
@@ -249,7 +249,7 @@ fun InboxTab(
             loading = true
             error = null
             if (targetFolder == "Drafts") {
-                runCatching { account.letterDrafts() }
+                runCatching { account.mail.drafts() }
                     .onSuccess {
                         if (req != mailboxRequest) return@onSuccess
                         drafts = it
@@ -262,7 +262,7 @@ fun InboxTab(
                         error = "Could not load drafts."
                     }
             } else {
-                runCatching { account.mailbox(targetFolder) }
+                runCatching { account.mail.mailbox(targetFolder) }
                     .onSuccess {
                         if (req != mailboxRequest) return@onSuccess
                         entries = it
@@ -285,19 +285,19 @@ fun InboxTab(
         detailReceipts = emptyList()
         scope.launch {
             loadingDetail = true
-            runCatching { account.openMail(id) }
+            runCatching { account.mail.open(id) }
                 .onSuccess { detail ->
                     if (req != detailRequest) return@onSuccess
                     selectedDetail = detail
                     loadingDetail = false
                     loadMailbox()
-                    runCatching { account.mailThread(detail.id) }.onSuccess { if (req == detailRequest) threadEntries = it }
+                    runCatching { account.mail.thread(detail.id) }.onSuccess { if (req == detailRequest) threadEntries = it }
                         .onFailure { if (req == detailRequest) threadEntries = emptyList() }
-                    runCatching { account.isMailThreadMuted(detail.id) }.onSuccess { if (req == detailRequest) threadMuted = it }
+                    runCatching { account.mail.isThreadMuted(detail.id) }.onSuccess { if (req == detailRequest) threadMuted = it }
                         .onFailure { if (req == detailRequest) threadMuted = false }
-                    runCatching { account.mailDeliveryStatus(detail.id) }.onSuccess { if (req == detailRequest) detailDeliveries = it }
+                    runCatching { account.mail.deliveryStatus(detail.id) }.onSuccess { if (req == detailRequest) detailDeliveries = it }
                         .onFailure { if (req == detailRequest) detailDeliveries = emptyList() }
-                    runCatching { account.mailReadReceipts(detail.id) }.onSuccess { if (req == detailRequest) detailReceipts = it }
+                    runCatching { account.mail.readReceipts(detail.id) }.onSuccess { if (req == detailRequest) detailReceipts = it }
                         .onFailure { if (req == detailRequest) detailReceipts = emptyList() }
                 }
                 .onFailure { e ->
@@ -314,7 +314,7 @@ fun InboxTab(
         scope.launch {
             runCatching {
                 for (id in ids) {
-                    account.moveMail(id, target)
+                    account.mail.move(id, target)
                 }
             }.onSuccess {
                 if (selectedDetail?.id in ids) selectedDetail = null
@@ -361,10 +361,10 @@ fun InboxTab(
                 letter.to.contains('\n')
             val result = attempt {
                 if (!useLetterApi) {
-                    account.sendMail(letter.to, letter.subject, letter.body, replyToId)
+                    account.mail.send(letter.to, letter.subject, letter.body, replyToId)
                     emptyList()
                 } else {
-                    account.sendLetter(letter, replyAllTo = replyAllToId, forwardOf = forwardOfId)
+                    account.mail.sendLetter(letter, replyAllTo = replyAllToId, forwardOf = forwardOfId)
                 }
             }
             result.onSuccess { outcomes ->
@@ -382,7 +382,7 @@ fun InboxTab(
                     }
                 } else {
                     if (letter.id.isNotEmpty()) {
-                        runCatching { account.deleteLetter(letter.id) }
+                        runCatching { account.mail.deleteDraft(letter.id) }
                     }
                     composeRequest = null
                     deliveryOutcomes = emptyList()
@@ -421,12 +421,12 @@ fun InboxTab(
                 ps.letter.to.contains('\n')
             runCatching {
                 if (!useLetterApi) {
-                    account.sendMail(ps.letter.to, ps.letter.subject, ps.letter.body, ps.replyToId)
+                    account.mail.send(ps.letter.to, ps.letter.subject, ps.letter.body, ps.replyToId)
                 } else {
-                    account.sendLetter(ps.letter, replyAllTo = ps.replyAllToId, forwardOf = ps.forwardOfId)
+                    account.mail.sendLetter(ps.letter, replyAllTo = ps.replyAllToId, forwardOf = ps.forwardOfId)
                 }
                 if (ps.letter.id.isNotEmpty()) {
-                    runCatching { account.deleteLetter(ps.letter.id) }
+                    runCatching { account.mail.deleteDraft(ps.letter.id) }
                 }
             }
         }
@@ -438,7 +438,7 @@ fun InboxTab(
 
     fun downloadAttachment(file: FileItem) {
         scope.launch {
-            runCatching { account.downloadFile(file.host, file.id) }
+            runCatching { account.drive.download(file.host, file.id) }
                 .onSuccess { bytes ->
                     val saved = saveFile(file.name, bytes, onToast)
                     if (saved != null) onToast("Saved ${file.name} to $saved")
@@ -683,7 +683,7 @@ fun InboxTab(
                                     trailingContent = {
                                         IconButton(onClick = {
                                             scope.launch {
-                                                runCatching { account.deleteLetter(draft.id) }
+                                                runCatching { account.mail.deleteDraft(draft.id) }
                                                     .onSuccess { loadMailbox("Drafts"); onToast("Draft deleted") }
                                                     .onFailure { onToast("Delete failed: ${it.message}") }
                                             }
@@ -782,7 +782,7 @@ fun InboxTab(
                                         onClick = {
                                             scope.launch {
                                                 runCatching {
-                                                    account.setMailFlag(item.id, "flagged", !item.flagged)
+                                                    account.mail.setFlag(item.id, "flagged", !item.flagged)
                                                     loadMailbox()
                                                 }.onFailure { onToast("Could not update flag.") }
                                             }
@@ -861,7 +861,7 @@ fun InboxTab(
                                     onClick = {
                                         val nextMuted = !threadMuted
                                         scope.launch {
-                                            runCatching { account.setMailThreadMuted(detail.id, nextMuted) }
+                                            runCatching { account.mail.setThreadMuted(detail.id, nextMuted) }
                                                 .onSuccess {
                                                     threadMuted = nextMuted
                                                     onToast(if (nextMuted) "Thread muted" else "Thread unmuted")
@@ -995,7 +995,7 @@ fun InboxTab(
                                             selected = applied,
                                             onClick = {
                                                 scope.launch {
-                                                    runCatching { account.setMailLabel(detail.id, lbl.id, !applied) }
+                                                    runCatching { account.mail.setLabel(detail.id, lbl.id, !applied) }
                                                         .onSuccess {
                                                             selectedDetail = detail.copy(
                                                                 labels = if (applied) detail.labels - lbl.id else detail.labels + lbl.id,
@@ -1015,7 +1015,7 @@ fun InboxTab(
                                 Spacer(Modifier.height(10.dp))
                                 OutlinedButton(onClick = {
                                     scope.launch {
-                                        runCatching { account.sendMailReadReceipt(detail.id) }
+                                        runCatching { account.mail.sendReadReceipt(detail.id) }
                                             .onSuccess { sent ->
                                                 onToast(if (sent) "Read receipt sent" else "Read receipt already sent")
                                             }
@@ -1126,7 +1126,7 @@ fun InboxTab(
                                     Button(
                                         onClick = {
                                             scope.launch {
-                                                runCatching { account.answerInvite(detail.id, true) }
+                                                runCatching { account.mail.answerInvite(detail.id, true) }
                                                     .onSuccess {
                                                         onToast("Invitation accepted")
                                                         selectedDetail = null
@@ -1142,7 +1142,7 @@ fun InboxTab(
                                     OutlinedButton(
                                         onClick = {
                                             scope.launch {
-                                                runCatching { account.answerInvite(detail.id, false) }
+                                                runCatching { account.mail.answerInvite(detail.id, false) }
                                                     .onSuccess {
                                                         onToast("Invitation declined")
                                                         selectedDetail = null
@@ -1448,7 +1448,7 @@ fun InboxTab(
                     val targetIds = ids
                     confirmPermanentDelete = null
                     scope.launch {
-                        runCatching { account.deleteMailPermanently(targetIds) }
+                        runCatching { account.mail.deletePermanently(targetIds) }
                             .onSuccess {
                                 if (selectedDetail?.id in targetIds) selectedDetail = null
                                 selectedIds = emptySet()
@@ -1472,7 +1472,7 @@ fun InboxTab(
             destinationServer = detail.from.substringAfter('@', "home server"),
             evidenceSummary = detail.subject.ifBlank { detail.body.take(100) },
             onDismiss = { reportMailDetail = null },
-            onSubmit = { reason, note -> account.reportMailMessage(detail.id, reason, note) },
+            onSubmit = { reason, note -> account.admin.reportMailMessage(detail.id, reason, note) },
             onToast = onToast,
         )
     }
@@ -1488,7 +1488,7 @@ fun InboxTab(
             onConfirm = { pass ->
                 exportDetail = null
                 scope.launch {
-                    runCatching { account.exportMail(detail.id, pass) }
+                    runCatching { account.mail.export(detail.id, pass) }
                         .onSuccess { bytes ->
                             val safe = detail.subject.replace(Regex("[^a-zA-Z0-9._-]"), "_")
                             val saved = saveFile("$safe.sbmail", bytes, onToast)

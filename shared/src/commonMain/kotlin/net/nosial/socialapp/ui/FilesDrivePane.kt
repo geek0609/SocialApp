@@ -144,10 +144,10 @@ fun FilesDrivePane(
         val req = ++driveRequest
         scope.launch {
             loading = true
-            attempt { account.files(includeTrash = targetFilter == "Trash") }
+            attempt { account.drive.files(includeTrash = targetFilter == "Trash") }
                 .onSuccess { if (req == driveRequest) items = it }
                 .onFailure { e -> if (req == driveRequest) onToast("Could not load files: ${e.message}") }
-            attempt { account.listFolders() }
+            attempt { account.drive.folders() }
                 .onSuccess { if (req == driveRequest) folders = it }
             if (req == driveRequest) loading = false
         }
@@ -157,7 +157,7 @@ fun FilesDrivePane(
 
     LaunchedEffect(activeTransferId) {
         while (activeTransferId != null) {
-            activeTransfers = runCatching { account.activeTransfers() }.getOrDefault(emptyList())
+            activeTransfers = runCatching { account.drive.activeTransfers() }.getOrDefault(emptyList())
             delay(250)
         }
         activeTransfers = emptyList()
@@ -165,7 +165,7 @@ fun FilesDrivePane(
 
     androidx.compose.runtime.DisposableEffect(account) {
         onDispose {
-            activeTransferId?.let { account.cancelTransfer(it) }
+            activeTransferId?.let { account.drive.cancelTransfer(it) }
             failedUpload?.second?.let { if (it.temporary) PlatformEnv.discardTransferFile(it.path) }
         }
     }
@@ -182,15 +182,15 @@ fun FilesDrivePane(
                 if (activeTransferId != null) return@launch
                 activeTransferId = tid
                 activeTransferLabel = "Uploading ${picked.name}…"
-                val before = attempt { account.files(false).map { it.host to it.id }.toSet() }.getOrNull()
-                attempt { account.uploadFilePath(picked.path, picked.name, "", folder, tid) }
+                val before = attempt { account.drive.files(false).map { it.host to it.id }.toSet() }.getOrNull()
+                attempt { account.drive.uploadPath(picked.path, picked.name, "", folder, tid) }
                     .onSuccess {
                         onToast("Uploaded ${picked.name}")
                         loadDrive()
                     }.onFailure { e ->
                         onToast("Upload interrupted: ${e.message}")
                         if (before != null) {
-                            val entry = attempt { account.files(false) }.getOrNull()?.singleOrNull {
+                            val entry = attempt { account.drive.files(false) }.getOrNull()?.singleOrNull {
                                 (it.host to it.id) !in before && it.name == picked.name &&
                                     it.folderId == folder && it.size == picked.size
                             }
@@ -222,7 +222,7 @@ fun FilesDrivePane(
                 }
                 activeTransferId = tid
                 activeTransferLabel = "Resuming ${entry.name}…"
-                attempt { account.resumeFileUpload(entry.host, entry.id, picked.path, tid) }
+                attempt { account.drive.resumeUpload(entry.host, entry.id, picked.path, tid) }
                     .onSuccess {
                         failedUpload?.takeIf { it.first.host == entry.host && it.first.id == entry.id }?.let {
                             if (it.second.temporary) PlatformEnv.discardTransferFile(it.second.path)
@@ -256,7 +256,7 @@ fun FilesDrivePane(
                 }
                 activeTransferId = tid
                 activeTransferLabel = "Downloading ${file.name}…"
-                attempt { account.downloadFileToPath(file.host, file.id, tempPath, tid) }
+                attempt { account.drive.downloadToPath(file.host, file.id, tempPath, tid) }
                     .onFailure { onToast("Download failed: ${it.message}") }
                     .getOrNull() ?: return@launch
                 activeTransferId = null
@@ -337,7 +337,7 @@ fun FilesDrivePane(
                             scope.launch {
                                 var failed = 0
                                 for (f in chosen) {
-                                    attempt { account.setFileTrashed(f.host, f.id, targetTrash) }
+                                    attempt { account.drive.setTrashed(f.host, f.id, targetTrash) }
                                         .onFailure { failed++ }
                                 }
                                 selectedIds = emptySet()
@@ -441,7 +441,7 @@ fun FilesDrivePane(
                                 modifier = Modifier.weight(1f),
                             )
                             TextButton(onClick = {
-                                activeTransferId?.let { account.cancelTransfer(it) }
+                                activeTransferId?.let { account.drive.cancelTransfer(it) }
                             }) {
                                 Text("Cancel", color = SocialColors.Danger)
                             }
@@ -480,7 +480,7 @@ fun FilesDrivePane(
                                 activeTransferId = tid
                                 activeTransferLabel = "Resuming $name…"
                                 try {
-                                    attempt { account.resumeFileUpload(entry.host, entry.id, picked.path, tid) }
+                                    attempt { account.drive.resumeUpload(entry.host, entry.id, picked.path, tid) }
                                         .onSuccess {
                                             if (picked.temporary) PlatformEnv.discardTransferFile(picked.path)
                                             failedUpload = null
@@ -552,7 +552,7 @@ fun FilesDrivePane(
                                             onClick = {
                                                 menuOpen = false
                                                 scope.launch {
-                                                    runCatching { account.deleteFolder(folder.id) }
+                                                    runCatching { account.drive.deleteFolder(folder.id) }
                                                         .onSuccess {
                                                             onToast("Deleted folder ${folder.name}")
                                                             loadDrive()
@@ -602,7 +602,7 @@ fun FilesDrivePane(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(onClick = {
                                         scope.launch {
-                                            runCatching { account.setFileStarred(file.host, file.id, !file.starred) }
+                                            runCatching { account.drive.setStarred(file.host, file.id, !file.starred) }
                                                 .onSuccess { loadDrive() }
                                                 .onFailure { e -> onToast("Update failed: ${e.message}") }
                                         }
@@ -654,7 +654,7 @@ fun FilesDrivePane(
                                                 onClick = {
                                                     menuOpen = false
                                                     scope.launch {
-                                                        runCatching { account.requestFileCopy(file.host, file.id) }
+                                                        runCatching { account.drive.requestCopy(file.host, file.id) }
                                                             .onSuccess { onToast("Requested copy of ${file.name}") }
                                                             .onFailure { e -> onToast("Copy request failed: ${e.message}") }
                                                     }
@@ -669,7 +669,7 @@ fun FilesDrivePane(
                                                         val picked = onPickFilePath("Choose local copy to rehost") ?: return@launch
                                                         attempt {
                                                             try {
-                                                                account.rehostFile(file.host, file.id, picked.path)
+                                                                account.drive.rehost(file.host, file.id, picked.path)
                                                             } finally {
                                                                 if (picked.temporary) PlatformEnv.discardTransferFile(picked.path)
                                                             }
@@ -690,7 +690,7 @@ fun FilesDrivePane(
                                                 onClick = {
                                                     menuOpen = false
                                                     scope.launch {
-                                                        runCatching { account.setFileTrashed(file.host, file.id, !file.trashed) }
+                                                        runCatching { account.drive.setTrashed(file.host, file.id, !file.trashed) }
                                                             .onSuccess { loadDrive() }
                                                             .onFailure { e -> onToast("Update failed: ${e.message}") }
                                                     }
@@ -726,7 +726,7 @@ fun FilesDrivePane(
             onConfirm = { name ->
                 showCreateFolder = false
                 scope.launch {
-                    runCatching { account.createFolder(name.trim(), currentFolderId) }
+                    runCatching { account.drive.createFolder(name.trim(), currentFolderId) }
                         .onSuccess {
                             onToast("Created folder ${it.name}")
                             loadDrive()
@@ -748,7 +748,7 @@ fun FilesDrivePane(
             onConfirm = { name ->
                 renameFolderTarget = null
                 scope.launch {
-                    runCatching { account.updateFolder(folder.id, name.trim(), folder.parentId) }
+                    runCatching { account.drive.updateFolder(folder.id, name.trim(), folder.parentId) }
                         .onSuccess {
                             onToast("Renamed to ${it.name}")
                             loadDrive()
@@ -768,7 +768,7 @@ fun FilesDrivePane(
                 Button(onClick = {
                     confirmEmptyTrash = false
                     scope.launch {
-                        attempt { account.emptyTrash() }
+                        attempt { account.drive.emptyTrash() }
                             .onSuccess { n ->
                                 onToast("Emptied $n item(s) from Trash")
                                 loadDrive("Trash")
@@ -822,7 +822,7 @@ fun FilesDrivePane(
                     onClick = {
                         moveFileTarget = null
                         scope.launch {
-                            runCatching { account.moveFile(file.host, file.id, newName.trim(), destFolderId) }
+                            runCatching { account.drive.moveFile(file.host, file.id, newName.trim(), destFolderId) }
                                 .onSuccess {
                                     onToast("Updated ${it.name}")
                                     loadDrive()
@@ -854,7 +854,7 @@ fun FilesDrivePane(
                         onClick = {
                             deleteFileTarget = null
                             scope.launch {
-                                runCatching { account.removeFileEntry(file.host, file.id, deleteHostedData = true) }
+                                runCatching { account.drive.removeEntry(file.host, file.id, deleteHostedData = true) }
                                     .onSuccess {
                                         onToast("Deleted hosted data for ${file.name}")
                                         loadDrive()
@@ -867,7 +867,7 @@ fun FilesDrivePane(
                         onClick = {
                             deleteFileTarget = null
                             scope.launch {
-                                runCatching { account.removeFileEntry(file.host, file.id, deleteHostedData = false) }
+                                runCatching { account.drive.removeEntry(file.host, file.id, deleteHostedData = false) }
                                     .onSuccess {
                                         onToast("Removed drive entry ${file.name}")
                                         loadDrive()
@@ -891,7 +891,7 @@ fun FilesDrivePane(
         suspend fun refreshGrants() {
             grantsLoading = true
             grantsError = false
-            attempt { account.listFileGrants(file.id) }
+            attempt { account.drive.grants(file.id) }
                 .onSuccess { grants = it }
                 .onFailure { grantsError = true }
             grantsLoading = false
@@ -920,7 +920,7 @@ fun FilesDrivePane(
                             onClick = {
                                 val target = peerInput.trim()
                                 scope.launch {
-                                    attempt { check(account.grantFileAccess(file.id, listOf(target))) { "Grant was not confirmed." } }
+                                    attempt { check(account.drive.grantAccess(file.id, listOf(target))) { "Grant was not confirmed." } }
                                         .onSuccess {
                                             peerInput = ""
                                             refreshGrants()
@@ -944,7 +944,7 @@ fun FilesDrivePane(
                                 Text(g.grantee, modifier = Modifier.weight(1f), fontSize = 13.sp)
                                 TextButton(onClick = {
                                     scope.launch {
-                                        attempt { check(account.revokeFileAccess(file.id, listOf(g.grantee))) { "Revocation was not confirmed." } }
+                                        attempt { check(account.drive.revokeAccess(file.id, listOf(g.grantee))) { "Revocation was not confirmed." } }
                                             .onSuccess {
                                                 refreshGrants()
                                                 onToast("Revoked ${g.grantee}")
@@ -969,7 +969,7 @@ fun FilesDrivePane(
         var syncing by remember(account) { mutableStateOf(false) }
 
         suspend fun refreshCopies() {
-            attempt { withContext(Dispatchers.IO) { account.localCacheInfo(keeperDir, 0) } }
+            attempt { withContext(Dispatchers.IO) { account.drive.localCacheInfo(keeperDir, 0) } }
                 .onSuccess { copies = it }
                 .onFailure { onToast("Could not measure local copies. ${it.message}") }
         }
@@ -980,7 +980,7 @@ fun FilesDrivePane(
             // A missing remote file may leave the keeper incomplete indefinitely.
             repeat(15) {
                 delay(2000)
-                if (attempt { account.isLocalKeeper() }.getOrNull() ?: return@LaunchedEffect) {
+                if (attempt { account.drive.isLocalKeeper() }.getOrNull() ?: return@LaunchedEffect) {
                     refreshCopies()
                     return@LaunchedEffect
                 }
@@ -989,9 +989,9 @@ fun FilesDrivePane(
         }
 
         LaunchedEffect(Unit) {
-            usages = runCatching { account.storageUsage() }.getOrDefault(emptyList())
+            usages = runCatching { account.security.storageUsage() }.getOrDefault(emptyList())
             cacheInfo = withContext(Dispatchers.IO) {
-                runCatching { account.localCacheInfo(cacheDir) }.getOrNull()
+                runCatching { account.drive.localCacheInfo(cacheDir) }.getOrNull()
             }
         }
 
@@ -1021,8 +1021,8 @@ fun FilesDrivePane(
                             scope.launch {
                                 attempt {
                                     withContext(Dispatchers.IO) {
-                                        account.clearLocalCache(cacheDir)
-                                        account.localCacheInfo(cacheDir)
+                                        account.drive.clearLocalCache(cacheDir)
+                                        account.drive.localCacheInfo(cacheDir)
                                     }
                                 }.onSuccess {
                                     cacheInfo = it
@@ -1055,7 +1055,7 @@ fun FilesDrivePane(
                             scope.launch {
                                 syncing = true
                                 try {
-                                    attempt { account.updateLocalCopies() }
+                                    attempt { account.drive.updateLocalCopies() }
                                         .onSuccess { missing ->
                                             onToast(if (missing == 0) "Local copies are up to date" else "Could not copy $missing files")
                                         }
@@ -1070,7 +1070,7 @@ fun FilesDrivePane(
                     HorizontalDivider(color = SocialColors.Divider)
                     OutlinedButton(onClick = {
                         scope.launch {
-                            runCatching { account.reconcileFiles() }
+                            runCatching { account.drive.reconcile() }
                                 .onSuccess { rec -> reconciliation = rec }
                                 .onFailure { e -> onToast("Reconciliation failed: ${e.message}") }
                         }
@@ -1088,10 +1088,10 @@ fun FilesDrivePane(
                                 if (rec.unnamedIds.isNotEmpty()) {
                                     TextButton(onClick = {
                                         scope.launch {
-                                            runCatching { account.cleanupUnnamedFiles(rec.unnamedIds) }
+                                            runCatching { account.drive.cleanupUnnamed(rec.unnamedIds) }
                                                 .onSuccess { n ->
                                                     onToast("Cleaned up $n orphaned file(s)")
-                                                    reconciliation = runCatching { account.reconcileFiles() }.getOrNull()
+                                                    reconciliation = runCatching { account.drive.reconcile() }.getOrNull()
                                                 }
                                                 .onFailure { e -> onToast("Cleanup failed: ${e.message}") }
                                         }

@@ -81,14 +81,14 @@ class NotificationCatchUpJobService : JobService() {
                     session.markUnlocked(bytes, key)
                     try {
                         val stacks = try {
-                            account.syncNotifications()
+                            account.notifications.sync()
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Throwable) {
                             emptyList()
                         }
                         val alerts = try {
-                            account.listAlerts(sync = true)
+                            account.notifications.alerts(sync = true)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Throwable) {

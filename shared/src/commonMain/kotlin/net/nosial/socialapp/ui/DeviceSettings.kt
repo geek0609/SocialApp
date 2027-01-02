@@ -48,7 +48,7 @@ internal fun DeviceSettings(
             var sessions by remember(revision) { mutableStateOf<List<DeviceInfo>?>(null) }
             var failure by remember(revision) { mutableStateOf<String?>(null) }
             LaunchedEffect(revision) {
-                attempt { account.devices() }
+                attempt { account.security.devices() }
                     .onSuccess { sessions = it }
                     .onFailure { failure = it.message ?: "Could not load devices." }
             }
@@ -160,7 +160,7 @@ private fun RevokeDeviceDialog(
                 busy = true
                 error = null
                 scope.launch {
-                    attempt { account.revokeDevice(device.fingerprint, file.bytes, passphrase.text.toString(), compromised) }
+                    attempt { account.security.revokeDevice(device.fingerprint, file.bytes, passphrase.text.toString(), compromised) }
                         .onSuccess { onRevoked() }
                         .onFailure {
                             error = it.message ?: "Could not confirm revocation. Refresh the device list before retrying."

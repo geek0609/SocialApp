@@ -144,7 +144,7 @@ fun MoreTab(
     var adminAvailable by remember(account) { mutableStateOf(false) }
 
     LaunchedEffect(account) {
-        adminAvailable = runCatching { account.adminIsAvailable() }.getOrDefault(false)
+        adminAvailable = runCatching { account.admin.isAvailable() }.getOrDefault(false)
     }
 
     PlatformBackHandler(enabled = !wide && activeSection != null) {
@@ -358,8 +358,8 @@ fun MoreTab(
             evidenceSummary = target,
             onDismiss = { reportLinkTarget = null },
             onSubmit = { reason, note ->
-                if (isLink) account.reportLink(target, reason, note)
-                else account.reportHost(target, reason, note)
+                if (isLink) account.admin.reportLink(target, reason, note)
+                else account.admin.reportHost(target, reason, note)
             },
             onToast = onToast,
         )
@@ -397,7 +397,7 @@ private fun BotsPane(
         scope.launch {
             loading = true
             loadError = null
-            attempt { account.bots() }
+            attempt { account.bots.list() }
                 .onSuccess {
                     bots = it
                     loading = false
@@ -496,7 +496,7 @@ private fun BotsPane(
                 Button(onClick = {
                     deleteBotTarget = null
                     scope.launch {
-                        runCatching { account.deleteBot(b.address) }
+                        runCatching { account.bots.delete(b.address) }
                             .onSuccess {
                                 onToast("Deleted ${b.address}")
                                 loadBots()
@@ -572,7 +572,7 @@ private fun BotsPane(
                         creating = true
                         createError = null
                         scope.launch {
-                            runCatching { account.createBot(u, n, p) }
+                            runCatching { account.bots.create(u, n, p) }
                                 .onSuccess { created ->
                                     creating = false
                                     showCreate = false
@@ -882,7 +882,7 @@ private fun SettingsPane(
                             TextButton(
                                 onClick = {
                                     scope.launch {
-                                        runCatching { account.setDiscoverable(true) }
+                                        runCatching { account.profile.setDiscoverable(true) }
                                             .onSuccess { onToast("Account is now discoverable") }
                                             .onFailure { e -> onToast("Failed: ${e.message}") }
                                     }
@@ -891,7 +891,7 @@ private fun SettingsPane(
                             TextButton(
                                 onClick = {
                                     scope.launch {
-                                        runCatching { account.setDiscoverable(false) }
+                                        runCatching { account.profile.setDiscoverable(false) }
                                             .onSuccess { onToast("Account is now hidden") }
                                             .onFailure { e -> onToast("Failed: ${e.message}") }
                                     }

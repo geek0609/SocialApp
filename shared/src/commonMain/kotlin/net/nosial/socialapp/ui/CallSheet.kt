@@ -55,25 +55,25 @@ fun CallSignalingDialog(
     var status by remember { mutableStateOf("Checking availability…") }
     var error by remember { mutableStateOf<String?>(null) }
 
-    val capabilityNote = remember(account) { account.p2pMediaCapability() }
+    val capabilityNote = remember(account) { account.calls.mediaCapability() }
 
     fun currentMedia(): List<String> = if (includeVideo) listOf("audio", "video") else listOf("audio")
 
     suspend fun endCall() {
         val cid = activeCallId ?: return
         if (chat.isGroup) {
-            account.p2pSignalGroup(chat.peer, cid, "leave")
+            account.calls.signalGroup(chat.peer, cid, "leave")
         } else {
-            account.p2pSignalDirect(chat.id, cid, "cancel")
+            account.calls.signalDirect(chat.id, cid, "cancel")
         }
         activeCallId = null
         status = "Ended"
         if (!chat.isGroup) {
-            attempt { account.p2pRecordCall(chat.id, cid, "cancelled", 0L, currentMedia()) }
+            attempt { account.calls.recordCall(chat.id, cid, "cancelled", 0L, currentMedia()) }
                 .onFailure { onToast("Call ended, but history could not be saved") }
         } else {
             groupCallInfo = null
-            attempt { account.p2pGetCall(chat.peer, "") }.onSuccess { groupCallInfo = it }
+            attempt { account.calls.getCall(chat.peer, "") }.onSuccess { groupCallInfo = it }
         }
     }
 
@@ -95,9 +95,9 @@ fun CallSignalingDialog(
 
     LaunchedEffect(account, chat.id) {
         try {
-            attempt { account.p2pIceServers() }.onSuccess { iceServers = it }
+            attempt { account.calls.iceServers() }.onSuccess { iceServers = it }
             if (chat.isGroup) {
-                attempt { account.p2pGetCall(chat.peer, "") }
+                attempt { account.calls.getCall(chat.peer, "") }
                     .onSuccess { groupCallInfo = it }
                     .onFailure { error = it.message }
             }
@@ -150,13 +150,13 @@ fun CallSignalingDialog(
                                 attempt {
                                     val media = currentMedia()
                                     if (chat.isGroup) {
-                                        val current = account.p2pGetCall(chat.peer, "")
-                                        val cid = account.p2pJoinGroupCall(chat.peer, current?.callId.orEmpty(), media)
+                                        val current = account.calls.getCall(chat.peer, "")
+                                        val cid = account.calls.joinGroupCall(chat.peer, current?.callId.orEmpty(), media)
                                         activeCallId = cid
                                         status = "Joined group call"
-                                        groupCallInfo = account.p2pGetCall(chat.peer, cid)
+                                        groupCallInfo = account.calls.getCall(chat.peer, cid)
                                     } else {
-                                        val cid = account.p2pRing(chat.id, media)
+                                        val cid = account.calls.ring(chat.id, media)
                                         activeCallId = cid
                                         status = "Ringing…"
                                     }
@@ -174,7 +174,7 @@ fun CallSignalingDialog(
                             busy = true
                             error = null
                             scope.launch {
-                                attempt { account.p2pGetCall(chat.peer, activeCallId.orEmpty()) }
+                                attempt { account.calls.getCall(chat.peer, activeCallId.orEmpty()) }
                                     .onSuccess { groupCallInfo = it }
                                     .onFailure { error = it.message }
                                 busy = false

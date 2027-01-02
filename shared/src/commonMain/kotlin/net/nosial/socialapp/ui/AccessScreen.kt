@@ -546,7 +546,7 @@ fun AccessScreen(
                     answer = ::ask,
                     prefs = currentConnectionPrefs(null),
                 )
-                val finalAddress = acct.profile().address.ifBlank { peekedAddress.orEmpty() }
+                val finalAddress = acct.profile.summary().address.ifBlank { peekedAddress.orEmpty() }
                 if (store != null && finalAddress.isNotBlank()) {
                     val slot = store.registerAccount(finalAddress)
                     val slotSession = store.sessionFor(slot.slotId)
@@ -631,7 +631,7 @@ fun AccessScreen(
                     answer = ::ask,
                     prefs = currentConnectionPrefs(null),
                 )
-                val finalAddress = acct.profile().address.ifBlank { addr }
+                val finalAddress = acct.profile.summary().address.ifBlank { addr }
                 if (store != null && finalAddress.isNotBlank()) {
                     val slot = store.registerAccount(finalAddress)
                     val slotSession = store.sessionFor(slot.slotId)
@@ -668,7 +668,7 @@ fun AccessScreen(
             linked.onSuccess { acct ->
                 if (acct != null) {
                     pendingLink = null
-                    val finalAddress = runCatching { acct.profile().address }.getOrDefault("")
+                    val finalAddress = runCatching { acct.profile.summary().address }.getOrDefault("")
                     if (store != null && finalAddress.isNotBlank()) {
                         val slot = store.registerAccount(finalAddress)
                         val slotSession = store.sessionFor(slot.slotId)

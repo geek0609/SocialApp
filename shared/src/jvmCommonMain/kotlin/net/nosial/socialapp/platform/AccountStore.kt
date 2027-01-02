@@ -251,7 +251,7 @@ actual class AccountStore actual constructor(
         backend: SocialBackend,
         prefs: net.nosial.socialapp.model.ConnectionPrefs,
     ): Pair<SavedAccountSlot, SocialAccount> {
-        val address = legacyAccount.profile().address.trim().ifEmpty { "account" }
+        val address = legacyAccount.profile.summary().address.trim().ifEmpty { "account" }
         val targetId = slotIdFor(address)
         val targetDir = slotDir(targetId).apply { mkdirs() }
         val targetSession = sessionFor(targetId)

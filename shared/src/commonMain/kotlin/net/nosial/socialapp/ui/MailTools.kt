@@ -101,7 +101,7 @@ fun ComposeLetterDialog(
 
     LaunchedEffect(account, request) {
         if (request.initialLetter.files.isNotEmpty() && driveFiles.isEmpty()) {
-            runCatching { account.files(false) }.onSuccess { driveFiles = it }
+            runCatching { account.drive.files(false) }.onSuccess { driveFiles = it }
         }
     }
 
@@ -250,7 +250,7 @@ fun ComposeLetterDialog(
                             enabled = !sending,
                             onClick = {
                                 scope.launch {
-                                    runCatching { account.files(false) }
+                                    runCatching { account.drive.files(false) }
                                         .onSuccess {
                                             driveFiles = it
                                             showFilePicker = true
@@ -307,7 +307,7 @@ fun ComposeLetterDialog(
                         onClick = {
                             savingDraft = true
                             scope.launch {
-                                runCatching { account.saveLetter(currentLetter()) }
+                                runCatching { account.mail.saveDraft(currentLetter()) }
                                     .onSuccess { savedId ->
                                         draftId = savedId
                                         onSavedDraft(savedId)
@@ -413,11 +413,11 @@ fun MailOrganizeDialog(
     fun reload() {
         scope.launch {
             var firstError: Throwable? = null
-            attempt { account.mailFolders() }.onSuccess { folders = it }.onFailure { firstError = firstError ?: it }
-            attempt { account.mailLabels() }.onSuccess { labels = it }.onFailure { firstError = firstError ?: it }
-            attempt { account.mailRules() }.onSuccess { rules = it }.onFailure { firstError = firstError ?: it }
-            attempt { account.mailContactRules() }.onSuccess { contactRules = it }.onFailure { firstError = firstError ?: it }
-            attempt { account.mailRouting() }.onSuccess { routes = it }.onFailure { firstError = firstError ?: it }
+            attempt { account.mail.folders() }.onSuccess { folders = it }.onFailure { firstError = firstError ?: it }
+            attempt { account.mail.labels() }.onSuccess { labels = it }.onFailure { firstError = firstError ?: it }
+            attempt { account.mail.rules() }.onSuccess { rules = it }.onFailure { firstError = firstError ?: it }
+            attempt { account.mail.contactRules() }.onSuccess { contactRules = it }.onFailure { firstError = firstError ?: it }
+            attempt { account.mail.routing() }.onSuccess { routes = it }.onFailure { firstError = firstError ?: it }
             firstError?.let { onToast("Could not load mail organization: ${it.message}") }
         }
     }
@@ -456,7 +456,7 @@ fun MailOrganizeDialog(
                                 onClick = {
                                     val name = newFolderName.trim()
                                     scope.launch {
-                                        runCatching { account.createMailFolder(name) }
+                                        runCatching { account.mail.createFolder(name) }
                                             .onSuccess {
                                                 newFolderName = ""
                                                 reload()
@@ -475,7 +475,7 @@ fun MailOrganizeDialog(
                                 trailingContent = {
                                     IconButton(onClick = {
                                         scope.launch {
-                                            runCatching { account.deleteMailFolder(f.id) }
+                                            runCatching { account.mail.deleteFolder(f.id) }
                                                 .onSuccess { reload(); onChanged(); onToast("Deleted ${f.name}") }
                                                 .onFailure { onToast("Delete failed: ${it.message}") }
                                         }
@@ -501,7 +501,7 @@ fun MailOrganizeDialog(
                                 onClick = {
                                     val name = newLabelName.trim()
                                     scope.launch {
-                                        runCatching { account.saveMailLabel("", name, newLabelColor) }
+                                        runCatching { account.mail.saveLabel("", name, newLabelColor) }
                                             .onSuccess {
                                                 newLabelName = ""
                                                 reload()
@@ -529,7 +529,7 @@ fun MailOrganizeDialog(
                                 trailingContent = {
                                     IconButton(onClick = {
                                         scope.launch {
-                                            runCatching { account.deleteMailLabel(l.id) }
+                                            runCatching { account.mail.deleteLabel(l.id) }
                                                 .onSuccess { reload(); onChanged(); onToast("Deleted label ${l.name}") }
                                                 .onFailure { onToast("Delete failed: ${it.message}") }
                                         }
@@ -606,7 +606,7 @@ fun MailOrganizeDialog(
                                     folderId = newRuleFolderId,
                                 )
                                 scope.launch {
-                                    runCatching { account.saveMailRule(rule) }
+                                    runCatching { account.mail.saveRule(rule) }
                                         .onSuccess {
                                             newRuleName = ""
                                             newRuleValue = ""
@@ -627,7 +627,7 @@ fun MailOrganizeDialog(
                                 trailingContent = {
                                     IconButton(onClick = {
                                         scope.launch {
-                                            runCatching { account.deleteMailRule(r.id) }
+                                            runCatching { account.mail.deleteRule(r.id) }
                                                 .onSuccess { reload(); onToast("Deleted rule") }
                                                 .onFailure { onToast("Delete failed: ${it.message}") }
                                         }
@@ -677,7 +677,7 @@ fun MailOrganizeDialog(
                             onClick = {
                                 val blocked = if (blockInvites) listOf("invitation") else emptyList()
                                 scope.launch {
-                                    runCatching { account.setMailContactRule(newContactAddr.trim(), blocked, newContactFolderId) }
+                                    runCatching { account.mail.setContactRule(newContactAddr.trim(), blocked, newContactFolderId) }
                                         .onSuccess {
                                             newContactAddr = ""
                                             blockInvites = false
@@ -704,7 +704,7 @@ fun MailOrganizeDialog(
                                 trailingContent = {
                                     IconButton(onClick = {
                                         scope.launch {
-                                            runCatching { account.setMailContactRule(cr.address, emptyList(), "") }
+                                            runCatching { account.mail.setContactRule(cr.address, emptyList(), "") }
                                                 .onSuccess { reload(); onToast("Removed contact rule") }
                                                 .onFailure { onToast("Remove failed: ${it.message}") }
                                         }
@@ -730,7 +730,7 @@ fun MailOrganizeDialog(
                                             selected = rt.folderId == f.id,
                                             onClick = {
                                                 scope.launch {
-                                                    runCatching { account.setMailRoute(rt.category, f.id) }
+                                                    runCatching { account.mail.setRoute(rt.category, f.id) }
                                                         .onSuccess { reload(); onToast("Routed ${rt.category} to ${f.name}") }
                                                         .onFailure { onToast("Routing failed: ${it.message}") }
                                                 }

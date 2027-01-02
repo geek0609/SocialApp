@@ -239,9 +239,9 @@ fun ChatsTab(
         }
         try {
             val page = if (chat.isGroup) {
-                account.groupHistory(id, 0)
+                account.chats.groupHistory(id, 0)
             } else {
-                account.directHistoryPage(id, 0, 100)
+                account.chats.directHistoryPage(id, 0, 100)
             }
             val list = page.messages
             if (selected?.id == id && current == generation) {
@@ -252,7 +252,7 @@ fun ChatsTab(
                 loadingMessages = false
                 messagesError = null
                 unreadChatIds = unreadChatIds - id - chat.peer
-                scope.launch { runCatching { account.markChatRead(id) } }
+                scope.launch { runCatching { account.notifications.markChatRead(id) } }
             }
         } catch (e: Throwable) {
             if (selected?.id == id && current == generation) {
@@ -264,12 +264,12 @@ fun ChatsTab(
 
     suspend fun refreshAll() {
         try {
-            val updated = account.refreshChats()
+            val updated = account.chats.refresh()
             conversations = updated
             chatsLoadedOnce = true
-            attempt { account.pinnedChats() }.onSuccess { pins = it }
+            attempt { account.chats.pinned() }.onSuccess { pins = it }
             val ids = mutableSetOf<String>()
-            attempt { account.listNotificationStacks() }.onSuccess { stacks ->
+            attempt { account.notifications.stacks() }.onSuccess { stacks ->
                 for (st in stacks) {
                     if (st.unreadCount > 0) {
                         if (st.threadId.isNotBlank()) ids += st.threadId
@@ -281,7 +281,7 @@ fun ChatsTab(
                     }
                 }
             }
-            attempt { account.listAlerts(sync = false) }.onSuccess { alerts ->
+            attempt { account.notifications.alerts(sync = false) }.onSuccess { alerts ->
                 for (alert in alerts) {
                     if (alert.targetChat.isNotBlank()) ids += alert.targetChat
                     if (alert.sender.isNotBlank()) ids += alert.sender
@@ -314,12 +314,12 @@ fun ChatsTab(
         selectedChatMuted = false
         if (row != null) {
             scope.launch {
-                val muted = attempt { account.isChatMuted(row.id) }.getOrDefault(false)
+                val muted = attempt { account.notifications.isChatMuted(row.id) }.getOrDefault(false)
                 if (selected?.id == row.id) selectedChatMuted = muted
             }
             scope.launch {
                 loadMessagesFor(row, showLoading = true)
-                val saved = attempt { account.chatDraft(row.id) }.getOrNull()
+                val saved = attempt { account.chats.draft(row.id) }.getOrNull()
                 if (saved != null && selected?.id == row.id && composer.isEmpty() && editingMessage == null && replyingTo == null) {
                     composer = saved.text
                     replyingTo = messages.find { it.id == saved.reply }
@@ -331,7 +331,7 @@ fun ChatsTab(
     fun toggleMuteFor(chat: Conversation) {
         scope.launch {
             val next = !selectedChatMuted
-            runCatching { account.setChatMuted(chat.id, next) }
+            runCatching { account.notifications.setChatMuted(chat.id, next) }
                 .onSuccess {
                     selectedChatMuted = next
                     onToast(if (next) "Muted ${chat.title}" else "Unmuted ${chat.title}")
@@ -349,7 +349,7 @@ fun ChatsTab(
             confirmButton = { TextButton(onClick = {
                 closing = null
                 scope.launch {
-                    attempt { account.closeDirectChat(chat.id) }
+                    attempt { account.chats.closeDirect(chat.id) }
                         .onSuccess { if (selected?.id == chat.id) selectChat(null); refreshAll() }
                         .onFailure { onToast("Could not close chat.") }
                 }
@@ -367,7 +367,7 @@ fun ChatsTab(
         scope.launch {
             busy = true
             try {
-                val row = account.startChat(trimmed)
+                val row = account.chats.start(trimmed)
                 busy = false
                 selectChat(row)
                 refreshAll()
@@ -385,7 +385,7 @@ fun ChatsTab(
         loadingDirectory = true
         scope.launch {
             try {
-                attempt { account.groupDirectory(query.first, query.second, page) }
+                attempt { account.chats.groupDirectory(query.first, query.second, page) }
                     .onSuccess { rows ->
                         val prior = if (next) discoveredGroups else emptyList()
                         val combined = (prior + rows).distinctBy { it.address }
@@ -411,10 +411,10 @@ fun ChatsTab(
             val ok = try {
                 val edit = editingMessage
                 if (edit != null) {
-                    account.editMessage(chat.id, edit.id, text)
+                    account.chats.editMessage(chat.id, edit.id, text)
                 } else {
-                    account.sendText(chat.id, text, replyingTo?.id.orEmpty())
-                    scope.launch { runCatching { account.saveChatDraft(chat.id, "", "") } }
+                    account.chats.sendText(chat.id, text, replyingTo?.id.orEmpty())
+                    scope.launch { runCatching { account.chats.saveDraft(chat.id, "", "") } }
                 }
                 composer = ""
                 replyingTo = null
@@ -442,7 +442,7 @@ fun ChatsTab(
             deliveryError = null
             val caption = composer.trim()
             val ok = try {
-                account.sendChatFile(
+                account.chats.sendFile(
                     id = chat.id,
                     name = picked.name,
                     contentType = "",
@@ -450,7 +450,7 @@ fun ChatsTab(
                     caption = caption,
                     replyTo = replyingTo?.id.orEmpty(),
                 )
-                scope.launch { runCatching { account.saveChatDraft(chat.id, "", "") } }
+                scope.launch { runCatching { account.chats.saveDraft(chat.id, "", "") } }
                 composer = ""
                 replyingTo = null
                 editingMessage = null
@@ -471,7 +471,7 @@ fun ChatsTab(
         if (fileId.isBlank()) return null
         val key = "$chatId:$fileId"
         rawBytesCache[key]?.let { return it }
-        return attempt { account.downloadChatFile(chatId, fileId) }
+        return attempt { account.chats.downloadFile(chatId, fileId) }
             .onSuccess { bytes -> if (bytes.size <= KEPT_FILE_SIZE) rawBytesCache[key] = bytes }
             .getOrNull()
     }
@@ -700,7 +700,7 @@ fun ChatsTab(
                                                 onClick = {
                                                     scope.launch {
                                                         busy = true
-                                                        runCatching { account.joinGroup(g.address) }
+                                                        runCatching { account.chats.joinGroup(g.address) }
                                                             .onSuccess { joined ->
                                                                 busy = false
                                                                 filter = "All"
@@ -812,7 +812,7 @@ fun ChatsTab(
                                         infoGroupDetails = null
                                         if (chat.isGroup) {
                                             scope.launch {
-                                                infoGroupDetails = runCatching { account.groupDetails(chat.id) }.getOrNull()
+                                                infoGroupDetails = runCatching { account.chats.groupDetails(chat.id) }.getOrNull()
                                             }
                                         }
                                     },
@@ -865,7 +865,7 @@ fun ChatsTab(
                                         overflowOpen = false
                                         val pinned = chat.id !in pins
                                         scope.launch {
-                                            attempt { account.pinConversation(chat.id, pinned) }
+                                            attempt { account.chats.pin(chat.id, pinned) }
                                                 .onSuccess { pins = if (pinned) listOf(chat.id) + (pins - chat.id) else pins - chat.id }
                                                 .onFailure { onToast("Could not update pinned chats.") }
                                         }
@@ -879,7 +879,7 @@ fun ChatsTab(
                                         val draft = composer
                                         val reply = replyingTo?.id.orEmpty()
                                         scope.launch {
-                                            attempt { account.saveChatDraft(chat.id, draft, reply) }
+                                            attempt { account.chats.saveDraft(chat.id, draft, reply) }
                                                 .onSuccess { onToast(if (draft.isEmpty() && reply.isEmpty()) "Draft cleared" else "Draft saved") }
                                                 .onFailure { onToast("Could not save draft.") }
                                         }
@@ -889,7 +889,7 @@ fun ChatsTab(
                                         if (lastReceived != null) DropdownMenuItem(text = { Text("Send read receipt") }, onClick = {
                                             overflowOpen = false
                                             scope.launch {
-                                                attempt { account.sendReadReceipt(chat.id, lastReceived.id) }
+                                                attempt { account.chats.sendReadReceipt(chat.id, lastReceived.id) }
                                                     .onSuccess { onToast("Receipt sent") }
                                                     .onFailure { onToast("Could not send receipt.") }
                                             }
@@ -897,7 +897,7 @@ fun ChatsTab(
                                         DropdownMenuItem(text = { Text("Previous chats") }, onClick = {
                                             overflowOpen = false
                                             scope.launch {
-                                                attempt { account.directChatsWithPeer(chat.peer) }
+                                                attempt { account.chats.directChatsWithPeer(chat.peer) }
                                                     .onSuccess { peerHistoryDialog = it }
                                                     .onFailure { onToast("Could not load chat history.") }
                                             }
@@ -910,7 +910,7 @@ fun ChatsTab(
                                     DropdownMenuItem(text = { Text("Shared files & media") }, onClick = {
                                         overflowOpen = false
                                         scope.launch {
-                                            attempt { account.sharedChatFiles(chat.id) }
+                                            attempt { account.chats.sharedFiles(chat.id) }
                                                 .onSuccess { sharedFilesDialog = it }
                                                 .onFailure { onToast("Could not load shared files.") }
                                         }
@@ -929,7 +929,7 @@ fun ChatsTab(
                                             infoGroupDetails = null
                                             if (chat.isGroup) {
                                                 scope.launch {
-                                                    infoGroupDetails = runCatching { account.groupDetails(chat.id) }.getOrNull()
+                                                    infoGroupDetails = runCatching { account.chats.groupDetails(chat.id) }.getOrNull()
                                                 }
                                             }
                                         },
@@ -1073,7 +1073,7 @@ fun ChatsTab(
                                             onReact = { emoji ->
                                                 scope.launch {
                                                     runCatching {
-                                                        account.reactMessage(chat.id, msg.id, emoji)
+                                                        account.chats.reactMessage(chat.id, msg.id, emoji)
                                                         loadMessagesFor(chat)
                                                     }.onFailure { onToast("Could not add reaction.") }
                                                 }
@@ -1091,7 +1091,7 @@ fun ChatsTab(
                                             onPressButton = { action ->
                                                 scope.launch {
                                                     attempt {
-                                                        account.botPressButton(
+                                                        account.bots.pressButton(
                                                             botAddress = msg.author,
                                                             action = action,
                                                             messageId = msg.id,
@@ -1115,9 +1115,9 @@ fun ChatsTab(
                                             scope.launch {
                                                 try {
                                                     val page = if (chat.isGroup) {
-                                                        account.groupHistory(chat.id, cursor)
+                                                        account.chats.groupHistory(chat.id, cursor)
                                                     } else {
-                                                        account.directHistoryPage(chat.id, cursor, 100)
+                                                        account.chats.directHistoryPage(chat.id, cursor, 100)
                                                     }
                                                     if (selected?.id == chat.id && cursor == historyBefore) {
                                                         messages = (page.messages + messages).distinctBy { it.id }
@@ -1135,10 +1135,10 @@ fun ChatsTab(
                     }
 
                     LaunchedEffect(chat.id, liveRevision) {
-                        typists = runCatching { account.chatTypists(chat.id) }.getOrDefault(emptyList())
+                        typists = runCatching { account.chats.typists(chat.id) }.getOrDefault(emptyList())
                         if (typists.isNotEmpty()) {
                             kotlinx.coroutines.delay(5_000L)
-                            typists = runCatching { account.chatTypists(chat.id) }.getOrDefault(emptyList())
+                            typists = runCatching { account.chats.typists(chat.id) }.getOrDefault(emptyList())
                         }
                     }
                     if (typists.isNotEmpty()) {
@@ -1231,7 +1231,7 @@ fun ChatsTab(
                                         val elapsed = lastTypingMark?.elapsedNow()?.inWholeMilliseconds ?: Long.MAX_VALUE
                                         if (elapsed > 4_000L) {
                                             lastTypingMark = kotlin.time.TimeSource.Monotonic.markNow()
-                                            scope.launch { runCatching { account.sendTyping(chat.id) } }
+                                            scope.launch { runCatching { account.chats.sendTyping(chat.id) } }
                                         }
                                     }
                                 },
@@ -1356,7 +1356,7 @@ fun ChatsTab(
                 showCreateGroupDialog = false
                 scope.launch {
                     busy = true
-                    runCatching { account.createGroupWithOptions(domain, slug, name, desc, privateSpace) }
+                    runCatching { account.spaces.createGroupWithOptions(domain, slug, name, desc, privateSpace) }
                         .onSuccess { row ->
                             busy = false
                             selectChat(row)
@@ -1400,7 +1400,7 @@ fun ChatsTab(
             destinationServer = msg.author.substringAfter('@', "author's server"),
             evidenceSummary = msg.previewSummary().take(120),
             onDismiss = { reportMsgTarget = null },
-            onSubmit = { reason, note -> account.reportChatMessage(chat.id, msg.id, reason, note) },
+            onSubmit = { reason, note -> account.admin.reportChatMessage(chat.id, msg.id, reason, note) },
             onToast = onToast,
         )
     }
@@ -1426,7 +1426,7 @@ fun ChatsTab(
                                     if (chat != null) {
                                         scope.launch {
                                             runCatching {
-                                                account.reactMessage(chat.id, msg.id, emoji)
+                                                account.chats.reactMessage(chat.id, msg.id, emoji)
                                                 loadMessagesFor(chat)
                                             }.onFailure { onToast("Could not add reaction.") }
                                         }
@@ -1477,7 +1477,7 @@ fun ChatsTab(
                             sheetMessage = null
                             val action = if (msg.pinned) "unpin" else "pin"
                             scope.launch {
-                                attempt { account.moderateGroupMessage(chat.id, msg.id, action) }
+                                attempt { account.spaces.moderateGroupMessage(chat.id, msg.id, action) }
                                     .onSuccess { loadMessagesFor(chat); onToast(if (msg.pinned) "Unpinned" else "Pinned") }
                                     .onFailure { onToast("Moderation failed: ${it.message}") }
                             }
@@ -1490,7 +1490,7 @@ fun ChatsTab(
                         modifier = Modifier.clickable {
                             sheetMessage = null
                             scope.launch {
-                                attempt { account.moderateGroupMessage(chat.id, msg.id, "remove") }
+                                attempt { account.spaces.moderateGroupMessage(chat.id, msg.id, "remove") }
                                     .onSuccess { loadMessagesFor(chat); onToast("Message removed") }
                                     .onFailure { onToast("Remove failed: ${it.message}") }
                             }
@@ -1531,7 +1531,7 @@ fun ChatsTab(
                             if (chat != null) {
                                 scope.launch {
                                     runCatching {
-                                        account.deleteMessage(chat.id, msg.id)
+                                        account.chats.deleteMessage(chat.id, msg.id)
                                         loadMessagesFor(chat)
                                         onToast("Message deleted")
                                     }.onFailure { onToast("Could not delete message.") }
@@ -1560,7 +1560,7 @@ fun ChatsTab(
             onConfirm = { pass ->
                 exportTarget = null
                 scope.launch {
-                    runCatching { account.exportChat(chat.id, pass) }
+                    runCatching { account.chats.export(chat.id, pass) }
                         .onSuccess { export ->
                             val safe = chat.title.replace(Regex("[^a-zA-Z0-9._-]"), "_")
                             val saved = saveFile("$safe.sbchat", export.data, onToast) ?: return@onSuccess
@@ -1653,7 +1653,7 @@ fun ChatsTab(
                             onClick = {
                                 infoChat = null
                                 scope.launch {
-                                    runCatching { account.leaveGroup(chat.id) }
+                                    runCatching { account.chats.leaveGroup(chat.id) }
                                         .onSuccess {
                                             selectChat(null)
                                             onToast("Left ${chat.title}")
@@ -1674,7 +1674,7 @@ fun ChatsTab(
             recipient = chat.title,
             onDismiss = { voiceDialog = false },
             onSend = { wave ->
-                account.sendVoiceMessage(chat.id, wave, replyingTo?.id.orEmpty())
+                account.chats.sendVoice(chat.id, wave, replyingTo?.id.orEmpty())
                 replyingTo = null
                 scope.launch { loadMessagesFor(chat) }
             },
@@ -1719,7 +1719,7 @@ fun ChatsTab(
                                 forwardTargetMsg = null
                                 if (fromChat != null) {
                                     scope.launch {
-                                        attempt { account.forwardChatMessage(fromChat.id, msg.id, dest.id) }
+                                        attempt { account.chats.forwardMessage(fromChat.id, msg.id, dest.id) }
                                             .onSuccess { onToast("Forwarded to ${dest.title}") }
                                             .onFailure { onToast("Forward failed: ${it.message}") }
                                     }

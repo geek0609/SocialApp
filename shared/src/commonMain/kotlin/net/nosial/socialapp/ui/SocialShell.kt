@@ -169,11 +169,11 @@ fun SocialShell(
 
     suspend fun refreshNotificationsAndDeliver(syncRemote: Boolean) {
         val stacks = runCatching {
-            if (syncRemote) account.syncNotifications() else account.listNotificationStacks()
+            if (syncRemote) account.notifications.sync() else account.notifications.stacks()
         }.getOrDefault(emptyList())
-        val alerts = runCatching { account.listAlerts(sync = syncRemote) }.getOrDefault(emptyList())
+        val alerts = runCatching { account.notifications.alerts(sync = syncRemote) }.getOrDefault(emptyList())
         val fallbackUnread = stacks.sumOf { it.unreadCount } + alerts.size
-        unreadNotifications = runCatching { account.unreadNotifications() }.getOrDefault(fallbackUnread)
+        unreadNotifications = runCatching { account.notifications.unreadCount() }.getOrDefault(fallbackUnread)
 
         val mutedKeys = stacks.filter { it.muted }.map { it.key }.toSet()
         val combined = buildList {
@@ -194,7 +194,7 @@ fun SocialShell(
             accountLocked = false,
         )
         if (toDismiss.isNotEmpty()) {
-            runCatching { account.dismissAlerts(toDismiss) }
+            runCatching { account.notifications.dismissAlerts(toDismiss) }
         }
         for (req in toShow) {
             PlatformNotifications.show(req)
@@ -202,7 +202,7 @@ fun SocialShell(
     }
 
     fun refreshProfile() {
-        runCatching { account.profile() }.onSuccess { p ->
+        runCatching { account.profile.summary() }.onSuccess { p ->
             profile = p
             val slot = latestActiveSlotId
             if (store != null && slot != null) {
@@ -343,7 +343,7 @@ fun SocialShell(
         scope.launch {
             val currentPrefs = latestAccountPrefs
             if (currentPrefs.pushEndpoint.isNotBlank()) {
-                runCatching { account.setPushEndpoint(null) }
+                runCatching { account.notifications.setPushEndpoint(null) }
                 onPrefsChange?.invoke(currentPrefs.copy(pushEndpoint = ""))
             }
             val slot = latestActiveSlotId

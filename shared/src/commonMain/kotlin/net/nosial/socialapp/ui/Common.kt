@@ -711,7 +711,7 @@ fun PortableFileInspectorHost(
     var passphraseError by remember { mutableStateOf<String?>(null) }
 
     suspend fun open(bytes: ByteArray, passphrase: String) =
-        if (account != null) account.verifyPortableFile(bytes, passphrase)
+        if (account != null) account.backups.verifyPortableFile(bytes, passphrase)
         else withContext(Dispatchers.Default) { backend.inspectPortableFile(bytes, passphrase) }
 
     LaunchedEffect(pendingBytes) {

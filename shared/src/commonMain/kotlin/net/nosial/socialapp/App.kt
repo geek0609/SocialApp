@@ -204,8 +204,8 @@ fun SocialAppRoot(
                     val directory = state.session.directoryPath()
                     try {
                         withContext(Dispatchers.IO) {
-                            if (prefs.keepDriveCopies) current.enableLocalKeeper("$directory/kept-files")
-                            else current.disableLocalKeeper()
+                            if (prefs.keepDriveCopies) current.drive.enableLocalKeeper("$directory/kept-files")
+                            else current.drive.disableLocalKeeper()
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
@@ -326,7 +326,7 @@ fun SocialAppRoot(
                             if (open != null) {
                                 withContext(Dispatchers.Default) {
                                     if (prefs.pushEndpoint.isNotBlank()) {
-                                        runCatching { open.setPushEndpoint(null) }
+                                        runCatching { open.notifications.setPushEndpoint(null) }
                                     }
                                     runCatching { open.disconnect() }
                                 }

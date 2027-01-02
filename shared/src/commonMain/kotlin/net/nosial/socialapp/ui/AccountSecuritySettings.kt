@@ -66,10 +66,10 @@ internal fun AccountSecuritySettings(
     LaunchedEffect(revision, serverExpanded, securityExpanded) {
         if (!serverExpanded && !securityExpanded) return@LaunchedEffect
         loadError = null
-        attempt { account.serverDetails() }
+        attempt { account.security.serverDetails() }
             .onSuccess { details = it }
             .onFailure { loadError = it.message ?: "Could not load server information." }
-        attempt { account.storageUsage() }
+        attempt { account.security.storageUsage() }
             .onSuccess { usage = it }
     }
 
@@ -136,7 +136,7 @@ internal fun AccountSecuritySettings(
                                         )
                                         OutlinedButton(onClick = {
                                             scope.launch {
-                                                attempt { account.acceptHostKeyChange(change.domain) }
+                                                attempt { account.security.acceptHostKeyChange(change.domain) }
                                                     .onSuccess {
                                                         onToast("Accepted updated host keys for ${change.domain}")
                                                         revision++
@@ -170,7 +170,7 @@ internal fun AccountSecuritySettings(
                                 OutlinedButton(onClick = {
                                     scope.launch {
                                         docError = null
-                                        attempt { account.serverDocument(kind) }
+                                        attempt { account.security.serverDocument(kind) }
                                             .onSuccess { viewingDoc = it }
                                             .onFailure { e -> docError = e.message ?: "Document unavailable." }
                                     }
@@ -239,7 +239,7 @@ internal fun AccountSecuritySettings(
                                 value = prefs.proxyRemote,
                                 role = Role.Switch,
                                 onValueChange = { enabled ->
-                                    account.setProxyRemote(enabled)
+                                    account.security.setProxyRemote(enabled)
                                     onPrefsChange(prefs.copy(proxyRemote = enabled))
                                     onToast(if (enabled) "Remote connections routed via home server" else "Direct remote connections enabled")
                                 },
@@ -308,7 +308,7 @@ internal fun AccountSecuritySettings(
                             selected = currentLife == secs,
                             onClick = {
                                 scope.launch {
-                                    attempt { account.setSessionLifetime(secs) }
+                                    attempt { account.security.setSessionLifetime(secs) }
                                         .onSuccess {
                                             onToast("Session lifetime updated to $label")
                                             revision++
@@ -337,7 +337,7 @@ internal fun AccountSecuritySettings(
                             )
                             Button(onClick = {
                                 scope.launch {
-                                    attempt { account.cancelErase() }
+                                    attempt { account.security.cancelErase() }
                                         .onSuccess {
                                             onToast("Account deletion cancelled.")
                                             revision++
@@ -371,7 +371,7 @@ internal fun AccountSecuritySettings(
                 Button(onClick = {
                     val kind = doc.kind
                     scope.launch {
-                        attempt { account.acceptServerDocument(kind) }
+                        attempt { account.security.acceptServerDocument(kind) }
                             .onSuccess {
                                 onToast("Accepted ${doc.title.ifBlank { kind }}")
                                 viewingDoc = null
@@ -396,7 +396,7 @@ internal fun AccountSecuritySettings(
             onConfirm = { pass ->
                 showSetPassword = false
                 scope.launch {
-                    attempt { account.setPassword(pass) }
+                    attempt { account.security.setPassword(pass) }
                         .onSuccess { onToast("Account password set.") }
                         .onFailure { e -> onToast(e.message ?: "Could not set password.") }
                 }
@@ -410,7 +410,7 @@ internal fun AccountSecuritySettings(
             onConfirm = { current, next ->
                 showChangePassword = false
                 scope.launch {
-                    attempt { account.updatePassword(current, next) }
+                    attempt { account.security.updatePassword(current, next) }
                         .onSuccess { onToast("Account password updated.") }
                         .onFailure { e -> onToast(e.message ?: "Could not update password.") }
                 }
@@ -430,7 +430,7 @@ internal fun AccountSecuritySettings(
             onConfirm = { current ->
                 showRemovePassword = false
                 scope.launch {
-                    attempt { account.deletePassword(current) }
+                    attempt { account.security.deletePassword(current) }
                         .onSuccess { onToast("Account password removed.") }
                         .onFailure { e -> onToast(e.message ?: "Could not remove password.") }
                 }
@@ -450,7 +450,7 @@ internal fun AccountSecuritySettings(
             onConfirm = { pass ->
                 showEnableOtp = false
                 scope.launch {
-                    attempt { account.enableOtp(pass) }
+                    attempt { account.security.enableOtp(pass) }
                         .onSuccess { secret -> otpSecret = secret }
                         .onFailure { e -> onToast(e.message ?: "Could not enable OTP.") }
                 }
@@ -511,7 +511,7 @@ internal fun AccountSecuritySettings(
             onConfirm = { code, pass ->
                 showDisableOtp = false
                 scope.launch {
-                    attempt { account.disableOtp(code, pass) }
+                    attempt { account.security.disableOtp(code, pass) }
                         .onSuccess { onToast("Authenticator disabled.") }
                         .onFailure { e -> onToast(e.message ?: "Could not disable OTP.") }
                 }
@@ -532,7 +532,7 @@ internal fun AccountSecuritySettings(
             onConfirm = { pass, code ->
                 showScheduleErase = false
                 scope.launch {
-                    attempt { account.scheduleErase(pass, code) }
+                    attempt { account.security.scheduleErase(pass, code) }
                         .onSuccess { at ->
                             onToast("Deletion scheduled for ${PlatformEnv.formatMarkupTime(at)}")
                             revision++

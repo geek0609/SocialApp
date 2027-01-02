@@ -152,7 +152,7 @@ internal suspend fun <T> withSelectedBackup(
 }
 
 private suspend fun saveBackup(account: SocialAccount, password: String): BackupManifestSummary? {
-    return saveArchive("sbbackup") { account.writeBackupFile(it, password) }
+    return saveArchive("sbbackup") { account.backups.writeBackupFile(it, password) }
 }
 
 private suspend fun saveArchive(
@@ -197,7 +197,7 @@ fun BackupAndArchivesDialog(
         busy = true
         error = null
         scope.launch {
-            attempt { account.listHistoryArchives() }
+            attempt { account.backups.listHistoryArchives() }
                 .onSuccess { archives = it }
                 .onFailure { error = it.message ?: "Could not list archives." }
             busy = false
@@ -232,7 +232,7 @@ fun BackupAndArchivesDialog(
                 scope.launch {
                     attempt {
                         val info = withContext(Dispatchers.Default) { backend.inspectKeyFile(identity, pass) }
-                        check(info.kind == "account" && info.address == account.profile().address) {
+                        check(info.kind == "account" && info.address == account.profile.summary().address) {
                             "Choose this account’s .sbkey file."
                         }
                         error = null
@@ -269,7 +269,7 @@ fun BackupAndArchivesDialog(
                         if (exporting) {
                             summary = null
                             val saved = if (identity == null) onSaveBackup(account, pass)
-                            else saveArchive("sbxa") { account.writeDesktopBackup(it, identity, keyPassword.orEmpty(), pass) }
+                            else saveArchive("sbxa") { account.backups.writeDesktopBackup(it, identity, keyPassword.orEmpty(), pass) }
                             if (saved == null) return@attempt
                             summary = saved
                             onToast("Backup saved")
@@ -278,7 +278,7 @@ fun BackupAndArchivesDialog(
                             val count = withSelectedBackup(backend, pass) { it.mergeInto(account, pass) } ?: return@attempt
                             onToast("Restored $count new records")
                             restoring = false
-                            archives = account.listHistoryArchives()
+                            archives = account.backups.listHistoryArchives()
                         }
                     }.onFailure { error = it.message ?: "Could not complete backup." }
                     busy = false
@@ -308,7 +308,7 @@ fun BackupAndArchivesDialog(
                         attempt {
                             val key = PlatformEnv.pickFile("Choose your account .sbkey file") ?: return@attempt
                             val info = withContext(Dispatchers.Default) { backend.inspectKeyFile(key.bytes, "") }
-                            check(info.locked || (info.kind == "account" && info.address == account.profile().address)) {
+                            check(info.locked || (info.kind == "account" && info.address == account.profile.summary().address)) {
                                 "Choose this account’s .sbkey file."
                             }
                             keyPassword = if (info.locked) null else ""
@@ -346,7 +346,7 @@ fun BackupAndArchivesDialog(
                                     busy = true
                                     error = null
                                     attempt {
-                                        account.exportHistoryArchive(a.name, exportDir.trim(), passphrase.text.toString(), false)
+                                        account.backups.exportHistoryArchive(a.name, exportDir.trim(), passphrase.text.toString(), false)
                                     }.onSuccess { fname ->
                                         onToast("Exported $fname to $exportDir")
                                     }.onFailure { error = it.message }
@@ -384,7 +384,7 @@ fun BackupAndArchivesDialog(
                             val picked = pickFile("Import .sbmail file") { error = it } ?: return@launch
                             busy = true
                             error = null
-                            attempt { account.importMailFile(picked.bytes, passphrase.text.toString()) }
+                            attempt { account.backups.importMailFile(picked.bytes, passphrase.text.toString()) }
                                 .onSuccess { onToast("Saved mail to local history") }
                                 .onFailure { error = it.message }
                             busy = false
@@ -426,7 +426,7 @@ fun BackupAndArchivesDialog(
                             busy = true
                             error = null
                             attempt {
-                                account.importHistoryArchive(importArchiveName.trim(), importDir.trim(), passphrase.text.toString())
+                                account.backups.importHistoryArchive(importArchiveName.trim(), importDir.trim(), passphrase.text.toString())
                             }.onSuccess { count ->
                                 onToast("Imported $count new record(s)")
                                 reload()

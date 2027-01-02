@@ -60,7 +60,7 @@ private fun LinkLookup(account: SocialAccount, close: () -> Unit) {
             Button(enabled = !busy && input.isNotBlank(), onClick = {
                 busy = true
                 scope.launch {
-                    result = attempt { account.resolveSocialLink(input) }.getOrElse { it.message ?: "Lookup failed" }
+                    result = attempt { account.profile.resolveSocialLink(input) }.getOrElse { it.message ?: "Lookup failed" }
                     busy = false
                 }
             }) { Text("Look up") }
@@ -82,7 +82,7 @@ private fun ProfileEditor(account: SocialAccount, refresh: () -> Unit, close: ()
     var removePhoto by remember { mutableStateOf(false) }
 
     suspend fun readImage() {
-        val bytes = account.profileImage()
+        val bytes = account.profile.image()
         image = bytes?.let { withContext(Dispatchers.Default) { PlatformEnv.decodeImage(it, 320) } }
     }
     fun execute(block: suspend () -> Unit) {
@@ -98,7 +98,7 @@ private fun ProfileEditor(account: SocialAccount, refresh: () -> Unit, close: ()
         }
     }
     fun load() = execute {
-        rows = account.profileValues()
+        rows = account.profile.values()
         readImage()
     }
     LaunchedEffect(Unit) { load() }
@@ -117,14 +117,14 @@ private fun ProfileEditor(account: SocialAccount, refresh: () -> Unit, close: ()
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
                         TextButton(enabled = !busy, onClick = { execute {
                             val file = pickFile("Choose profile picture") { error = it } ?: return@execute
-                            account.setProfileImage(file.bytes)
+                            account.profile.setImage(file.bytes)
                             removePhoto = false
                             refresh()
                             readImage()
                         } }) { Text("Choose photo") }
                         if (image != null) TextButton(enabled = !busy, onClick = {
                             if (!removePhoto) removePhoto = true else execute {
-                                account.setProfileImage(null)
+                                account.profile.setImage(null)
                                 removePhoto = false
                                 image = null
                                 refresh()
@@ -155,10 +155,10 @@ private fun ProfileEditor(account: SocialAccount, refresh: () -> Unit, close: ()
                     }
                     if (changingAudience) Text("Save visibility first, then edit the value.")
                     fun update(delete: Boolean) = execute {
-                        if (delete) account.deleteProfileValue(row.field) else account.saveProfileValue(row, value, audience)
+                        if (delete) account.profile.deleteValue(row.field) else account.profile.saveValue(row, value, audience)
                         editing = null
                         refresh()
-                        rows = account.profileValues()
+                        rows = account.profile.values()
                     }
                     Button(enabled = !busy && value.isNotBlank() && (value != row.value || changingAudience), onClick = { update(false) }) {
                         Text(if (changingAudience) "Save visibility" else "Save")

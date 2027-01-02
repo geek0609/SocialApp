@@ -30,7 +30,7 @@ internal fun ContactTools(
     var panel by remember(account) { mutableStateOf<Panel?>(null) }
     var problem by remember(account) { mutableStateOf("") }
     LaunchedEffect(account) {
-        problem = runCatching { account.relationshipsProblem() }.getOrDefault("")
+        problem = runCatching { account.contacts.relationshipsProblem() }.getOrDefault("")
     }
     Column {
         if (problem.isNotBlank()) {
@@ -103,12 +103,12 @@ private fun ContactDialog(
     }
     suspend fun refresh() {
         when (panel) {
-            Panel.Groups -> lists = account.contactLists().sortedBy { it.name.lowercase() }
-            Panel.Links -> links = account.contactInvites()
-            Panel.Requests -> requests = account.contactRequests()
+            Panel.Groups -> lists = account.contacts.lists().sortedBy { it.name.lowercase() }
+            Panel.Links -> links = account.contacts.invites()
+            Panel.Requests -> requests = account.contacts.requests()
             Panel.Access -> {
                 access = null
-                access = account.contactAccess(requireNotNull(contact).address)
+                access = account.contacts.access(requireNotNull(contact).address)
             }
             else -> Unit
         }
@@ -153,14 +153,14 @@ private fun ContactDialog(
                                 }
                             }
                             Button(enabled = !busy && draft.name.isNotBlank(), onClick = { runAction {
-                                account.saveContactList(draft)
+                                account.contacts.saveList(draft)
                                 editing = null
                                 select(null)
                                 refresh()
                             } }) { Text("Save group") }
                             if (draft.id.isNotEmpty()) TextButton(enabled = !busy, onClick = {
                                 if (confirm != draft.id) confirm = draft.id else runAction {
-                                    account.deleteContactList(draft.id)
+                                    account.contacts.deleteList(draft.id)
                                     select(null)
                                     editing = null
                                     refresh()
@@ -173,12 +173,12 @@ private fun ContactDialog(
                         for (invite in links) {
                             SelectionContainer { Text(invite.link, style = MaterialTheme.typography.bodySmall) }
                             TextButton(enabled = !busy, onClick = { runAction {
-                                account.revokeContactInvite(invite.id)
+                                account.contacts.revokeInvite(invite.id)
                                 refresh()
                             } }) { Text("Revoke link") }
                         }
                         OutlinedButton(enabled = !busy, onClick = { runAction {
-                            account.createContactInvite()
+                            account.contacts.createInvite()
                             refresh()
                         } }) { Text("Create link") }
                         HorizontalDivider()
@@ -186,9 +186,9 @@ private fun ContactDialog(
                         val address = peer
                         if (address != null) Text("Save this invitation and look up $address?")
                         Button(enabled = !busy && link.isNotBlank(), onClick = { runAction {
-                            if (address == null) peer = account.contactInviteAddress(link)
+                            if (address == null) peer = account.contacts.inviteAddress(link)
                             else {
-                                account.openContactInvite(link)
+                                account.contacts.openInvite(link)
                                 reload()
                                 link = ""
                                 peer = null
@@ -206,13 +206,13 @@ private fun ContactDialog(
                                 if (req.note.isNotBlank()) Text(req.note, style = MaterialTheme.typography.bodySmall)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(enabled = !busy, onClick = { runAction {
-                                        account.answerContactRequest(req.id, true)
+                                        account.contacts.answerRequest(req.id, true)
                                         reload()
                                         refresh()
                                         notice = "Accepted ${req.from}"
                                     } }) { Text("Accept") }
                                     OutlinedButton(enabled = !busy, onClick = { runAction {
-                                        account.answerContactRequest(req.id, false)
+                                        account.contacts.answerRequest(req.id, false)
                                         refresh()
                                         notice = "Declined ${req.from}"
                                     } }) { Text("Decline") }
@@ -246,7 +246,7 @@ private fun ContactDialog(
                             }
                             if (info.keyChanged || info.replaced) {
                                 Button(enabled = !busy, onClick = { runAction {
-                                    account.acceptContactKeyChange(person.address)
+                                    account.contacts.acceptKeyChange(person.address)
                                     reload()
                                     refresh()
                                     notice = "Accepted updated identity"
@@ -264,7 +264,7 @@ private fun ContactDialog(
                                 if (!person.blocked && !info.keyChanged && !info.replaced) {
                                     Text(if (person.verified) "Marking as known keeps basic reach access." else "Trust grants this person contact and reach access.")
                                     Button(enabled = !busy, onClick = { runAction {
-                                        account.setContactTrust(person.address, !person.verified)
+                                        account.contacts.setTrust(person.address, !person.verified)
                                         reload()
                                         refresh()
                                     } }) { Text(if (person.verified) "Mark as known" else "Trust contact") }
@@ -273,7 +273,7 @@ private fun ContactDialog(
                             }
                             Text("Access you granted: ${info.issued.joinToString().ifEmpty { "None" }}")
                             if (info.issued.isNotEmpty()) TextButton(enabled = !busy, onClick = { runAction {
-                                account.revokeContactGrant(person.address)
+                                account.contacts.revokeGrant(person.address)
                                 refresh()
                             } }) { Text("Revoke access") }
                         }
@@ -286,12 +286,12 @@ private fun ContactDialog(
                             if (importing) {
                                 val file = pickFile("Choose contact card") { error = it }
                                 if (file != null) {
-                                    val address = account.importContactCard(file.bytes, password.text.toString())
+                                    val address = account.contacts.importCard(file.bytes, password.text.toString())
                                     notice = "Imported $address"
                                     reload()
                                 }
                             } else {
-                                val bytes = account.exportContactCard(requireNotNull(contact).address, password.text.toString())
+                                val bytes = account.contacts.exportCard(requireNotNull(contact).address, password.text.toString())
                                 if (saveFile("contact.sbox", bytes) { error = it } != null) notice = "Card saved"
                             }
                         } }) { Text(if (importing) "Choose card" else "Save card") }

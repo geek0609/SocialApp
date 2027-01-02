@@ -104,7 +104,7 @@ fun ContactsTab(
         scope.launch {
             loading = true
             loadError = null
-            attempt { account.contacts() }
+            attempt { account.contacts.list() }
                 .onSuccess { rows ->
                     contacts = rows
                     selected = selected?.let { cur -> rows.firstOrNull { it.address == cur.address } }
@@ -316,7 +316,7 @@ fun ContactsTab(
                     OutlinedButton(
                         onClick = {
                             scope.launch {
-                                runCatching { account.setContactBlocked(c.address, !c.blocked) }
+                                runCatching { account.contacts.setBlocked(c.address, !c.blocked) }
                                     .onSuccess {
                                         loadContacts()
                                         onToast(if (c.blocked) "Unblocked" else "Blocked")
@@ -359,7 +359,7 @@ fun ContactsTab(
                 showAddDialog = false
                 if (addr.isNotBlank()) {
                     scope.launch {
-                        runCatching { account.requestContact(addr.trim()) }
+                        runCatching { account.contacts.request(addr.trim()) }
                             .onSuccess {
                                 onToast("Contact request sent to ${addr.trim()}")
                                 loadContacts()
@@ -380,7 +380,7 @@ fun ContactsTab(
                 Button(onClick = {
                     deleteTarget = null
                     scope.launch {
-                        runCatching { account.deleteContact(c.address) }
+                        runCatching { account.contacts.delete(c.address) }
                             .onSuccess {
                                 if (selected?.address == c.address) selected = null
                                 onToast("Removed ${c.displayName}")
@@ -401,7 +401,7 @@ fun ContactsTab(
             onSave = { name, notes ->
                 editTarget = null
                 scope.launch {
-                    runCatching { account.updateContact(contact.address, name, notes) }
+                    runCatching { account.contacts.update(contact.address, name, notes) }
                         .onSuccess {
                             loadContacts()
                             onToast("Contact updated")

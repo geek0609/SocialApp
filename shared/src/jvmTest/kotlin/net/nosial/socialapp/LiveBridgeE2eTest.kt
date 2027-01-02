@@ -57,36 +57,36 @@ class LiveBridgeE2eTest {
             val reg = backend.prepareRegistration(address, phoneDir, mocks)
             val phone = backend.completeRegistration(reg.key, reg.recovery, phoneDir, mocks, ::acceptDefaultChallenges)
             val desktop = backend.signIn(reg.key, "", desktopDir, mocks)
-            val other = desktop.devices().single { it.current }.fingerprint
+            val other = desktop.security.devices().single { it.current }.fingerprint
             val password = "test-device-passphrase"
             val initial = desktop.saveSession(password)
             desktop.disconnect()
             val reopened = backend.resumeSession(initial, password, desktopDir, mocks)
-            assertEquals(other, reopened.devices().single { it.current }.fingerprint)
+            assertEquals(other, reopened.security.devices().single { it.current }.fingerprint)
             val saved = reopened.saveSession(password)
             reopened.disconnect()
             val peerDir = root.resolve("peer").apply { mkdirs() }.absolutePath
             val peerAddress = "peer${System.currentTimeMillis()}@coffee.com"
             val peerReg = backend.prepareRegistration(peerAddress, peerDir, mocks)
             val peer = backend.completeRegistration(peerReg.key, peerReg.recovery, peerDir, mocks, ::acceptDefaultChallenges)
-            peer.setDiscoverable(true)
-            val devices = phone.devices()
+            peer.profile.setDiscoverable(true)
+            val devices = phone.security.devices()
             assertEquals(other, devices.single { !it.current }.fingerprint)
             val current = devices.single { it.current }.fingerprint
-            assertFails { phone.revokeDevice(current, reg.key, "", false) }
-            assertFails { phone.revokeDevice(other, byteArrayOf(0), "", false) }
-            assertFails { phone.revokeDevice(other, peerReg.key, "", false) }
-            assertEquals(devices, phone.devices())
-            phone.revokeDevice(other, reg.key, "", false)
-            assertEquals(current, phone.devices().single().fingerprint)
+            assertFails { phone.security.revokeDevice(current, reg.key, "", false) }
+            assertFails { phone.security.revokeDevice(other, byteArrayOf(0), "", false) }
+            assertFails { phone.security.revokeDevice(other, peerReg.key, "", false) }
+            assertEquals(devices, phone.security.devices())
+            phone.security.revokeDevice(other, reg.key, "", false)
+            assertEquals(current, phone.security.devices().single().fingerprint)
             assertFails { backend.resumeSession(saved, password, desktopDir, mocks) }
-            phone.setDiscoverable(true)
-            val chat = phone.startChat(peerAddress)
-            phone.sendText(chat.id, "Still connected")
-            val invite = peer.mailbox("All").first { peer.openMail(it.id).kind == "chat_invite" }
-            peer.answerInvite(invite.id, true)
-            val received = peer.refreshChats().single { it.peer == address }
-            assertTrue(peer.messages(received.id).any { it.text == "Still connected" })
+            phone.profile.setDiscoverable(true)
+            val chat = phone.chats.start(peerAddress)
+            phone.chats.sendText(chat.id, "Still connected")
+            val invite = peer.mail.mailbox("All").first { peer.mail.open(it.id).kind == "chat_invite" }
+            peer.mail.answerInvite(invite.id, true)
+            val received = peer.chats.refresh().single { it.peer == address }
+            assertTrue(peer.chats.messages(received.id).any { it.text == "Still connected" })
             peer.signOut()
             phone.signOut()
         } finally {
@@ -118,7 +118,7 @@ class LiveBridgeE2eTest {
             val bobDir = store.directoryFor(bobAddr)
             val bobReg = backend.prepareRegistration(bobAddr, bobDir, mocks)
             val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, mocks, ::acceptDefaultChallenges)
-            bob.setDiscoverable(true)
+            bob.profile.setDiscoverable(true)
             val bobSlot = store.registerAccount(bobAddr)
             store.sessionFor(bobSlot.slotId).save(bob.saveSession(bobPass), bobPass, inKeychain = false)
 
@@ -143,8 +143,8 @@ class LiveBridgeE2eTest {
             val charliePass = "charlie-isolated-passphrase"
             store.sessionFor(charlieSlot.slotId).save(charlie.saveSession(charliePass), charliePass, inKeychain = false)
 
-            val chat = aliceMigrated.startChat(bobAddr)
-            aliceMigrated.sendText(chat.id, "Isolated message from Alice")
+            val chat = aliceMigrated.chats.start(bobAddr)
+            aliceMigrated.chats.sendText(chat.id, "Isolated message from Alice")
 
             // Persist latest sessions and disconnect all three (simulating app restart)
             store.sessionFor(aliceSlot.slotId).save(aliceMigrated.saveSession(legacyPass), legacyPass, inKeychain = false)
@@ -171,9 +171,9 @@ class LiveBridgeE2eTest {
                 charlieSlot.directory,
                 mocks,
             )
-            val aliceChat = aliceReopened.refreshChats().single { it.peer == bobAddr }
-            assertTrue(aliceReopened.messages(aliceChat.id).any { it.text == "Isolated message from Alice" })
-            assertTrue(charlieReopened.refreshChats().isEmpty())
+            val aliceChat = aliceReopened.chats.refresh().single { it.peer == bobAddr }
+            assertTrue(aliceReopened.chats.messages(aliceChat.id).any { it.text == "Isolated message from Alice" })
+            assertTrue(charlieReopened.chats.refresh().isEmpty())
 
             aliceReopened.signOut()
             charlieReopened.signOut()
@@ -217,32 +217,32 @@ class LiveBridgeE2eTest {
             )
             assertTrue(seenQuestions.any { it.kind == QuestionKind.Document }, "Expected real server document challenge")
 
-            val details = acct.serverDetails()
+            val details = acct.security.serverDetails()
             assertEquals("coffee.com", details.domain)
             assertTrue(details.connected)
             assertTrue(details.activeTransport.isNotBlank())
             assertTrue(details.hostKeyChanges.isEmpty())
 
             // Usage & proxy preference
-            acct.storageUsage()
-            acct.setProxyRemote(true)
-            acct.setProxyRemote(false)
+            acct.security.storageUsage()
+            acct.security.setProxyRemote(true)
+            acct.security.setProxyRemote(false)
 
             // Password lifecycle: set -> update -> delete
-            assertTrue(acct.setPassword("initial-server-pass-1"))
-            assertTrue(acct.updatePassword("initial-server-pass-1", "updated-server-pass-2"))
-            assertTrue(acct.deletePassword("updated-server-pass-2"))
+            assertTrue(acct.security.setPassword("initial-server-pass-1"))
+            assertTrue(acct.security.updatePassword("initial-server-pass-1", "updated-server-pass-2"))
+            assertTrue(acct.security.deletePassword("updated-server-pass-2"))
 
             // OTP setup returns non-empty provisioning secret
-            val otpSecret = acct.enableOtp("")
+            val otpSecret = acct.security.enableOtp("")
             assertTrue(otpSecret.isNotBlank())
 
             // Session lifetime query
-            val lifetime = acct.sessionLifetime()
+            val lifetime = acct.security.sessionLifetime()
             assertTrue(lifetime >= 0L)
 
             // Erase status starts unscheduled
-            assertEquals(null, acct.eraseStatus())
+            assertEquals(null, acct.security.eraseStatus())
 
             acct.signOut()
         } finally {
@@ -266,14 +266,14 @@ class LiveBridgeE2eTest {
             val bobReg = backend.prepareRegistration(bobAddr, bobDir, mocks)
             val alice = backend.completeRegistration(aliceReg.key, aliceReg.recovery, aliceDir, mocks, ::acceptDefaultChallenges)
             val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, mocks, ::acceptDefaultChallenges)
-            bob.setDiscoverable(true)
+            bob.profile.setDiscoverable(true)
 
-            val chat = alice.startChat(bobAddr)
-            alice.sendText(chat.id, "Saved before offline restart")
-            val invite = bob.mailbox("All").first { bob.openMail(it.id).kind == "chat_invite" }
-            bob.answerInvite(invite.id, true)
-            val bobChat = bob.refreshChats().single { it.peer == aliceAddr }
-            assertTrue(bob.messages(bobChat.id).any { it.text == "Saved before offline restart" })
+            val chat = alice.chats.start(bobAddr)
+            alice.chats.sendText(chat.id, "Saved before offline restart")
+            val invite = bob.mail.mailbox("All").first { bob.mail.open(it.id).kind == "chat_invite" }
+            bob.mail.answerInvite(invite.id, true)
+            val bobChat = bob.chats.refresh().single { it.peer == aliceAddr }
+            assertTrue(bob.chats.messages(bobChat.id).any { it.text == "Saved before offline restart" })
 
             // Save Alice's session and disconnect (simulating process death)
             val pass = "m02-offline-passphrase"
@@ -282,15 +282,15 @@ class LiveBridgeE2eTest {
 
             // Open Alice's retained local history immediately via openOfflineSession
             val aliceOffline = backend.openOfflineSession(savedAlice, pass, aliceDir, mocks)
-            val offlineChats = aliceOffline.refreshChats()
+            val offlineChats = aliceOffline.chats.refresh()
             assertTrue(offlineChats.any { it.peer == bobAddr })
             val offlineChatId = offlineChats.single { it.peer == bobAddr }.id
-            assertTrue(aliceOffline.messages(offlineChatId).any { it.text == "Saved before offline restart" })
+            assertTrue(aliceOffline.chats.messages(offlineChatId).any { it.text == "Saved before offline restart" })
             aliceOffline.disconnect()
 
             // Also verify openKeptHistory opens retained local history with .sbkey alone
             val aliceKept = backend.openKeptHistory(aliceReg.key, "", aliceDir, mocks)
-            val keptChats = aliceKept.refreshChats()
+            val keptChats = aliceKept.chats.refresh()
             assertTrue(keptChats.any { it.peer == bobAddr })
             aliceKept.disconnect()
 
@@ -303,10 +303,10 @@ class LiveBridgeE2eTest {
 
             val baseline = bob.waitUpdates(0L, 150)
             val startSeq = baseline.maxOfOrNull { it.seq } ?: 0L
-            aliceOnline.sendText(offlineChatId, "Live delta delivery check")
+            aliceOnline.chats.sendText(offlineChatId, "Live delta delivery check")
             val liveDeltas = bob.waitUpdates(startSeq, 10_000)
             assertTrue(liveDeltas.isNotEmpty(), "Expected live AccountDelta from Keeper without 8s polling")
-            assertTrue(bob.messages(bobChat.id).any { it.text == "Live delta delivery check" })
+            assertTrue(bob.chats.messages(bobChat.id).any { it.text == "Live delta delivery check" })
 
             // Reconcile history & retry outbox succeed cleanly
             bob.reconcileHistory()
@@ -335,37 +335,37 @@ class LiveBridgeE2eTest {
             val bobReg = backend.prepareRegistration(bobAddr, bobDir, dnsMocks)
             val alice = backend.completeRegistration(aliceReg.key, aliceReg.recovery, aliceDir, dnsMocks, ::acceptDefaultChallenges)
             val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, dnsMocks, ::acceptDefaultChallenges)
-            alice.setDiscoverable(true)
-            bob.setDiscoverable(true)
+            alice.profile.setDiscoverable(true)
+            bob.profile.setDiscoverable(true)
 
             // Notification stacks & alerts sync cleanly on a fresh account
-            val stacks = alice.syncNotifications()
+            val stacks = alice.notifications.sync()
             assertTrue(stacks.size >= 0)
-            val alerts = alice.listAlerts(sync = true)
+            val alerts = alice.notifications.alerts(sync = true)
             assertTrue(alerts.size >= 0)
 
             // Public group alert mute & unmute round-trip
-            val group = alice.createGroup("m03grp$stamp", "M03 Group", "Notification test")
-            assertEquals(false, alice.isChatMuted(group.id))
-            alice.setChatMuted(group.id, true)
-            assertEquals(true, alice.isChatMuted(group.id))
-            alice.setChatMuted(group.id, false)
-            assertEquals(false, alice.isChatMuted(group.id))
+            val group = alice.chats.createGroup("m03grp$stamp", "M03 Group", "Notification test")
+            assertEquals(false, alice.notifications.isChatMuted(group.id))
+            alice.notifications.setChatMuted(group.id, true)
+            assertEquals(true, alice.notifications.isChatMuted(group.id))
+            alice.notifications.setChatMuted(group.id, false)
+            assertEquals(false, alice.notifications.isChatMuted(group.id))
 
             // Direct conversation mute & unmute round-trip
-            val direct = alice.startChat(bobAddr)
-            assertEquals(false, alice.isChatMuted(direct.id))
-            alice.setChatMuted(direct.id, true)
-            assertEquals(true, alice.isChatMuted(direct.id))
-            alice.setChatMuted(direct.id, false)
-            assertEquals(false, alice.isChatMuted(direct.id))
+            val direct = alice.chats.start(bobAddr)
+            assertEquals(false, alice.notifications.isChatMuted(direct.id))
+            alice.notifications.setChatMuted(direct.id, true)
+            assertEquals(true, alice.notifications.isChatMuted(direct.id))
+            alice.notifications.setChatMuted(direct.id, false)
+            assertEquals(false, alice.notifications.isChatMuted(direct.id))
 
             // UnifiedPush endpoint register, rotate and unregister against the real server
-            val registered = alice.setPushEndpoint("https://push.coffee.com/up/device-1")
+            val registered = alice.notifications.setPushEndpoint("https://push.coffee.com/up/device-1")
             assertTrue(registered)
-            val rotated = alice.setPushEndpoint("https://push.coffee.com/up/device-2")
+            val rotated = alice.notifications.setPushEndpoint("https://push.coffee.com/up/device-2")
             assertTrue(rotated)
-            val unregistered = alice.setPushEndpoint(null)
+            val unregistered = alice.notifications.setPushEndpoint(null)
             assertTrue(unregistered)
 
             alice.signOut()
@@ -394,47 +394,47 @@ class LiveBridgeE2eTest {
             val bobReg = backend.prepareRegistration(bobAddr, bobDir, dnsMocks)
             val alice1 = backend.completeRegistration(aliceReg.key, aliceReg.recovery, aliceDir1, dnsMocks, ::acceptDefaultChallenges)
             val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, dnsMocks, ::acceptDefaultChallenges)
-            alice1.setDiscoverable(true)
-            bob.setDiscoverable(true)
+            alice1.profile.setDiscoverable(true)
+            bob.profile.setDiscoverable(true)
 
             // Exchange contacts so Alice holds Bob in her address book across recovery and key rotation
-            bob.requestContact(aliceAddr)
-            val aliceContactReq = alice1.mailbox("All").first { alice1.openMail(it.id).kind == "contact_request" }
-            alice1.answerInvite(aliceContactReq.id, true)
-            alice1.setContactTrust(bobAddr, true)
+            bob.contacts.request(aliceAddr)
+            val aliceContactReq = alice1.mail.mailbox("All").first { alice1.mail.open(it.id).kind == "contact_request" }
+            alice1.mail.answerInvite(aliceContactReq.id, true)
+            alice1.contacts.setTrust(bobAddr, true)
 
             // 1. Rejected link code grants no access
             val rejectedLink = backend.startDeviceLink("coffee.com", aliceDir2, dnsMocks)
-            val rejectedInspect = alice1.inspectLinkCode(rejectedLink.code)
+            val rejectedInspect = alice1.recovery.inspectLinkCode(rejectedLink.code)
             assertEquals(rejectedLink.safetyCode, rejectedInspect.safetyCode)
-            alice1.cancelLinkInspection(rejectedLink.code)
+            alice1.recovery.cancelLinkInspection(rejectedLink.code)
             assertEquals(null, rejectedLink.pollAndConnect(::acceptDefaultChallenges))
             rejectedLink.cancel()
 
             // 2. Approved link code joins second device with matching safety code
             val link = backend.startDeviceLink("coffee.com", aliceDir2, dnsMocks)
-            val inspect = alice1.inspectLinkCode(link.code)
+            val inspect = alice1.recovery.inspectLinkCode(link.code)
             assertEquals(link.safetyCode, inspect.safetyCode)
             assertEquals("coffee.com", inspect.domain)
-            alice1.approveLinkCode(link.code, aliceReg.key, "")
+            alice1.recovery.approveLinkCode(link.code, aliceReg.key, "")
             val alice2 = link.pollAndConnect(::acceptDefaultChallenges)
                 ?: error("Expected approved link to connect second device")
-            assertEquals(aliceAddr, alice2.profile().address)
-            assertEquals(2, alice1.devices().size)
+            assertEquals(aliceAddr, alice2.profile.summary().address)
+            assertEquals(2, alice1.security.devices().size)
 
             // 3. Identity export & recovery code replacement + preview
-            val pinnedBytes = alice1.exportIdentityFile(aliceReg.key, "", "")
+            val pinnedBytes = alice1.recovery.exportIdentityFile(aliceReg.key, "", "")
             assertTrue(pinnedBytes.isNotEmpty())
-            val freshRecovery = alice1.replaceRecoveryCodeWithOld(aliceReg.recovery)
+            val freshRecovery = alice1.recovery.replaceRecoveryCodeWithOld(aliceReg.recovery)
             assertTrue(freshRecovery.split(' ').size == 13)
-            val preview = alice1.previewRecovery(freshRecovery)
+            val preview = alice1.recovery.preview(freshRecovery)
             assertEquals(aliceAddr, preview.address)
             assertEquals(null, preview.replacedAt)
             assertEquals(2, preview.activeSessions.size)
 
             // 4. Same-server recovery revoking device 2 and rotating identity key
-            val dev2Fp = alice1.devices().first { !it.current }.fingerprint
-            val recovered = alice1.recoverSameServer(
+            val dev2Fp = alice1.security.devices().first { !it.current }.fingerprint
+            val recovered = alice1.recovery.recoverSameServer(
                 code = freshRecovery,
                 key = aliceReg.key,
                 password = "",
@@ -446,12 +446,12 @@ class LiveBridgeE2eTest {
             )
             assertEquals(aliceAddr, recovered.newAddress)
             assertTrue(recovered.identityKey.isNotEmpty())
-            assertEquals(1, recovered.account.devices().size)
+            assertEquals(1, recovered.account.security.devices().size)
             alice2.disconnect()
 
             // 5. Same-server move rejected cleanly & invite-only cross-server move refused cleanly, keeping account intact
             val sameServerErr = runCatching {
-                recovered.account.moveAccount(
+                recovered.account.recovery.moveAccount(
                     key = recovered.identityKey,
                     password = "",
                     sealPassword = "",
@@ -463,7 +463,7 @@ class LiveBridgeE2eTest {
             assertTrue(sameServerErr?.message?.contains("different server", ignoreCase = true) == true)
 
             val inviteOnlyError = runCatching {
-                recovered.account.moveAccount(
+                recovered.account.recovery.moveAccount(
                     key = recovered.identityKey,
                     password = "",
                     sealPassword = "",
@@ -473,14 +473,14 @@ class LiveBridgeE2eTest {
                 )
             }.exceptionOrNull()
             assertTrue(inviteOnlyError != null, "Expected invite-only server to refuse move without invitation")
-            assertEquals(aliceAddr, recovered.account.profile().address)
+            assertEquals(aliceAddr, recovered.account.profile.summary().address)
 
             // 6. Verify root secret rotation & account key rotation succeed and contacts remain intact
-            val rotatedSeq = recovered.account.rotateRootSecret()
+            val rotatedSeq = recovered.account.recovery.rotateRootSecret()
             assertTrue(rotatedSeq > 0L)
-            val rotatedKey = recovered.account.rotateAccountKey(recovered.identityKey, "", "", "")
+            val rotatedKey = recovered.account.recovery.rotateAccountKey(recovered.identityKey, "", "", "")
             assertTrue(rotatedKey.isNotEmpty())
-            val contacts = recovered.account.contacts()
+            val contacts = recovered.account.contacts.list()
             assertTrue(contacts.any { it.address == bobAddr })
 
             recovered.account.signOut()
@@ -499,19 +499,19 @@ class LiveBridgeE2eTest {
             val address = "prof${System.currentTimeMillis()}@coffee.com"
             val reg = backend.prepareRegistration(address, root.path, dns)
             val account = backend.completeRegistration(reg.key, reg.recovery, root.path, dns, ::acceptDefaultChallenges)
-            account.setDiscoverable(true)
-            suspend fun bio() = account.profileValues().single { it.field == "Biography" }
-            account.saveProfileValue(bio(), "Testing profile", "Private")
+            account.profile.setDiscoverable(true)
+            suspend fun bio() = account.profile.values().single { it.field == "Biography" }
+            account.profile.saveValue(bio(), "Testing profile", "Private")
             assertEquals("Private", bio().visibility)
-            assertFails { account.saveProfileValue(bio(), "Different value", "Public") }
-            account.saveProfileValue(bio(), "Testing profile", "Contacts")
+            assertFails { account.profile.saveValue(bio(), "Different value", "Public") }
+            account.profile.saveValue(bio(), "Testing profile", "Contacts")
             assertEquals("Contacts", bio().visibility)
-            account.saveProfileValue(bio(), "Updated profile", "Contacts")
+            account.profile.saveValue(bio(), "Updated profile", "Contacts")
             assertEquals("Updated profile", bio().value)
-            account.deleteProfileValue("Biography")
+            account.profile.deleteValue("Biography")
             assertTrue(!bio().present)
-            assertFails { account.resolveSocialLink("https://example.com") }
-            assertTrue(account.resolveSocialLink(address).contains(address))
+            assertFails { account.profile.resolveSocialLink("https://example.com") }
+            assertTrue(account.profile.resolveSocialLink(address).contains(address))
             account.signOut()
         } finally {
             root.deleteRecursively()
@@ -534,32 +534,32 @@ class LiveBridgeE2eTest {
             val br = backend.prepareRegistration(b, bobDir, dns)
             val alice = backend.completeRegistration(ar.key, ar.recovery, aliceDir, dns, ::acceptDefaultChallenges)
             val bob = backend.completeRegistration(br.key, br.recovery, bobDir, dns, ::acceptDefaultChallenges)
-            alice.setDiscoverable(true)
-            bob.setDiscoverable(true)
-            val link = alice.createContactInvite()
-            assertEquals(a, bob.contactInviteAddress(link))
-            assertFails { bob.contactInviteAddress("https://example.com") }
-            bob.openContactInvite(link)
-            alice.revokeContactInvite(alice.contactInvites().single { it.link == link }.id)
-            assertTrue(alice.contactInvites().none { it.link == link })
-            val card = bob.exportContactCard(b, "contact-passphrase")
-            assertFails { alice.importContactCard(card, "incorrect") }
-            assertEquals(b, alice.importContactCard(card, "contact-passphrase"))
-            alice.saveContactList(net.nosial.socialapp.model.ContactList("", "Team", listOf(b, b)))
-            val list = alice.contactLists().single()
+            alice.profile.setDiscoverable(true)
+            bob.profile.setDiscoverable(true)
+            val link = alice.contacts.createInvite()
+            assertEquals(a, bob.contacts.inviteAddress(link))
+            assertFails { bob.contacts.inviteAddress("https://example.com") }
+            bob.contacts.openInvite(link)
+            alice.contacts.revokeInvite(alice.contacts.invites().single { it.link == link }.id)
+            assertTrue(alice.contacts.invites().none { it.link == link })
+            val card = bob.contacts.exportCard(b, "contact-passphrase")
+            assertFails { alice.contacts.importCard(card, "incorrect") }
+            assertEquals(b, alice.contacts.importCard(card, "contact-passphrase"))
+            alice.contacts.saveList(net.nosial.socialapp.model.ContactList("", "Team", listOf(b, b)))
+            val list = alice.contacts.lists().single()
             assertEquals(listOf(b), list.members)
-            alice.saveContactList(list.copy(name = "Work"))
-            alice.setContactTrust(b, true)
-            val first = alice.contactAccess(b)
+            alice.contacts.saveList(list.copy(name = "Work"))
+            alice.contacts.setTrust(b, true)
+            val first = alice.contacts.access(b)
             assertTrue(first.fingerprint.isNotBlank() && "contact" in first.issued)
             val second = backend.signIn(ar.key, "", dir("second"), dns)
-            assertEquals("Work", second.contactLists().single().name)
-            assertEquals(first.fingerprint, second.contactAccess(b).fingerprint)
-            assertTrue("contact" in second.contactAccess(b).issued)
-            second.revokeContactGrant(b)
-            assertTrue(alice.contactAccess(b).issued.isEmpty())
-            second.deleteContactList(list.id)
-            assertTrue(alice.contactLists().isEmpty())
+            assertEquals("Work", second.contacts.lists().single().name)
+            assertEquals(first.fingerprint, second.contacts.access(b).fingerprint)
+            assertTrue("contact" in second.contacts.access(b).issued)
+            second.contacts.revokeGrant(b)
+            assertTrue(alice.contacts.access(b).issued.isEmpty())
+            second.contacts.deleteList(list.id)
+            assertTrue(alice.contacts.lists().isEmpty())
             second.signOut()
             alice.signOut()
             bob.signOut()
@@ -584,38 +584,38 @@ class LiveBridgeE2eTest {
             val bobReg = backend.prepareRegistration(bobAddr, bobDir, dnsMocks)
             var alice = backend.completeRegistration(aliceReg.key, aliceReg.recovery, aliceDir, dnsMocks, ::acceptDefaultChallenges)
             val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, dnsMocks, ::acceptDefaultChallenges)
-            alice.setDiscoverable(true)
-            bob.setDiscoverable(true)
+            alice.profile.setDiscoverable(true)
+            bob.profile.setDiscoverable(true)
 
             // 1. Folder create, rename, and list
-            val folder = alice.createFolder("Docs", "")
-            val renamedFolder = alice.updateFolder(folder.id, "Reports", "")
+            val folder = alice.drive.createFolder("Docs", "")
+            val renamedFolder = alice.drive.updateFolder(folder.id, "Reports", "")
             assertEquals("Reports", renamedFolder.name)
-            assertTrue(alice.listFolders().any { it.id == folder.id && it.name == "Reports" })
+            assertTrue(alice.drive.folders().any { it.id == folder.id && it.name == "Reports" })
 
             // 2. Bounded streaming upload & download of a 3 MiB file with exact byte match
             val srcFile = File(root, "large.bin")
             val payload = ByteArray(3 * 1024 * 1024) { ((it * 31 + 7) and 0xFF).toByte() }
             srcFile.writeBytes(payload)
             val upload = async {
-                runCatching { alice.uploadFilePath(srcFile.absolutePath, "large.bin", "application/octet-stream", folder.id, "t-up-1") }
+                runCatching { alice.drive.uploadPath(srcFile.absolutePath, "large.bin", "application/octet-stream", folder.id, "t-up-1") }
             }
             withTimeout(15_000) {
-                while (alice.activeTransfers().none { it.upload && it.name == srcFile.name }) {
+                while (alice.drive.activeTransfers().none { it.upload && it.name == srcFile.name }) {
                     check(!upload.isCompleted) { "Upload ended before cancellation" }
                     delay(1)
                 }
             }
-            assertTrue(alice.cancelTransfer("t-up-1"))
+            assertTrue(alice.drive.cancelTransfer("t-up-1"))
             assertTrue(upload.await().isFailure)
             val sessionPassword = "resume-drive-test"
             val session = alice.saveSession(sessionPassword)
             alice.disconnect()
             alice = backend.resumeSession(session, sessionPassword, aliceDir, dnsMocks)
-            val interrupted = alice.files(false).single { it.name == srcFile.name && it.folderId == folder.id }
+            val interrupted = alice.drive.files(false).single { it.name == srcFile.name && it.folderId == folder.id }
             val wrong = File(root, "changed.bin").apply { writeBytes(ByteArray(payload.size)) }
-            assertFails { alice.resumeFileUpload(interrupted.host, interrupted.id, wrong.absolutePath, "t-up-1") }
-            val uploaded = alice.resumeFileUpload(interrupted.host, interrupted.id, srcFile.absolutePath, "t-up-1")
+            assertFails { alice.drive.resumeUpload(interrupted.host, interrupted.id, wrong.absolutePath, "t-up-1") }
+            val uploaded = alice.drive.resumeUpload(interrupted.host, interrupted.id, srcFile.absolutePath, "t-up-1")
             assertEquals(interrupted.id, uploaded.id)
             assertEquals("large.bin", uploaded.name)
             assertEquals(folder.id, uploaded.folderId)
@@ -624,57 +624,57 @@ class LiveBridgeE2eTest {
             val dlFile = File(root, "downloaded.bin")
             dlFile.writeText("previous contents")
             val cancelled = async {
-                runCatching { alice.downloadFileToPath(uploaded.host, uploaded.id, dlFile.absolutePath, "t-dl-1") }
+                runCatching { alice.drive.downloadToPath(uploaded.host, uploaded.id, dlFile.absolutePath, "t-dl-1") }
             }
             withTimeout(15_000) {
-                while (!alice.cancelTransfer("t-dl-1")) {
+                while (!alice.drive.cancelTransfer("t-dl-1")) {
                     check(!cancelled.isCompleted) { "Download ended before cancellation" }
                     delay(1)
                 }
             }
             assertTrue(cancelled.await().isFailure)
             assertEquals("previous contents", dlFile.readText())
-            alice.downloadFileToPath(uploaded.host, uploaded.id, dlFile.absolutePath, "t-dl-1")
+            alice.drive.downloadToPath(uploaded.host, uploaded.id, dlFile.absolutePath, "t-dl-1")
             assertTrue(dlFile.readBytes().contentEquals(payload), "Streamed download bytes must match uploaded file")
 
             val copies = File(aliceDir, "kept-files").absolutePath
-            alice.enableLocalKeeper(copies)
-            assertEquals(0, alice.updateLocalCopies())
-            assertTrue(alice.isLocalKeeper())
-            val held = alice.localCacheInfo(copies, 0)
+            alice.drive.enableLocalKeeper(copies)
+            assertEquals(0, alice.drive.updateLocalCopies())
+            assertTrue(alice.drive.isLocalKeeper())
+            val held = alice.drive.localCacheInfo(copies, 0)
             assertEquals(1, held.files)
             assertTrue(held.bytes >= payload.size)
-            alice.disableLocalKeeper()
-            assertTrue(!alice.isLocalKeeper())
-            assertFails { alice.clearLocalCache(copies) }
-            assertEquals(held, alice.localCacheInfo(copies, 0))
+            alice.drive.disableLocalKeeper()
+            assertTrue(!alice.drive.isLocalKeeper())
+            assertFails { alice.drive.clearLocalCache(copies) }
+            assertEquals(held, alice.drive.localCacheInfo(copies, 0))
 
             // 3. Move & rename file to root
-            val moved = alice.moveFile(uploaded.host, uploaded.id, "report-final.bin", "")
+            val moved = alice.drive.moveFile(uploaded.host, uploaded.id, "report-final.bin", "")
             assertEquals("report-final.bin", moved.name)
             assertEquals("", moved.folderId)
 
             // 4. Access grant, list grants, and revoke
-            assertTrue(alice.grantFileAccess(moved.id, listOf(bobAddr)))
-            val grants = alice.listFileGrants(moved.id)
+            assertTrue(alice.drive.grantAccess(moved.id, listOf(bobAddr)))
+            val grants = alice.drive.grants(moved.id)
             assertTrue(grants.any { it.grantee == bobAddr })
-            assertTrue(alice.revokeFileAccess(moved.id, listOf(bobAddr)))
-            assertTrue(alice.listFileGrants(moved.id).none { it.grantee == bobAddr })
+            assertTrue(alice.drive.revokeAccess(moved.id, listOf(bobAddr)))
+            assertTrue(alice.drive.grants(moved.id).none { it.grantee == bobAddr })
 
             // 5. Trash, restore, trash again, and empty trash + folder delete
-            alice.setFileTrashed(moved.host, moved.id, true)
-            assertTrue(alice.files(includeTrash = true).any { it.id == moved.id })
-            alice.setFileTrashed(moved.host, moved.id, false)
-            assertTrue(alice.files(includeTrash = false).any { it.id == moved.id })
-            alice.setFileTrashed(moved.host, moved.id, true)
-            val emptied = alice.emptyTrash()
+            alice.drive.setTrashed(moved.host, moved.id, true)
+            assertTrue(alice.drive.files(includeTrash = true).any { it.id == moved.id })
+            alice.drive.setTrashed(moved.host, moved.id, false)
+            assertTrue(alice.drive.files(includeTrash = false).any { it.id == moved.id })
+            alice.drive.setTrashed(moved.host, moved.id, true)
+            val emptied = alice.drive.emptyTrash()
             assertTrue(emptied >= 1)
-            alice.deleteFolder(folder.id)
+            alice.drive.deleteFolder(folder.id)
 
             // 6. Reconciliation & local cache info
-            val rec = alice.reconcileFiles()
+            val rec = alice.drive.reconcile()
             assertTrue(rec.missingCount >= 0 && rec.unnamedCount >= 0)
-            val cacheInfo = alice.localCacheInfo(File(root, "cache").absolutePath, 64L * 1024 * 1024)
+            val cacheInfo = alice.drive.localCacheInfo(File(root, "cache").absolutePath, 64L * 1024 * 1024)
             assertEquals(0L, cacheInfo.bytes)
 
             alice.signOut()
@@ -706,14 +706,14 @@ class LiveBridgeE2eTest {
             val alice = backend.completeRegistration(aliceReg.key, aliceReg.recovery, aliceDir, dnsMocks, ::acceptDefaultChallenges)
             val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, dnsMocks, ::acceptDefaultChallenges)
             val carol = backend.completeRegistration(carolReg.key, carolReg.recovery, carolDir, dnsMocks, ::acceptDefaultChallenges)
-            alice.setDiscoverable(true)
-            bob.setDiscoverable(true)
-            carol.setDiscoverable(true)
+            alice.profile.setDiscoverable(true)
+            bob.profile.setDiscoverable(true)
+            carol.profile.setDiscoverable(true)
 
             // 1. Draft saved on device 1 reopens on device 2
             val keyFile = backend.sealKey(aliceReg.key, pass)
             val alice2 = backend.signIn(keyFile, pass, aliceDev2Dir, dnsMocks)
-            val savedDraftId = alice.saveLetter(
+            val savedDraftId = alice.mail.saveDraft(
                 net.nosial.socialapp.model.Letter(
                     to = bobAddr,
                     bcc = carolAddr,
@@ -722,14 +722,14 @@ class LiveBridgeE2eTest {
                     requestReceipt = true,
                 ),
             )
-            assertTrue(alice2.letterDrafts().any { it.id == savedDraftId && it.subject == "Synced Draft" && it.bcc == carolAddr })
-            alice.deleteLetter(savedDraftId)
+            assertTrue(alice2.mail.drafts().any { it.id == savedDraftId && it.subject == "Synced Draft" && it.bcc == carolAddr })
+            alice.mail.deleteDraft(savedDraftId)
             alice2.signOut()
 
             // 2. Upload file and send To Bob + Bcc Carol + read receipt; verify Bcc stays private from Bob
-            alice.uploadFile("note.txt", "attached payload".encodeToByteArray())
-            val uploaded = alice.files(false).first { it.name == "note.txt" }
-            val outcomes = alice.sendLetter(
+            alice.drive.upload("note.txt", "attached payload".encodeToByteArray())
+            val uploaded = alice.drive.files(false).first { it.name == "note.txt" }
+            val outcomes = alice.mail.sendLetter(
                 net.nosial.socialapp.model.Letter(
                     to = bobAddr,
                     bcc = carolAddr,
@@ -742,19 +742,19 @@ class LiveBridgeE2eTest {
             assertTrue(outcomes.any { it.recipient == bobAddr && it.status == "Delivered" })
             assertTrue(outcomes.any { it.recipient == carolAddr && it.status == "Delivered" })
 
-            val bobMailSummary = bob.mailbox("Inbox").first { it.subject == "Confidential Brief" }
-            val bobOpened = bob.openMail(bobMailSummary.id)
+            val bobMailSummary = bob.mail.mailbox("Inbox").first { it.subject == "Confidential Brief" }
+            val bobOpened = bob.mail.open(bobMailSummary.id)
             assertTrue(bobOpened.bcc.isEmpty(), "Bcc must never be visible to To recipient")
             assertEquals(1, bobOpened.attachments.size)
             assertTrue(bobOpened.readReceiptRequested)
-            assertTrue(bob.sendMailReadReceipt(bobMailSummary.id))
+            assertTrue(bob.mail.sendReadReceipt(bobMailSummary.id))
 
-            val carolMailSummary = carol.mailbox("Inbox").first { it.subject == "Confidential Brief" }
-            val carolOpened = carol.openMail(carolMailSummary.id)
+            val carolMailSummary = carol.mail.mailbox("Inbox").first { it.subject == "Confidential Brief" }
+            val carolOpened = carol.mail.open(carolMailSummary.id)
             assertEquals("Confidential Brief", carolOpened.subject)
 
             // 3. Forward from Bob to Carol preserves attachments
-            val fwdOutcomes = bob.sendLetter(
+            val fwdOutcomes = bob.mail.sendLetter(
                 net.nosial.socialapp.model.Letter(
                     to = carolAddr,
                     subject = "Fwd: Confidential Brief",
@@ -763,13 +763,13 @@ class LiveBridgeE2eTest {
                 forwardOf = bobMailSummary.id,
             )
             assertTrue(fwdOutcomes.any { it.recipient == carolAddr && it.status == "Delivered" })
-            val carolFwd = carol.mailbox("Inbox").first { it.subject == "Fwd: Confidential Brief" }
-            assertEquals(1, carol.openMail(carolFwd.id).attachments.size)
+            val carolFwd = carol.mail.mailbox("Inbox").first { it.subject == "Fwd: Confidential Brief" }
+            assertEquals(1, carol.mail.open(carolFwd.id).attachments.size)
 
             // 4. Custom folder, label, rule, contact rule, routing & thread mute
-            val folder = alice.createMailFolder("Work", "")
-            val label = alice.saveMailLabel("", "Urgent", "red")
-            val rule = alice.saveMailRule(
+            val folder = alice.mail.createFolder("Work", "")
+            val label = alice.mail.saveLabel("", "Urgent", "red")
+            val rule = alice.mail.saveRule(
                 net.nosial.socialapp.model.MailRuleItem(
                     name = "Work rule",
                     position = 1,
@@ -779,21 +779,21 @@ class LiveBridgeE2eTest {
                     labels = listOf(label.id),
                 ),
             )
-            assertTrue(alice.mailFolders().any { it.id == folder.id && it.name == "Work" })
-            assertTrue(alice.mailLabels().any { it.id == label.id && it.name == "Urgent" })
-            assertTrue(alice.mailRules().any { it.id == rule.id })
-            alice.setMailContactRule(bobAddr, listOf("invitation"), folder.id)
-            assertTrue(alice.mailContactRules().any { it.address == bobAddr })
-            alice.setMailRoute("share", folder.id)
-            assertTrue(alice.mailRouting().any { it.category == "share" && it.folderId == folder.id })
+            assertTrue(alice.mail.folders().any { it.id == folder.id && it.name == "Work" })
+            assertTrue(alice.mail.labels().any { it.id == label.id && it.name == "Urgent" })
+            assertTrue(alice.mail.rules().any { it.id == rule.id })
+            alice.mail.setContactRule(bobAddr, listOf("invitation"), folder.id)
+            assertTrue(alice.mail.contactRules().any { it.address == bobAddr })
+            alice.mail.setRoute("share", folder.id)
+            assertTrue(alice.mail.routing().any { it.category == "share" && it.folderId == folder.id })
 
-            bob.setMailThreadMuted(bobMailSummary.id, true)
-            assertTrue(bob.isMailThreadMuted(bobMailSummary.id))
-            bob.setMailThreadMuted(bobMailSummary.id, false)
+            bob.mail.setThreadMuted(bobMailSummary.id, true)
+            assertTrue(bob.mail.isThreadMuted(bobMailSummary.id))
+            bob.mail.setThreadMuted(bobMailSummary.id, false)
 
-            alice.deleteMailRule(rule.id)
-            alice.deleteMailLabel(label.id)
-            alice.deleteMailFolder(folder.id)
+            alice.mail.deleteRule(rule.id)
+            alice.mail.deleteLabel(label.id)
+            alice.mail.deleteFolder(folder.id)
 
             alice.signOut()
             bob.signOut()
@@ -823,47 +823,47 @@ class LiveBridgeE2eTest {
             val alice = backend.completeRegistration(aliceReg.key, aliceReg.recovery, aliceDir, dnsMocks, ::acceptDefaultChallenges)
             val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, dnsMocks, ::acceptDefaultChallenges)
             val carol = backend.completeRegistration(carolReg.key, carolReg.recovery, carolDir, dnsMocks, ::acceptDefaultChallenges)
-            alice.setDiscoverable(true)
-            bob.setDiscoverable(true)
-            carol.setDiscoverable(true)
+            alice.profile.setDiscoverable(true)
+            bob.profile.setDiscoverable(true)
+            carol.profile.setDiscoverable(true)
 
             // Contact request queue + accept
-            alice.requestContact(bobAddr)
-            val reqs = bob.contactRequests()
+            alice.contacts.request(bobAddr)
+            val reqs = bob.contacts.requests()
             assertTrue(reqs.any { it.from == aliceAddr })
-            bob.answerContactRequest(reqs.first { it.from == aliceAddr }.id, true)
-            val access = bob.contactAccess(aliceAddr)
+            bob.contacts.answerRequest(reqs.first { it.from == aliceAddr }.id, true)
+            val access = bob.contacts.access(aliceAddr)
             assertTrue(access.fingerprint.isNotBlank() && !access.keyChanged && !access.deleted)
 
             // Direct chats Alice<->Bob and Bob<->Carol
-            val abChat = alice.startChat(bobAddr).id
-            alice.sendText(abChat, "Original direct message")
-            bob.answerInvite(bob.mailbox("All").first { bob.openMail(it.id).kind == "chat_invite" }.id, true)
-            val bobAbChat = bob.refreshChats().first { it.peer == aliceAddr }.id
-            bob.sendTyping(bobAbChat)
-            val abMsgs = bob.directHistoryPage(bobAbChat, 0, 50).messages
+            val abChat = alice.chats.start(bobAddr).id
+            alice.chats.sendText(abChat, "Original direct message")
+            bob.mail.answerInvite(bob.mail.mailbox("All").first { bob.mail.open(it.id).kind == "chat_invite" }.id, true)
+            val bobAbChat = bob.chats.refresh().first { it.peer == aliceAddr }.id
+            bob.chats.sendTyping(bobAbChat)
+            val abMsgs = bob.chats.directHistoryPage(bobAbChat, 0, 50).messages
             assertTrue(abMsgs.any { it.text == "Original direct message" })
 
-            val bcChat = bob.startChat(carolAddr).id
-            bob.forwardChatMessage(bobAbChat, abMsgs.first { it.text == "Original direct message" }.id, bcChat)
-            carol.answerInvite(carol.mailbox("All").first { carol.openMail(it.id).kind == "chat_invite" }.id, true)
-            val carolBcChat = carol.refreshChats().first { it.peer == bobAddr }.id
-            val carolMsgs = carol.messages(carolBcChat)
+            val bcChat = bob.chats.start(carolAddr).id
+            bob.chats.forwardMessage(bobAbChat, abMsgs.first { it.text == "Original direct message" }.id, bcChat)
+            carol.mail.answerInvite(carol.mail.mailbox("All").first { carol.mail.open(it.id).kind == "chat_invite" }.id, true)
+            val carolBcChat = carol.chats.refresh().first { it.peer == bobAddr }.id
+            val carolMsgs = carol.chats.messages(carolBcChat)
             assertTrue(carolMsgs.any { it.text.contains("Original direct message") })
 
-            assertTrue(bob.directChatsWithPeer(aliceAddr).isNotEmpty())
-            assertTrue(bob.sharedChatFiles(bobAbChat).isEmpty())
+            assertTrue(bob.chats.directChatsWithPeer(aliceAddr).isNotEmpty())
+            assertTrue(bob.chats.sharedFiles(bobAbChat).isEmpty())
 
             var frames = 0
             val voice = net.nosial.socialapp.platform.captureWave({ frames >= 20 }, {}) {
                 frames++
                 it.size
             }
-            assertFails { alice.sendVoiceMessage(abChat, byteArrayOf(1, 2)) }
-            alice.sendVoiceMessage(abChat, voice)
-            val note = bob.messages(bobAbChat).flatMap { it.attachments }.single { it.kind == "voice" }
+            assertFails { alice.chats.sendVoice(abChat, byteArrayOf(1, 2)) }
+            alice.chats.sendVoice(abChat, voice)
+            val note = bob.chats.messages(bobAbChat).flatMap { it.attachments }.single { it.kind == "voice" }
             assertEquals(1000L, note.durationMs)
-            assertTrue(voice.contentEquals(bob.downloadChatFile(bobAbChat, note.fileId)))
+            assertTrue(voice.contentEquals(bob.chats.downloadFile(bobAbChat, note.fileId)))
 
             alice.signOut()
             bob.signOut()
@@ -889,59 +889,59 @@ class LiveBridgeE2eTest {
             val bobReg = backend.prepareRegistration(bobAddr, bobDir, dnsMocks)
             val alice = backend.completeRegistration(aliceReg.key, aliceReg.recovery, aliceDir, dnsMocks, ::acceptDefaultChallenges)
             val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, dnsMocks, ::acceptDefaultChallenges)
-            alice.setDiscoverable(true)
-            bob.setDiscoverable(true)
+            alice.profile.setDiscoverable(true)
+            bob.profile.setDiscoverable(true)
 
             // 1. Public group: create, role checks, topic/rules, message pin, delete
-            val pubGroup = alice.createGroupWithOptions("", "grp$stamp", "Public Crew", "Test crew", false)
-            val ownerInfo = alice.groupRoleInfo(pubGroup.id)
+            val pubGroup = alice.spaces.createGroupWithOptions("", "grp$stamp", "Public Crew", "Test crew", false)
+            val ownerInfo = alice.spaces.groupRoleInfo(pubGroup.id)
             assertEquals("owner", ownerInfo.myRole)
             assertTrue(ownerInfo.canModerate && ownerInfo.canSettings && ownerInfo.canPromote)
-            val outsiderInfo = bob.groupRoleInfo(pubGroup.id)
+            val outsiderInfo = bob.spaces.groupRoleInfo(pubGroup.id)
             assertEquals("visitor", outsiderInfo.myRole)
             assertTrue(!outsiderInfo.canModerate && !outsiderInfo.canSettings)
 
-            alice.setGroupProperty(pubGroup.id, "topic", "Weekly sync")
-            alice.setGroupProperty(pubGroup.id, "rules", "Be respectful")
-            assertEquals("Weekly sync", alice.groupRoleInfo(pubGroup.id).topic)
+            alice.spaces.setGroupProperty(pubGroup.id, "topic", "Weekly sync")
+            alice.spaces.setGroupProperty(pubGroup.id, "rules", "Be respectful")
+            assertEquals("Weekly sync", alice.spaces.groupRoleInfo(pubGroup.id).topic)
 
-            alice.sendText(pubGroup.id, "Pinned announcement")
-            val grpMsg = alice.messages(pubGroup.id).first { it.text == "Pinned announcement" }
-            alice.moderateGroupMessage(pubGroup.id, grpMsg.id, "pin")
-            assertTrue(alice.messages(pubGroup.id).first { it.id == grpMsg.id }.pinned)
-            alice.deleteGroup(pubGroup.id)
+            alice.chats.sendText(pubGroup.id, "Pinned announcement")
+            val grpMsg = alice.chats.messages(pubGroup.id).first { it.text == "Pinned announcement" }
+            alice.spaces.moderateGroupMessage(pubGroup.id, grpMsg.id, "pin")
+            assertTrue(alice.chats.messages(pubGroup.id).first { it.id == grpMsg.id }.pinned)
+            alice.spaces.deleteGroup(pubGroup.id)
 
             // 2. Private group: create, send encrypted message, read private messages, delete
-            val privGroup = alice.createGroupWithOptions("", "", "Secret Crew", "Encrypted", true)
-            assertTrue(alice.groupRoleInfo(privGroup.id).isPrivate)
-            alice.sendText(privGroup.id, "Private hello")
-            assertTrue(alice.messages(privGroup.id).any { it.text == "Private hello" })
-            alice.deleteGroup(privGroup.id)
+            val privGroup = alice.spaces.createGroupWithOptions("", "", "Secret Crew", "Encrypted", true)
+            assertTrue(alice.spaces.groupRoleInfo(privGroup.id).isPrivate)
+            alice.chats.sendText(privGroup.id, "Private hello")
+            assertTrue(alice.chats.messages(privGroup.id).any { it.text == "Private hello" })
+            alice.spaces.deleteGroup(privGroup.id)
 
             // 3. Public board: create, post, edit, moderate (pin/lock), delete item & board
-            val pubBoard = alice.createBoardWithOptions("", "brd$stamp", "Tech Board", "Board desc", false)
-            assertEquals("owner", alice.boardRoleInfo(pubBoard.address).myRole)
-            alice.writePost(pubBoard.address, "", "Initial Title", "Initial text")
-            val post = alice.boardPosts(pubBoard.address, "New", 1).first { it.title == "Initial Title" }
-            alice.editBoardItem(pubBoard.address, post.id, "Updated Title", "Updated text")
-            val edited = alice.boardPosts(pubBoard.address, "New", 1).first { it.id == post.id }
+            val pubBoard = alice.spaces.createBoardWithOptions("", "brd$stamp", "Tech Board", "Board desc", false)
+            assertEquals("owner", alice.spaces.boardRoleInfo(pubBoard.address).myRole)
+            alice.boards.writePost(pubBoard.address, "", "Initial Title", "Initial text")
+            val post = alice.boards.posts(pubBoard.address, "New", 1).first { it.title == "Initial Title" }
+            alice.spaces.editBoardItem(pubBoard.address, post.id, "Updated Title", "Updated text")
+            val edited = alice.boards.posts(pubBoard.address, "New", 1).first { it.id == post.id }
             assertEquals("Updated Title", edited.title)
-            alice.moderateBoardItem(pubBoard.address, post.id, "pin")
-            alice.moderateBoardItem(pubBoard.address, post.id, "lock")
-            val modded = alice.boardPosts(pubBoard.address, "New", 1).first { it.id == post.id }
+            alice.spaces.moderateBoardItem(pubBoard.address, post.id, "pin")
+            alice.spaces.moderateBoardItem(pubBoard.address, post.id, "lock")
+            val modded = alice.boards.posts(pubBoard.address, "New", 1).first { it.id == post.id }
             assertTrue(modded.pinned && modded.locked)
-            alice.deleteBoardItem(pubBoard.address, post.id)
-            alice.deleteBoard(pubBoard.address)
+            alice.spaces.deleteBoardItem(pubBoard.address, post.id)
+            alice.spaces.deleteBoard(pubBoard.address)
 
             // 4. Private board: create, post, comment, vote, delete
-            val privBoard = alice.createBoardWithOptions("", "", "Private Board", "Members only", true)
-            assertTrue(alice.boardRoleInfo(privBoard.address).isPrivate)
-            alice.writePost(privBoard.address, "", "Private Post", "Secret notes")
-            val privPost = alice.boardPosts(privBoard.address, "New", 1).first { it.title == "Private Post" }
-            alice.writePost(privBoard.address, privPost.id, "", "Private reply")
-            assertTrue(alice.postComments(privBoard.address, privPost.id).any { it.text == "Private reply" })
-            alice.voteItem(privBoard.address, privPost.id, 1)
-            alice.deleteBoard(privBoard.address)
+            val privBoard = alice.spaces.createBoardWithOptions("", "", "Private Board", "Members only", true)
+            assertTrue(alice.spaces.boardRoleInfo(privBoard.address).isPrivate)
+            alice.boards.writePost(privBoard.address, "", "Private Post", "Secret notes")
+            val privPost = alice.boards.posts(privBoard.address, "New", 1).first { it.title == "Private Post" }
+            alice.boards.writePost(privBoard.address, privPost.id, "", "Private reply")
+            assertTrue(alice.boards.comments(privBoard.address, privPost.id).any { it.text == "Private reply" })
+            alice.boards.vote(privBoard.address, privPost.id, 1)
+            alice.spaces.deleteBoard(privBoard.address)
 
             alice.signOut()
             bob.signOut()
@@ -973,8 +973,8 @@ class LiveBridgeE2eTest {
             val bobReg = backend.prepareRegistration(bobAddr, bobDir, dnsMocks)
             val alice = backend.completeRegistration(aliceReg.key, aliceReg.recovery, aliceDir, dnsMocks, ::acceptDefaultChallenges)
             val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, dnsMocks, ::acceptDefaultChallenges)
-            alice.setDiscoverable(true)
-            bob.setDiscoverable(true)
+            alice.profile.setDiscoverable(true)
+            bob.profile.setDiscoverable(true)
 
             // 3. Save, resume across multiple renewals (updating session.sbkey each time), verify stale key expires
             val id1 = alice.sessionId()
@@ -1011,36 +1011,36 @@ class LiveBridgeE2eTest {
                 backend.resumeSession(sealed1, pass, aliceDir, dnsMocks)
             }
             val aliceResumed = backend.resumeSession(sealed3, pass, aliceDir, dnsMocks)
-            assertEquals(aliceAddr, aliceResumed.profile().address)
+            assertEquals(aliceAddr, aliceResumed.profile.summary().address)
             assertNotEquals(id3, aliceResumed.sessionId())
 
             // 4. Direct chat invite + accept + two-way messaging + edit + react + image media upload/download + export
-            val direct = aliceResumed.startChat(bobAddr)
-            aliceResumed.sendText(direct.id, "Hello Bob from CMP!")
+            val direct = aliceResumed.chats.start(bobAddr)
+            aliceResumed.chats.sendText(direct.id, "Hello Bob from CMP!")
 
-            val bobInvites = bob.mailbox("All")
-            val chatInvite = bobInvites.firstOrNull { bob.openMail(it.id).kind == "chat_invite" }
+            val bobInvites = bob.mail.mailbox("All")
+            val chatInvite = bobInvites.firstOrNull { bob.mail.open(it.id).kind == "chat_invite" }
                 ?: error("Expected chat invite for Bob")
-            bob.answerInvite(chatInvite.id, true)
-            val bobChats = bob.refreshChats()
+            bob.mail.answerInvite(chatInvite.id, true)
+            val bobChats = bob.chats.refresh()
             val bobDirect = bobChats.first { !it.isGroup && it.peer == aliceAddr }
-            bob.sendText(bobDirect.id, "Hi Alice!")
+            bob.chats.sendText(bobDirect.id, "Hi Alice!")
 
             val pngBytes = makeTinyPng()
-            aliceResumed.sendChatFile(direct.id, "pixel.png", "image/png", pngBytes, "Check this photo")
-            val directMsgs = aliceResumed.messages(direct.id)
-            aliceResumed.pinConversation(direct.id, true)
-            assertTrue(direct.id in aliceResumed.pinnedChats())
-            aliceResumed.pinConversation(direct.id, false)
-            assertTrue(direct.id !in aliceResumed.pinnedChats())
+            aliceResumed.chats.sendFile(direct.id, "pixel.png", "image/png", pngBytes, "Check this photo")
+            val directMsgs = aliceResumed.chats.messages(direct.id)
+            aliceResumed.chats.pin(direct.id, true)
+            assertTrue(direct.id in aliceResumed.chats.pinned())
+            aliceResumed.chats.pin(direct.id, false)
+            assertTrue(direct.id !in aliceResumed.chats.pinned())
             val received = directMsgs.first { !it.mine }
-            aliceResumed.saveChatDraft(direct.id, "Draft reply", received.id)
-            val draft = requireNotNull(aliceResumed.chatDraft(direct.id))
+            aliceResumed.chats.saveDraft(direct.id, "Draft reply", received.id)
+            val draft = requireNotNull(aliceResumed.chats.draft(direct.id))
             assertEquals("Draft reply", draft.text)
             assertEquals(received.id, draft.reply)
-            aliceResumed.saveChatDraft(direct.id, "", "")
-            assertTrue(aliceResumed.chatDraft(direct.id) == null)
-            aliceResumed.sendReadReceipt(direct.id, received.id)
+            aliceResumed.chats.saveDraft(direct.id, "", "")
+            assertTrue(aliceResumed.chats.draft(direct.id) == null)
+            aliceResumed.chats.sendReadReceipt(direct.id, received.id)
             assertTrue(directMsgs.any { it.text.contains("Hello Bob") })
             assertTrue(directMsgs.any { it.text.contains("Hi Alice") })
             val imgMsg = directMsgs.firstOrNull { it.attachments.any { a -> a.kind == "image" } }
@@ -1048,14 +1048,14 @@ class LiveBridgeE2eTest {
             val imgAtt = imgMsg.attachments.first()
             assertEquals("pixel.png", imgAtt.name)
             assertTrue(imgAtt.width == 2 && imgAtt.height == 2)
-            val downloadedImg = aliceResumed.downloadChatFile(direct.id, imgAtt.fileId)
+            val downloadedImg = aliceResumed.chats.downloadFile(direct.id, imgAtt.fileId)
             assertTrue(downloadedImg.contentEquals(pngBytes), "Downloaded image bytes must match uploaded PNG")
 
             val textMsg = directMsgs.first { it.mine && it.text.contains("Hello Bob") }
-            aliceResumed.editMessage(direct.id, textMsg.id, "Hello Bob (edited)!")
-            aliceResumed.reactMessage(direct.id, textMsg.id, "👍")
-            val exportedChat = aliceResumed.exportChat(direct.id, "")
-            val verifiedChat = aliceResumed.verifyPortableFile(exportedChat.data, "")
+            aliceResumed.chats.editMessage(direct.id, textMsg.id, "Hello Bob (edited)!")
+            aliceResumed.chats.reactMessage(direct.id, textMsg.id, "👍")
+            val exportedChat = aliceResumed.chats.export(direct.id, "")
+            val verifiedChat = aliceResumed.backups.verifyPortableFile(exportedChat.data, "")
             assertTrue(verifiedChat.verified)
             assertEquals(3, exportedChat.messages)
             assertTrue(exportedChat.from in 1..exportedChat.to)
@@ -1063,73 +1063,73 @@ class LiveBridgeE2eTest {
 
             // 5. Group create + directory + join + messaging + details
             val groupSlug = "cmpgrp$stamp"
-            val group = aliceResumed.createGroup(groupSlug, "CMP Lounge", "Compose test group")
-            val dirGroups = bob.groupDirectory("", groupSlug, 1)
+            val group = aliceResumed.chats.createGroup(groupSlug, "CMP Lounge", "Compose test group")
+            val dirGroups = bob.chats.groupDirectory("", groupSlug, 1)
             assertTrue(dirGroups.any { it.address == group.id })
-            bob.joinGroup(group.id)
-            bob.sendText(group.id, "Group message from Bob")
-            val groupMsgs = aliceResumed.messages(group.id)
+            bob.chats.joinGroup(group.id)
+            bob.chats.sendText(group.id, "Group message from Bob")
+            val groupMsgs = aliceResumed.chats.messages(group.id)
             assertTrue(groupMsgs.any { it.text.contains("Group message from Bob") })
-            bob.sendChatFile(group.id, "group.png", "image/png", pngBytes, "A picture")
-            aliceResumed.sendText(group.id, "Last one")
-            assertTrue(aliceResumed.groupHistory(group.id, 0).messages.any { it.text == "Last one" })
-            val exportedGroup = aliceResumed.exportChat(group.id, "a passphrase")
-            assertTrue(aliceResumed.verifyPortableFile(exportedGroup.data, "a passphrase").verified)
+            bob.chats.sendFile(group.id, "group.png", "image/png", pngBytes, "A picture")
+            aliceResumed.chats.sendText(group.id, "Last one")
+            assertTrue(aliceResumed.chats.groupHistory(group.id, 0).messages.any { it.text == "Last one" })
+            val exportedGroup = aliceResumed.chats.export(group.id, "a passphrase")
+            assertTrue(aliceResumed.backups.verifyPortableFile(exportedGroup.data, "a passphrase").verified)
             assertEquals(3, exportedGroup.messages)
             assertEquals(listOf(false, 0, 0), exportedGroup.run { listOf(olderMissing, missingFiles, unproven) })
-            assertEquals("CMP Lounge", aliceResumed.refreshChats().first { it.id == group.id }.title)
-            val details = aliceResumed.groupDetails(group.id)
+            assertEquals("CMP Lounge", aliceResumed.chats.refresh().first { it.id == group.id }.title)
+            val details = aliceResumed.chats.groupDetails(group.id)
             assertTrue(details.membersCount >= 2)
 
             // 6. Mail send/open/archive + .sbmail export/verify
-            aliceResumed.sendMail(bobAddr, "CMP Mail", "Hello via mail")
-            val bobInbox = bob.mailbox("Inbox")
+            aliceResumed.mail.send(bobAddr, "CMP Mail", "Hello via mail")
+            val bobInbox = bob.mail.mailbox("Inbox")
             val mailRow = bobInbox.first { it.subject == "CMP Mail" }
-            val openedMail = bob.openMail(mailRow.id)
+            val openedMail = bob.mail.open(mailRow.id)
             assertTrue(openedMail.body.contains("Hello via mail"))
-            val exportedMail = bob.exportMail(mailRow.id, "")
-            assertTrue(bob.verifyPortableFile(exportedMail, "").verified)
-            bob.moveMail(mailRow.id, "Archive")
+            val exportedMail = bob.mail.export(mailRow.id, "")
+            assertTrue(bob.backups.verifyPortableFile(exportedMail, "").verified)
+            bob.mail.move(mailRow.id, "Archive")
 
             // 7. Contacts request/accept/trust
-            aliceResumed.requestContact(bobAddr)
-            val bobReqs = bob.mailbox("All")
-            val contactReq = bobReqs.first { bob.openMail(it.id).kind == "contact_request" }
-            bob.answerInvite(contactReq.id, true)
-            bob.setContactTrust(aliceAddr, true)
-            assertTrue(bob.contacts().any { it.address == aliceAddr && it.verified })
+            aliceResumed.contacts.request(bobAddr)
+            val bobReqs = bob.mail.mailbox("All")
+            val contactReq = bobReqs.first { bob.mail.open(it.id).kind == "contact_request" }
+            bob.mail.answerInvite(contactReq.id, true)
+            bob.contacts.setTrust(aliceAddr, true)
+            assertTrue(bob.contacts.list().any { it.address == aliceAddr && it.verified })
 
             // 8. Boards create/follow/post/vote/comment + .sbpost export/verify
-            val board = aliceResumed.createBoard("cmpbrd$stamp", "CMP Board", "Discussion")
-            aliceResumed.followBoard(board.address, true)
-            aliceResumed.writePost(board.address, "", "First CMP Post", "Body text")
-            val posts = aliceResumed.boardPosts(board.address, "New", 1)
+            val board = aliceResumed.boards.create("cmpbrd$stamp", "CMP Board", "Discussion")
+            aliceResumed.boards.follow(board.address, true)
+            aliceResumed.boards.writePost(board.address, "", "First CMP Post", "Body text")
+            val posts = aliceResumed.boards.posts(board.address, "New", 1)
             assertTrue(posts.isNotEmpty())
-            val voted = aliceResumed.voteItem(board.address, posts.first().id, 1)
+            val voted = aliceResumed.boards.vote(board.address, posts.first().id, 1)
             assertTrue(voted.score >= 1)
-            aliceResumed.writePost(board.address, posts.first().id, "", "Nice post!")
-            assertTrue(aliceResumed.postComments(board.address, posts.first().id).isNotEmpty())
-            val exportedPost = aliceResumed.exportPost(board.address, posts.first().id, "")
-            assertTrue(aliceResumed.verifyPortableFile(exportedPost, "").verified)
+            aliceResumed.boards.writePost(board.address, posts.first().id, "", "Nice post!")
+            assertTrue(aliceResumed.boards.comments(board.address, posts.first().id).isNotEmpty())
+            val exportedPost = aliceResumed.boards.exportPost(board.address, posts.first().id, "")
+            assertTrue(aliceResumed.backups.verifyPortableFile(exportedPost, "").verified)
 
             // 9. Drive file upload/star/download
             val payload = "hello-cmp-drive".encodeToByteArray()
-            aliceResumed.uploadFile("note.txt", payload)
-            val files = aliceResumed.files(false)
+            aliceResumed.drive.upload("note.txt", payload)
+            val files = aliceResumed.drive.files(false)
             val uploaded = files.first { it.name == "note.txt" }
-            aliceResumed.setFileStarred(uploaded.host, uploaded.id, true)
-            assertTrue(aliceResumed.downloadFile(uploaded.host, uploaded.id).contentEquals(payload))
+            aliceResumed.drive.setStarred(uploaded.host, uploaded.id, true)
+            assertTrue(aliceResumed.drive.download(uploaded.host, uploaded.id).contentEquals(payload))
 
             // 9b. Bot creation returns exportable .sbkey bytes (Socialbox bot usernames end in "bot")
             val botSlug = "cmp${stamp}bot"
-            val createdBot = aliceResumed.createBot(botSlug, "CMP Bot", pass)
+            val createdBot = aliceResumed.bots.create(botSlug, "CMP Bot", pass)
             assertTrue(createdBot.bot.address.contains(botSlug))
             assertTrue(createdBot.key.isNotEmpty(), "createBot must return .sbkey bytes")
-            assertTrue(aliceResumed.bots().any { it.address == createdBot.bot.address })
-            aliceResumed.deleteBot(createdBot.bot.address)
+            assertTrue(aliceResumed.bots.list().any { it.address == createdBot.bot.address })
+            aliceResumed.bots.delete(createdBot.bot.address)
 
             // 10. Traffic stats recorded
-            val profile = aliceResumed.profile()
+            val profile = aliceResumed.profile.summary()
             assertTrue(profile.totalSent > 0 && profile.totalReceived > 0)
 
             aliceResumed.signOut()
@@ -1156,33 +1156,33 @@ class LiveBridgeE2eTest {
             val bobReg = backend.prepareRegistration(bobAddr, bobDir, dnsMocks)
             val alice = backend.completeRegistration(aliceReg.key, aliceReg.recovery, aliceDir, dnsMocks, ::acceptDefaultChallenges)
             val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, dnsMocks, ::acceptDefaultChallenges)
-            bob.setDiscoverable(true)
+            bob.profile.setDiscoverable(true)
 
             suspend fun SocialAccount.texts(chat: String): List<String> {
-                refreshChats()
-                return messages(chat).map { it.text }
+                chats.refresh()
+                return chats.messages(chat).map { it.text }
             }
 
-            val chat = alice.startChat(bobAddr).id
-            alice.sendText(chat, "first from alice")
-            bob.answerInvite(bob.mailbox("All").first { bob.openMail(it.id).kind == "chat_invite" }.id, true)
-            val bobChat = bob.refreshChats().first { it.peer == aliceAddr }.id
-            bob.sendText(bobChat, "first from bob")
+            val chat = alice.chats.start(bobAddr).id
+            alice.chats.sendText(chat, "first from alice")
+            bob.mail.answerInvite(bob.mail.mailbox("All").first { bob.mail.open(it.id).kind == "chat_invite" }.id, true)
+            val bobChat = bob.chats.refresh().first { it.peer == aliceAddr }.id
+            bob.chats.sendText(bobChat, "first from bob")
             assertEquals(listOf("first from alice", "first from bob"), alice.texts(chat))
 
             // Only one window can have the account open, and a refused one leaves its session alone
             val blocked = assertFails { backend.resumeSession(alice.saveSession(pass), pass, aliceDir, dnsMocks) }
             assertTrue(blocked.message.orEmpty().contains("already open"), blocked.message)
-            alice.sendText(chat, "second from alice")
+            alice.chats.sendText(chat, "second from alice")
 
             // Messages read before and sent while the app was closed are both there after unlocking
             val sealed = alice.saveSession(pass)
             alice.disconnect()
-            bob.sendText(bobChat, "second from bob")
+            bob.chats.sendText(bobChat, "second from bob")
             val expected = listOf("first from alice", "first from bob", "second from alice", "second from bob")
             val unlocked = backend.resumeSession(sealed, pass, aliceDir, dnsMocks)
             assertEquals(expected, unlocked.texts(chat))
-            unlocked.sendText(chat, "third from alice")
+            unlocked.chats.sendText(chat, "third from alice")
             unlocked.signOut()
 
             val signedIn = run {
@@ -1197,9 +1197,9 @@ class LiveBridgeE2eTest {
 
             // Files between 32 and 64 MB can be uploaded and downloaded
             val big = ByteArray(33 * 1024 * 1024) { (it * 31 ushr 7).toByte() }
-            signedIn.uploadFile("big.bin", big)
-            val stored = signedIn.files(false).first { it.name == "big.bin" }
-            assertTrue(signedIn.downloadFile(stored.host, stored.id).contentEquals(big))
+            signedIn.drive.upload("big.bin", big)
+            val stored = signedIn.drive.files(false).first { it.name == "big.bin" }
+            assertTrue(signedIn.drive.download(stored.host, stored.id).contentEquals(big))
             signedIn.signOut()
             bob.signOut()
         } finally {
@@ -1227,22 +1227,22 @@ class LiveBridgeE2eTest {
             val bobReg = backend.prepareRegistration(bobAddr, bobDir, dnsMocks)
             val alice = backend.completeRegistration(aliceReg.key, aliceReg.recovery, aliceDir, dnsMocks, ::acceptDefaultChallenges)
             val bob = backend.completeRegistration(bobReg.key, bobReg.recovery, bobDir, dnsMocks, ::acceptDefaultChallenges)
-            bob.setDiscoverable(true)
+            bob.profile.setDiscoverable(true)
 
             // Seed a direct chat and mail so history archives and reporting targets exist
-            val chat = alice.startChat(bobAddr)
-            alice.sendText(chat.id, "hello from m1114")
-            val bobInvite = bob.mailbox("All").first { bob.openMail(it.id).kind == "chat_invite" }
-            bob.answerInvite(bobInvite.id, true)
-            val bobChat = bob.refreshChats().first { it.peer == aliceAddr }
-            bob.sendText(bobChat.id, "reply from bob")
-            alice.refreshChats()
-            val aliceMsgs = alice.messages(chat.id)
+            val chat = alice.chats.start(bobAddr)
+            alice.chats.sendText(chat.id, "hello from m1114")
+            val bobInvite = bob.mail.mailbox("All").first { bob.mail.open(it.id).kind == "chat_invite" }
+            bob.mail.answerInvite(bobInvite.id, true)
+            val bobChat = bob.chats.refresh().first { it.peer == aliceAddr }
+            bob.chats.sendText(bobChat.id, "reply from bob")
+            alice.chats.refresh()
+            val aliceMsgs = alice.chats.messages(chat.id)
             val bobMsg = aliceMsgs.first { it.text == "reply from bob" }
 
-            alice.sendMail(bobAddr, "Archive test", "Mail body for portable import")
-            val bobMail = bob.mailbox("All").first { it.subject == "Archive test" }
-            val exportedMail = bob.exportMail(bobMail.id, pass)
+            alice.mail.send(bobAddr, "Archive test", "Mail body for portable import")
+            val bobMail = bob.mail.mailbox("All").first { it.subject == "Archive test" }
+            val exportedMail = bob.mail.export(bobMail.id, pass)
 
             // --- M11: Key inspection, history archives (.sba), full backup, mail import ---
             val sealedAliceKey = backend.sealKey(aliceReg.key, pass)
@@ -1254,22 +1254,22 @@ class LiveBridgeE2eTest {
             assertEquals(aliceAddr, unlockedCheck.address)
             assertTrue(unlockedCheck.locked, "sealed key remains passphrase-protected on disk")
 
-            val archives = alice.listHistoryArchives()
+            val archives = alice.backups.listHistoryArchives()
             assertTrue(archives.isNotEmpty(), "expected local .sba archives after chat/mail activity")
             val archiveName = archives.first().name
-            val exportedName = alice.exportHistoryArchive(archiveName, backupDir, pass, true)
+            val exportedName = alice.backups.exportHistoryArchive(archiveName, backupDir, pass, true)
             assertTrue(exportedName.isNotBlank())
             assertTrue(
                 File(backupDir).listFiles().orEmpty().any { it.name.startsWith(exportedName) && it.name.endsWith(".sba") },
                 "exported .sba archive must exist for $exportedName",
             )
-            val duplicateCount = alice.importHistoryArchive(archiveName, backupDir, pass)
+            val duplicateCount = alice.backups.importHistoryArchive(archiveName, backupDir, pass)
             assertEquals(0, duplicateCount, "re-importing identical archive should add 0 duplicates")
 
             val fullBackupDir = File(tempRoot, "full-backup").apply { mkdirs() }.absolutePath
-            assertFails { alice.exportFullBackup(fullBackupDir, "") }
+            assertFails { alice.backups.exportFullBackup(fullBackupDir, "") }
             assertTrue(File(fullBackupDir).listFiles().orEmpty().isEmpty())
-            val manifest = alice.exportFullBackup(fullBackupDir, pass)
+            val manifest = alice.backups.exportFullBackup(fullBackupDir, pass)
             assertTrue(manifest.sessionExported)
             assertTrue(manifest.archives.isNotEmpty())
             val snapshot = File(manifest.directory)
@@ -1277,67 +1277,67 @@ class LiveBridgeE2eTest {
             assertTrue(backend.inspectKeyFile(snapshot.resolve("session.sbkey").readBytes(), "").locked)
             val bytes = snapshot.listFiles().orEmpty().filter { it.extension in listOf("sbkey", "sba") }.sumOf { it.length() }
             assertEquals(bytes, manifest.totalBytes)
-            assertNotEquals(manifest.directory, alice.exportFullBackup(fullBackupDir, pass).directory)
+            assertNotEquals(manifest.directory, alice.backups.exportFullBackup(fullBackupDir, pass).directory)
             assertTrue(snapshot.resolve("session.sbkey").exists())
 
-            assertFails { alice.importMailFile(exportedMail, pass) }
-            assertFails { bob.importMailFile(exportedMail, "wrong passphrase") }
-            val importedMail = bob.importMailFile(exportedMail, pass)
+            assertFails { alice.backups.importMailFile(exportedMail, pass) }
+            assertFails { bob.backups.importMailFile(exportedMail, "wrong passphrase") }
+            val importedMail = bob.backups.importMailFile(exportedMail, pass)
             assertTrue(importedMail.verified)
-            bob.importMailFile(exportedMail, pass)
-            assertEquals(1, bob.mailbox("All").count { it.subject == "Archive test" })
+            bob.backups.importMailFile(exportedMail, pass)
+            assertEquals(1, bob.mail.mailbox("All").count { it.subject == "Archive test" })
 
             // --- M12: P2P ICE discovery, direct signaling/record, and group call join/leave ---
-            val ice = alice.p2pIceServers()
+            val ice = alice.calls.iceServers()
             assertTrue(ice.isNotEmpty(), "coffee.yml configures STUN/TURN servers")
-            val directCallId = alice.p2pRing(chat.id, listOf("audio"))
+            val directCallId = alice.calls.ring(chat.id, listOf("audio"))
             assertTrue(directCallId.isNotBlank())
-            alice.p2pSignalDirect(chat.id, directCallId, "cancel")
-            alice.p2pRecordCall(chat.id, directCallId, "cancelled", 0L, listOf("audio"))
+            alice.calls.signalDirect(chat.id, directCallId, "cancel")
+            alice.calls.recordCall(chat.id, directCallId, "cancelled", 0L, listOf("audio"))
 
-            val grp = alice.createGroup("callgrp$stamp", "Call Group", "P2P test")
-            val groupCallId = alice.p2pJoinGroupCall(grp.peer, "", listOf("audio"))
+            val grp = alice.chats.createGroup("callgrp$stamp", "Call Group", "P2P test")
+            val groupCallId = alice.calls.joinGroupCall(grp.peer, "", listOf("audio"))
             assertTrue(groupCallId.isNotBlank())
-            val activeGroupCall = alice.p2pGetCall(grp.peer, groupCallId)
+            val activeGroupCall = alice.calls.getCall(grp.peer, groupCallId)
             assertTrue(activeGroupCall != null && activeGroupCall.callId == groupCallId)
-            alice.p2pSignalGroup(grp.peer, groupCallId, "leave")
+            alice.calls.signalGroup(grp.peer, groupCallId, "leave")
 
             // --- M13: Bot management, key issuance, bot sign-in, and key revocation ---
             val botSlug = "m13${stamp}bot"
-            val createdBot = alice.createBot(botSlug, "M13 Bot", pass)
+            val createdBot = alice.bots.create(botSlug, "M13 Bot", pass)
             val botKeyInspect = backend.inspectKeyFile(createdBot.key, pass)
             assertEquals("bot", botKeyInspect.kind)
             assertEquals(createdBot.bot.address, botKeyInspect.address)
             assertTrue(botKeyInspect.fingerprint.matches(Regex("[0-9a-fA-F]{64}")))
 
-            val updatedFeat = alice.botSetFeatures(createdBot.bot.address, listOf("inbox", "direct_chats"))
+            val updatedFeat = alice.bots.setFeatures(createdBot.bot.address, listOf("inbox", "direct_chats"))
             assertTrue(updatedFeat.enabledFeatures.contains("direct_chats"))
-            alice.botSetCommands(
+            alice.bots.setCommands(
                 createdBot.bot.address,
                 listOf(net.nosial.socialapp.model.BotCommandItem("ping", "Reply pong")),
             )
-            alice.botSetRequirements(createdBot.bot.address, emptyList(), listOf("reach"))
-            val beforeIssue = alice.botDetail(createdBot.bot.address)
+            alice.bots.setRequirements(createdBot.bot.address, emptyList(), listOf("reach"))
+            val beforeIssue = alice.bots.detail(createdBot.bot.address)
             assertTrue(beforeIssue.commands.any { it.command == "ping" })
 
-            val extraBotKey = alice.botIssueKey(createdBot.bot.address, pass)
-            val afterIssue = alice.botDetail(createdBot.bot.address)
+            val extraBotKey = alice.bots.issueKey(createdBot.bot.address, pass)
+            val afterIssue = alice.bots.detail(createdBot.bot.address)
             val issuedRawKey = (afterIssue.rawKeys - beforeIssue.rawKeys.toSet()).first()
 
             val botAccount = backend.signIn(extraBotKey, pass, botDir, dnsMocks)
-            assertEquals(createdBot.bot.address, botAccount.profile().address)
+            assertEquals(createdBot.bot.address, botAccount.profile.summary().address)
             botAccount.signOut()
 
-            assertTrue(alice.botRevokeKey(createdBot.bot.address, issuedRawKey))
+            assertTrue(alice.bots.revokeKey(createdBot.bot.address, issuedRawKey))
             val revokedSignIn = runCatching { backend.signIn(extraBotKey, pass, botDir, dnsMocks) }
             assertTrue(revokedSignIn.isFailure, "revoked bot key must not sign in")
-            alice.deleteBot(createdBot.bot.address)
+            alice.bots.delete(createdBot.bot.address)
 
             // --- M14: User reporting & server administration via host key ---
-            assertTrue(!alice.adminIsAvailable(), "regular account must not have admin access")
-            assertFails { alice.adminListReports(1) }
+            assertTrue(!alice.admin.isAvailable(), "regular account must not have admin access")
+            assertFails { alice.admin.listReports(1) }
             // coffee.yml does not enable reports; verify the report RPC reaches the server and surfaces its clear error
-            val reportErr = runCatching { alice.reportChatMessage(chat.id, bobMsg.id, "spam", "m14 e2e test") }.exceptionOrNull()
+            val reportErr = runCatching { alice.admin.reportChatMessage(chat.id, bobMsg.id, "spam", "m14 e2e test") }.exceptionOrNull()
             if (reportErr != null) {
                 assertTrue(
                     reportErr.message.orEmpty().contains("does not take reports", ignoreCase = true) ||
@@ -1353,25 +1353,25 @@ class LiveBridgeE2eTest {
             assertEquals("host@teapot.com", hostInspect.address)
 
             val hostAdmin = backend.signIn(hostKeyBytes, "", hostDir, dnsMocks)
-            assertTrue(hostAdmin.adminIsAvailable(), "host operator must have admin access")
-            val summary = hostAdmin.adminServerSummary()
+            assertTrue(hostAdmin.admin.isAvailable(), "host operator must have admin access")
+            val summary = hostAdmin.admin.serverSummary()
             assertEquals("teapot.com", summary.domain)
-            val admins = hostAdmin.adminListAdministrators()
+            val admins = hostAdmin.admin.listAdministrators()
             assertTrue(admins.any { it.address == "keeper@teapot.com" }, "teapot.yml configures keeper@teapot.com")
-            hostAdmin.adminListAccounts("", 1)
-            val initialReports = runCatching { hostAdmin.adminListReports(1) }.getOrNull()
+            hostAdmin.admin.listAccounts("", 1)
+            val initialReports = runCatching { hostAdmin.admin.listReports(1) }.getOrNull()
             assertTrue(initialReports == null || initialReports.size >= 0)
-            assertTrue(hostAdmin.adminBlock(bobAddr, "e2e block", "m14 test"))
-            assertTrue(hostAdmin.adminListBlocks(1).any { it.subject == bobAddr })
-            assertTrue(hostAdmin.adminUnblock(bobAddr, "m14 cleanup"))
-            val auditLog = hostAdmin.adminListLog(1)
+            assertTrue(hostAdmin.admin.block(bobAddr, "e2e block", "m14 test"))
+            assertTrue(hostAdmin.admin.listBlocks(1).any { it.subject == bobAddr })
+            assertTrue(hostAdmin.admin.unblock(bobAddr, "m14 cleanup"))
+            val auditLog = hostAdmin.admin.listLog(1)
             assertTrue(auditLog.isNotEmpty(), "admin actions must appear in audit log")
 
             hostAdmin.signOut()
             val bundle = tempRoot.resolve("portable.sbbackup")
             val stage = tempRoot.resolve("staging").apply { mkdirs() }
             checkDesktopRestore(tempRoot, pass, dnsMocks, alice, bob, sealedAliceKey, bobReg.key, chat.id, bobChat.id)
-            alice.writeBackupFile(bundle.absolutePath, pass)
+            alice.backups.writeBackupFile(bundle.absolutePath, pass)
             fun openBackup(password: String) = backend.openBackupFile(bundle.absolutePath, stage.absolutePath, password)
             assertFails { openBackup("wrong password").close() }
             val saved = bundle.readBytes()
@@ -1390,9 +1390,9 @@ class LiveBridgeE2eTest {
                 val restored = backend.resumeSession(backup.sessionBytes(), pass, fresh.absolutePath, dnsMocks)
                 backup.mergeInto(restored, pass)
                 assertEquals(0L, backup.mergeInto(restored, pass))
-                assertTrue(restored.messages(chat.id).any { it.text == "reply from bob" })
-                restored.sendText(chat.id, "After restore")
-                assertTrue(bob.messages(bobChat.id).any { it.text == "After restore" })
+                assertTrue(restored.chats.messages(chat.id).any { it.text == "reply from bob" })
+                restored.chats.sendText(chat.id, "After restore")
+                assertTrue(bob.chats.messages(bobChat.id).any { it.text == "After restore" })
                 restored.signOut()
             }
             assertTrue(stage.listFiles().orEmpty().isEmpty())
@@ -1414,11 +1414,11 @@ class LiveBridgeE2eTest {
         bobChatId: String,
     ) {
         val backend = UniffiSocialBackend
-        val aliceAddr = alice.profile().address
+        val aliceAddr = alice.profile.summary().address
         val stage = tempRoot.resolve("desktop-staging").apply { mkdirs() }
         val desktop = tempRoot.resolve("desktop.sbxa").absolutePath
-        assertFails { alice.writeDesktopBackup(desktop, otherKey, "", pass) }
-        val desktopSummary = alice.writeDesktopBackup(desktop, sealedAliceKey, pass, pass)
+        assertFails { alice.backups.writeDesktopBackup(desktop, otherKey, "", pass) }
+        val desktopSummary = alice.backups.writeDesktopBackup(desktop, sealedAliceKey, pass, pass)
         assertTrue(!desktopSummary.sessionExported && desktopSummary.archives.isNotEmpty())
         assertFails { backend.openBackupFile(desktop, stage.absolutePath, "incorrect").close() }
         backend.openBackupFile(desktop, stage.absolutePath, pass).use { backup ->
@@ -1430,9 +1430,9 @@ class LiveBridgeE2eTest {
             val imported = backend.signIn(identity, pass, target.absolutePath, dnsMocks, ::acceptDefaultChallenges)
             assertTrue(backup.mergeInto(imported, pass) > 0L)
             assertEquals(0L, backup.mergeInto(imported, pass))
-            assertTrue(imported.messages(chatId).any { it.text == "reply from bob" })
-            imported.sendText(chatId, "Desktop import")
-            assertTrue(bob.messages(bobChatId).any { it.text == "Desktop import" })
+            assertTrue(imported.chats.messages(chatId).any { it.text == "reply from bob" })
+            imported.chats.sendText(chatId, "Desktop import")
+            assertTrue(bob.chats.messages(bobChatId).any { it.text == "Desktop import" })
             imported.signOut()
         }
         assertTrue(stage.listFiles().orEmpty().isEmpty())
@@ -1460,19 +1460,19 @@ class LiveBridgeE2eTest {
                 val key = makeHostKeyBytes("coffee.com", File(hostKey).readText().trim())
                 val admin = backend.signIn(key, "", root.resolve("admin").apply { mkdirs() }.absolutePath, dns)
                 try {
-                    val previous = admin.adminListReports(1).map { it.subject }.toSet()
-                    user.reportLink(link, "spam", "fixture $stamp")
-                    val row = admin.adminListReports(1).single { it.subject !in previous }
+                    val previous = admin.admin.listReports(1).map { it.subject }.toSet()
+                    user.admin.reportLink(link, "spam", "fixture $stamp")
+                    val row = admin.admin.listReports(1).single { it.subject !in previous }
                     val subject = row.subject
-                    assertFails { user.adminGetReportEntries(subject) }
+                    assertFails { user.admin.getReportEntries(subject) }
                     assertEquals(1L, row.reporters)
                     assertTrue("spam" in row.reasons)
-                    val detail = admin.adminGetReportEntries(subject).single()
+                    val detail = admin.admin.getReportEntries(subject).single()
                     assertEquals(address, detail.reporter)
                     assertEquals("spam", detail.reason)
                     assertEquals("fixture $stamp", detail.note)
-                    assertTrue(admin.adminDeleteReports(subject, "Resolved test report"))
-                    assertTrue(admin.adminListReports(1).none { it.subject == subject })
+                    assertTrue(admin.admin.deleteReports(subject, "Resolved test report"))
+                    assertTrue(admin.admin.listReports(1).none { it.subject == subject })
                 } finally {
                     admin.signOut()
                 }

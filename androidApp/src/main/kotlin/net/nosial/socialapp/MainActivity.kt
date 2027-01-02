@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity() {
             val active = holder.state.account
             if (active != null && (slotId.isBlank() || holder.state.activeSlotId == slotId)) {
                 CoroutineScope(Dispatchers.IO).launch {
-                    runCatching { active.setPushEndpoint(endpoint) }
+                    runCatching { active.notifications.setPushEndpoint(endpoint) }
                 }
             }
         }

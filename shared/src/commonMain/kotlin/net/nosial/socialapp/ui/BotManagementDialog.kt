@@ -64,7 +64,7 @@ fun BotManagementDialog(
         busy = true
         error = null
         scope.launch {
-            attempt { account.botDetail(botAddress) }
+            attempt { account.bots.detail(botAddress) }
                 .onSuccess { detail = it }
                 .onFailure { error = it.message ?: "Could not load bot." }
             busy = false
@@ -104,7 +104,7 @@ fun BotManagementDialog(
                                     val next = if (enabled) bot.enabledFeatures - feat else bot.enabledFeatures + feat
                                     scope.launch {
                                         busy = true
-                                        attempt { account.botSetFeatures(botAddress, next) }
+                                        attempt { account.bots.setFeatures(botAddress, next) }
                                             .onSuccess { detail = it; onToast("Updated features") }
                                             .onFailure { error = it.message }
                                         busy = false
@@ -128,7 +128,7 @@ fun BotManagementDialog(
                                 BotCommandItem(cmdName.trim(), cmdDesc.trim())
                             scope.launch {
                                 busy = true
-                                attempt { account.botSetCommands(botAddress, next) }
+                                attempt { account.bots.setCommands(botAddress, next) }
                                     .onSuccess {
                                         cmdName = ""
                                         cmdDesc = ""
@@ -149,7 +149,7 @@ fun BotManagementDialog(
                                     val next = bot.commands.filterNot { it.command == c.command }
                                     scope.launch {
                                         busy = true
-                                        attempt { account.botSetCommands(botAddress, next) }
+                                        attempt { account.bots.setCommands(botAddress, next) }
                                             .onSuccess { onToast("Removed /${c.command}"); reload() }
                                             .onFailure { error = it.message; busy = false }
                                     }
@@ -171,7 +171,7 @@ fun BotManagementDialog(
                         val scopes = reqScopes.split(',').map { it.trim() }.filter { it.isNotEmpty() }
                         scope.launch {
                             busy = true
-                            attempt { account.botSetRequirements(botAddress, emptyList(), scopes) }
+                            attempt { account.bots.setRequirements(botAddress, emptyList(), scopes) }
                                 .onSuccess { onToast("Saved requirements") }
                                 .onFailure { error = it.message }
                             busy = false
@@ -192,7 +192,7 @@ fun BotManagementDialog(
                                 TextButton(enabled = !busy, onClick = {
                                     scope.launch {
                                         busy = true
-                                        attempt { account.botRevokeKey(botAddress, raw) }
+                                        attempt { account.bots.revokeKey(botAddress, raw) }
                                             .onSuccess { onToast("Revoked key"); reload() }
                                             .onFailure { error = it.message; busy = false }
                                     }
@@ -227,7 +227,7 @@ fun BotManagementDialog(
                         scope.launch {
                             busy = true
                             error = null
-                            attempt { account.botIssueKey(botAddress, p) }
+                            attempt { account.bots.issueKey(botAddress, p) }
                                 .onSuccess { bytes ->
                                     issuedKeyBytes = bytes
                                     issuedKeySavedPath = null

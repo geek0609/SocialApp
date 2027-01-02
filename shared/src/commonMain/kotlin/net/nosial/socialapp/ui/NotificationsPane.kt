@@ -153,9 +153,9 @@ fun NotificationsPane(
             loading = true
             error = null
             val stackRes = runCatching {
-                if (syncRemote) account.syncNotifications() else account.listNotificationStacks()
+                if (syncRemote) account.notifications.sync() else account.notifications.stacks()
             }
-            val alertRes = runCatching { account.listAlerts(sync = syncRemote) }
+            val alertRes = runCatching { account.notifications.alerts(sync = syncRemote) }
             stackRes.onSuccess { list ->
                 stacks = list
                 if (selectedStackKey != null && list.none { it.key == selectedStackKey }) {
@@ -195,7 +195,7 @@ fun NotificationsPane(
     fun runAction(item: NotificationItem, action: NotificationActionItem) {
         if (action.kind == "open") {
             scope.launch {
-                runCatching { account.setNotificationsRead(listOf(item.id), true) }
+                runCatching { account.notifications.setRead(listOf(item.id), true) }
                 refresh(syncRemote = false)
             }
             when {
@@ -211,7 +211,7 @@ fun NotificationsPane(
         }
         scope.launch {
             busyId = item.id
-            runCatching { account.actOnNotification(item.id, action.id) }
+            runCatching { account.notifications.act(item.id, action.id) }
                 .onSuccess {
                     onToast("${action.label} completed")
                     refresh(syncRemote = false)
@@ -243,7 +243,7 @@ fun NotificationsPane(
                     TextButton(
                         onClick = {
                             scope.launch {
-                                runCatching { account.dismissAlerts(emptyList()) }
+                                runCatching { account.notifications.dismissAlerts(emptyList()) }
                                     .onSuccess {
                                         onToast("Dismissed all alerts")
                                         refresh(syncRemote = false)
@@ -375,7 +375,7 @@ fun NotificationsPane(
                                             Button(
                                                 onClick = {
                                                     scope.launch {
-                                                        runCatching { account.dismissAlerts(listOf(alert.id)) }
+                                                        runCatching { account.notifications.dismissAlerts(listOf(alert.id)) }
                                                         refresh(syncRemote = false)
                                                     }
                                                     onOpenChat(alert.targetChat)
@@ -387,8 +387,8 @@ fun NotificationsPane(
                                                 onClick = {
                                                     scope.launch {
                                                         runCatching {
-                                                            account.setChatMuted(alert.targetChat, true)
-                                                            account.dismissAlerts(listOf(alert.id))
+                                                            account.notifications.setChatMuted(alert.targetChat, true)
+                                                            account.notifications.dismissAlerts(listOf(alert.id))
                                                         }.onSuccess {
                                                             onToast("Muted chat alerts")
                                                             refresh(syncRemote = false)
@@ -404,7 +404,7 @@ fun NotificationsPane(
                                         TextButton(
                                             onClick = {
                                                 scope.launch {
-                                                    runCatching { account.dismissAlerts(listOf(alert.id)) }
+                                                    runCatching { account.notifications.dismissAlerts(listOf(alert.id)) }
                                                         .onSuccess { refresh(syncRemote = false) }
                                                         .onFailure { e -> onToast("Dismiss failed: ${e.message}") }
                                                 }
@@ -546,7 +546,7 @@ fun NotificationsPane(
                             IconButton(
                                 onClick = {
                                     scope.launch {
-                                        runCatching { account.setNotificationsRead(allIds, hasUnread) }
+                                        runCatching { account.notifications.setRead(allIds, hasUnread) }
                                             .onSuccess {
                                                 onToast(if (hasUnread) "Marked read" else "Marked unread")
                                                 refresh(syncRemote = false)
@@ -564,7 +564,7 @@ fun NotificationsPane(
                                 IconButton(
                                     onClick = {
                                         scope.launch {
-                                            runCatching { account.setNotificationMuted(latest.id, !stack.muted) }
+                                            runCatching { account.notifications.setMuted(latest.id, !stack.muted) }
                                                 .onSuccess {
                                                     onToast(if (!stack.muted) "Muted thread" else "Unmuted thread")
                                                     refresh(syncRemote = false)
@@ -582,7 +582,7 @@ fun NotificationsPane(
                             IconButton(
                                 onClick = {
                                     scope.launch {
-                                        runCatching { account.deleteNotifications(allIds) }
+                                        runCatching { account.notifications.delete(allIds) }
                                             .onSuccess {
                                                 selectedStackKey = null
                                                 onToast("Deleted notification stack")
@@ -901,7 +901,7 @@ fun NotificationSettingsCard(
                             val url = endpointDraft.trim()
                             scope.launch {
                                 busy = true
-                                runCatching { account.setPushEndpoint(url) }
+                                runCatching { account.notifications.setPushEndpoint(url) }
                                     .onSuccess {
                                         onPrefsChange?.invoke(prefs.copy(pushEndpoint = url))
                                         PlatformNotifications.configureBackgroundSync(
@@ -923,7 +923,7 @@ fun NotificationSettingsCard(
                             onClick = {
                                 scope.launch {
                                     busy = true
-                                    runCatching { account.setPushEndpoint(null) }
+                                    runCatching { account.notifications.setPushEndpoint(null) }
                                         .onSuccess {
                                             if (!slotId.isNullOrBlank()) {
                                                 PlatformNotifications.unregisterPush(slotId)

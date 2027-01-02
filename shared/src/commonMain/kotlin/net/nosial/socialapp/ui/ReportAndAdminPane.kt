@@ -172,35 +172,35 @@ fun AdminConsolePane(
             attempt {
                 when (target) {
                     "Server" -> {
-                        val s = account.adminServerSummary()
-                        val inv = runCatching { account.adminListInvitations(1) }.getOrDefault(emptyList())
+                        val s = account.admin.serverSummary()
+                        val inv = runCatching { account.admin.listInvitations(1) }.getOrDefault(emptyList())
                         if (req == sectionRequest) {
                             summary = s
                             invitations = inv
                         }
                     }
                     "Accounts" -> {
-                        val list = account.adminListAccounts(searchQuery.trim(), 1)
+                        val list = account.admin.listAccounts(searchQuery.trim(), 1)
                         if (req == sectionRequest) accounts = list
                     }
                     "Reports" -> {
-                        val list = account.adminListReports(1)
+                        val list = account.admin.listReports(1)
                         if (req == sectionRequest) reports = list
                     }
                     "Spaces" -> {
-                        val list = account.adminListSpaces(spaceKind, spacePrivate, searchQuery.trim(), 1)
+                        val list = account.admin.listSpaces(spaceKind, spacePrivate, searchQuery.trim(), 1)
                         if (req == sectionRequest) spaces = list
                     }
                     "Blocks" -> {
-                        val list = account.adminListBlocks(1)
+                        val list = account.admin.listBlocks(1)
                         if (req == sectionRequest) blocks = list
                     }
                     "Admins" -> {
-                        val list = account.adminListAdministrators()
+                        val list = account.admin.listAdministrators()
                         if (req == sectionRequest) admins = list
                     }
                     "Audit log" -> {
-                        val list = account.adminListLog(1)
+                        val list = account.admin.listLog(1)
                         if (req == sectionRequest) logs = list
                     }
                 }
@@ -215,7 +215,7 @@ fun AdminConsolePane(
         var entries by remember(subject) { mutableStateOf<List<AdminReportDetailRow>?>(null) }
         var failure by remember(subject) { mutableStateOf<String?>(null) }
         LaunchedEffect(account, subject) {
-            attempt { account.adminGetReportEntries(subject) }
+            attempt { account.admin.getReportEntries(subject) }
                 .onSuccess { entries = it }
                 .onFailure { failure = it.message ?: "Could not load reports" }
         }
@@ -304,14 +304,14 @@ fun AdminConsolePane(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(enabled = !busy, onClick = {
                             scope.launch {
-                                attempt { account.adminSetRegistration(true, null) }
+                                attempt { account.admin.setRegistration(true, null) }
                                     .onSuccess { onToast("Registration opened") }
                                     .onFailure { error = it.message }
                             }
                         }) { Text("Open registration") }
                         OutlinedButton(enabled = !busy, onClick = {
                             scope.launch {
-                                attempt { account.adminSetRegistration(false, null) }
+                                attempt { account.admin.setRegistration(false, null) }
                                     .onSuccess { onToast("Registration closed") }
                                     .onFailure { error = it.message }
                             }
@@ -325,7 +325,7 @@ fun AdminConsolePane(
                         enabled = !busy && announceTitle.trim().isNotEmpty() && announceBody.trim().isNotEmpty(),
                         onClick = {
                             confirmAction = "Send server announcement?" to {
-                                account.adminAnnounce(announceTitle.trim(), announceBody.trim())
+                                account.admin.announce(announceTitle.trim(), announceBody.trim())
                                 announceTitle = ""
                                 announceBody = ""
                                 onToast("Announcement sent")
@@ -339,7 +339,7 @@ fun AdminConsolePane(
                         OutlinedTextField(hostDomain, { hostDomain = it }, label = { Text("Remote domain") }, singleLine = true, modifier = Modifier.weight(1f))
                         OutlinedButton(enabled = !busy && hostDomain.trim().isNotEmpty(), onClick = {
                             scope.launch {
-                                attempt { account.adminHostKeys(hostDomain.trim()) }
+                                attempt { account.admin.hostKeys(hostDomain.trim()) }
                                     .onSuccess { hostKeys = it }
                                     .onFailure { error = it.message }
                             }
@@ -349,7 +349,7 @@ fun AdminConsolePane(
                         Text("${hk.domain}: known=${hk.known.size}, published=${hk.published.size}", fontSize = 12.sp)
                         Button(enabled = !busy, onClick = {
                             confirmAction = "Accept published host keys for ${hk.domain}?" to {
-                                account.adminAcceptHostKeys(hk.domain)
+                                account.admin.acceptHostKeys(hk.domain)
                                 onToast("Accepted host keys for ${hk.domain}")
                             }
                         }) { Text("Accept published keys") }
@@ -366,7 +366,7 @@ fun AdminConsolePane(
                                 trailingContent = {
                                     TextButton(onClick = {
                                         confirmAction = "Delete invitation ${inv.id.take(8)}?" to {
-                                            account.adminDeleteInvitation(inv.id)
+                                            account.admin.deleteInvitation(inv.id)
                                             loadSection("Server")
                                         }
                                     }) { Text("Delete", color = SocialColors.Danger) }
@@ -391,7 +391,7 @@ fun AdminConsolePane(
                                     val isVerified = acc.flags.any { it.equals("verified", ignoreCase = true) }
                                     TextButton(onClick = {
                                         scope.launch {
-                                            attempt { account.adminSetVerified(acc.address, !isVerified, reason) }
+                                            attempt { account.admin.setVerified(acc.address, !isVerified, reason) }
                                                 .onSuccess {
                                                     onToast(if (!isVerified) "Verified ${acc.address}" else "Unverified ${acc.address}")
                                                     loadSection("Accounts")
@@ -401,14 +401,14 @@ fun AdminConsolePane(
                                     }) { Text(if (isVerified) "Unverify" else "Verify") }
                                     TextButton(onClick = {
                                         confirmAction = "Close all sessions for ${acc.address}?" to {
-                                            account.adminCloseSessions(acc.address, reason)
+                                            account.admin.closeSessions(acc.address, reason)
                                             onToast("Closed sessions for ${acc.address}")
                                         }
                                     }) { Text("Kick") }
                                     TextButton(onClick = {
                                         val nextActive = !acc.status.equals("Active", ignoreCase = true)
                                         confirmAction = "${if (nextActive) "Enable" else "Disable"} ${acc.address}?" to {
-                                            account.adminSetAccountStatus(acc.address, nextActive, reason)
+                                            account.admin.setAccountStatus(acc.address, nextActive, reason)
                                             loadSection("Accounts")
                                         }
                                     }) { Text(if (acc.status.equals("Active", ignoreCase = true)) "Disable" else "Enable", color = SocialColors.Danger) }
@@ -426,7 +426,7 @@ fun AdminConsolePane(
                         enabled = !busy && transferBotAddr.trim().isNotEmpty() && transferOwnerAddr.trim().isNotEmpty(),
                         onClick = {
                             confirmAction = "Transfer bot ${transferBotAddr.trim()} to ${transferOwnerAddr.trim()}?" to {
-                                account.adminTransferBot(transferBotAddr.trim(), transferOwnerAddr.trim(), reason)
+                                account.admin.transferBot(transferBotAddr.trim(), transferOwnerAddr.trim(), reason)
                                 onToast("Transferred bot")
                             }
                         },
@@ -448,7 +448,7 @@ fun AdminConsolePane(
                             trailingContent = {
                                 TextButton(onClick = {
                                     confirmAction = "Dismiss reports for ${r.subject}?" to {
-                                        check(account.adminDeleteReports(r.subject, reason)) { "The server did not clear these reports." }
+                                        check(account.admin.deleteReports(r.subject, reason)) { "The server did not clear these reports." }
                                         loadSection("Reports")
                                     }
                                 }) { Text("Clear", color = SocialColors.Danger) }
@@ -487,7 +487,7 @@ fun AdminConsolePane(
                             trailingContent = {
                                 TextButton(onClick = {
                                     confirmAction = "Withhold space ${sp.address}?" to {
-                                        account.adminWithholdSpace(sp.address, reason)
+                                        account.admin.withholdSpace(sp.address, reason)
                                         loadSection("Spaces")
                                     }
                                 }) { Text("Withhold", color = SocialColors.Danger) }
@@ -501,7 +501,7 @@ fun AdminConsolePane(
                         OutlinedTextField(blockSubject, { blockSubject = it }, label = { Text("Account or host@domain") }, singleLine = true, modifier = Modifier.weight(1f))
                         Button(enabled = !busy && blockSubject.trim().isNotEmpty(), onClick = {
                             confirmAction = "Block ${blockSubject.trim()}?" to {
-                                account.adminBlock(blockSubject.trim(), "", reason)
+                                account.admin.block(blockSubject.trim(), "", reason)
                                 blockSubject = ""
                                 loadSection("Blocks")
                             }
@@ -515,7 +515,7 @@ fun AdminConsolePane(
                             trailingContent = {
                                 TextButton(onClick = {
                                     scope.launch {
-                                        attempt { account.adminUnblock(b.subject, reason) }
+                                        attempt { account.admin.unblock(b.subject, reason) }
                                             .onSuccess { loadSection("Blocks") }
                                             .onFailure { error = it.message }
                                     }
@@ -530,7 +530,7 @@ fun AdminConsolePane(
                         OutlinedTextField(promoteAddr, { promoteAddr = it }, label = { Text("Account to promote") }, singleLine = true, modifier = Modifier.weight(1f))
                         Button(enabled = !busy && promoteAddr.trim().isNotEmpty(), onClick = {
                             confirmAction = "Promote ${promoteAddr.trim()} to administrator?" to {
-                                account.adminPromote(promoteAddr.trim(), listOf("accounts", "reports", "content", "blocks"), reason)
+                                account.admin.promote(promoteAddr.trim(), listOf("accounts", "reports", "content", "blocks"), reason)
                                 promoteAddr = ""
                                 loadSection("Admins")
                             }
@@ -545,7 +545,7 @@ fun AdminConsolePane(
                                 if (!a.configured) {
                                     TextButton(onClick = {
                                         confirmAction = "Demote administrator ${a.address}?" to {
-                                            account.adminDemote(a.address, reason)
+                                            account.admin.demote(a.address, reason)
                                             loadSection("Admins")
                                         }
                                     }) { Text("Demote", color = SocialColors.Danger) }

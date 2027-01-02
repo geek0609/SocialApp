@@ -153,8 +153,8 @@ fun BoardsTab(
             loading = true
             timelineError = null
             attempt {
-                val subs = account.boards()
-                val items = account.boardTimeline(50)
+                val subs = account.boards.list()
+                val items = account.boards.timeline(50)
                 subs to items
             }.onSuccess { (subs, items) ->
                 followed = subs
@@ -180,7 +180,7 @@ fun BoardsTab(
         val page = if (next) directoryPage + 1 else 1L
         loading = true
         scope.launch {
-            val result = attempt { account.boardDirectory(criteria.first, criteria.second, page) }
+            val result = attempt { account.boards.directory(criteria.first, criteria.second, page) }
             if (request != directoryRequest) return@launch
             loading = false
             result.onSuccess { rows ->
@@ -202,7 +202,7 @@ fun BoardsTab(
         loadingBoard = true
         val request = ++boardRequest
         scope.launch {
-            val result = attempt { account.boardPosts(board.address, targetSort, page) }
+            val result = attempt { account.boards.posts(board.address, targetSort, page) }
             if (request != boardRequest) return@launch
             loadingBoard = false
             result
@@ -231,7 +231,7 @@ fun BoardsTab(
         loadingComments = true
         val request = ++postRequest
         scope.launch {
-            val result = attempt { account.postComments(post.board, post.id) }
+            val result = attempt { account.boards.comments(post.board, post.id) }
             if (request != postRequest) return@launch
             loadingComments = false
             result
@@ -243,7 +243,7 @@ fun BoardsTab(
     fun toggleFollow(board: SpaceSummary) {
         val isFollowing = followed.any { it.address == board.address }
         scope.launch {
-            runCatching { account.followBoard(board.address, !isFollowing) }
+            runCatching { account.boards.follow(board.address, !isFollowing) }
                 .onSuccess {
                     loadTimeline()
                     onToast(if (isFollowing) "Unfollowed ${board.title}" else "Following ${board.title}")
@@ -254,7 +254,7 @@ fun BoardsTab(
 
     fun vote(item: BoardPost, value: Int) {
         scope.launch {
-            runCatching { account.voteItem(item.board, item.id, value) }
+            runCatching { account.boards.vote(item.board, item.id, value) }
                 .onSuccess { updated ->
                     timeline = timeline.map { if (it.id == updated.id) updated else it }
                     boardPosts = boardPosts.map { if (it.id == updated.id) updated else it }
@@ -272,7 +272,7 @@ fun BoardsTab(
         val parent = replyingComment?.id ?: post.id
         sendingComment = true
         scope.launch {
-            attempt { account.writePost(post.board, parent, "", text) }
+            attempt { account.boards.writePost(post.board, parent, "", text) }
                 .onSuccess {
                     if (activePost?.id == post.id) {
                         commentInput = ""
@@ -525,7 +525,7 @@ fun BoardsTab(
                                             },
                                             onButtonClick = { action ->
                                                 scope.launch {
-                                                    attempt { account.botPressButton(post.author, action, post.id, "", post.board) }
+                                                    attempt { account.bots.pressButton(post.author, action, post.id, "", post.board) }
                                                         .onSuccess { onToast("Sent action: $action") }
                                                         .onFailure { onToast("Button failed: ${it.message}") }
                                                 }
@@ -542,7 +542,7 @@ fun BoardsTab(
                                         TextButton(onClick = {
                                             val nextPinned = !post.pinned
                                             scope.launch {
-                                                attempt { account.moderateBoardItem(post.board, post.id, if (nextPinned) "pin" else "unpin") }
+                                                attempt { account.spaces.moderateBoardItem(post.board, post.id, if (nextPinned) "pin" else "unpin") }
                                                     .onSuccess {
                                                         val updated = post.copy(pinned = nextPinned)
                                                         updatePostEverywhere(updated)
@@ -555,7 +555,7 @@ fun BoardsTab(
                                         TextButton(onClick = {
                                             val nextLocked = !post.locked
                                             scope.launch {
-                                                attempt { account.moderateBoardItem(post.board, post.id, if (nextLocked) "lock" else "unlock") }
+                                                attempt { account.spaces.moderateBoardItem(post.board, post.id, if (nextLocked) "lock" else "unlock") }
                                                     .onSuccess {
                                                         val updated = post.copy(locked = nextLocked)
                                                         updatePostEverywhere(updated)
@@ -568,7 +568,7 @@ fun BoardsTab(
                                         }) { Text(if (post.locked) "Unlock" else "Lock") }
                                         TextButton(onClick = {
                                             scope.launch {
-                                                attempt { account.deleteBoardItem(post.board, post.id) }
+                                                attempt { account.spaces.deleteBoardItem(post.board, post.id) }
                                                     .onSuccess {
                                                         onToast("Deleted post")
                                                         activePost = null
@@ -674,7 +674,7 @@ fun BoardsTab(
                                                     },
                                                     onButtonClick = { action ->
                                                         scope.launch {
-                                                            attempt { account.botPressButton(c.author, action, c.id, "", c.board) }
+                                                            attempt { account.bots.pressButton(c.author, action, c.id, "", c.board) }
                                                                 .onSuccess { onToast("Sent action: $action") }
                                                                 .onFailure { onToast("Button failed: ${it.message}") }
                                                         }
@@ -928,8 +928,8 @@ fun BoardsTab(
                 showCreateBoard = false
                 scope.launch {
                     runCatching {
-                        val created = account.createBoardWithOptions(domain, h, t, d, privateSpace)
-                        if (!privateSpace) account.followBoard(created.address, true)
+                        val created = account.spaces.createBoardWithOptions(domain, h, t, d, privateSpace)
+                        if (!privateSpace) account.boards.follow(created.address, true)
                         created
                     }.onSuccess { created ->
                         loadTimeline()
@@ -972,7 +972,7 @@ fun BoardsTab(
                 Button(onClick = {
                     editingPost = null
                     scope.launch {
-                        attempt { account.editBoardItem(target.board, target.id, editTitle, editBody) }
+                        attempt { account.spaces.editBoardItem(target.board, target.id, editTitle, editBody) }
                             .onSuccess {
                                 val updated = target.copy(
                                     title = editTitle,
@@ -999,7 +999,7 @@ fun BoardsTab(
             onSubmit = { chosen, title, body ->
                 showNewPostDialog = false
                 scope.launch {
-                    runCatching { account.writePost(chosen.address, "", title, body) }
+                    runCatching { account.boards.writePost(chosen.address, "", title, body) }
                         .onSuccess {
                             onToast("Posted in ${chosen.title}")
                             if (activeBoard?.address == chosen.address) openBoard(chosen)
@@ -1017,7 +1017,7 @@ fun BoardsTab(
             destinationServer = target.board.substringAfter('@', "home server"),
             evidenceSummary = target.title.ifBlank { target.text.take(100) },
             onDismiss = { reportPostTarget = null },
-            onSubmit = { reason, note -> account.reportBoardItem(target.board, target.id, reason, note) },
+            onSubmit = { reason, note -> account.admin.reportBoardItem(target.board, target.id, reason, note) },
             onToast = onToast,
         )
     }
@@ -1033,7 +1033,7 @@ fun BoardsTab(
             onConfirm = { pass ->
                 exportPost = null
                 scope.launch {
-                    runCatching { account.exportPost(post.board, post.id, pass) }
+                    runCatching { account.boards.exportPost(post.board, post.id, pass) }
                         .onSuccess { bytes ->
                             val safe = post.title.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "post" }
                             val saved = saveFile("$safe.sbpost", bytes, onToast)

@@ -137,7 +137,7 @@ fun SpaceManagementDialog(
         error = null
         scope.launch {
             attempt {
-                if (isGroup) account.groupRoleInfo(address) else account.boardRoleInfo(address)
+                if (isGroup) account.spaces.groupRoleInfo(address) else account.spaces.boardRoleInfo(address)
             }.onSuccess { loaded ->
                 info = loaded
                 topic = loaded.topic
@@ -209,8 +209,8 @@ fun SpaceManagementDialog(
                                                     scope.launch {
                                                         busy = true
                                                         attempt {
-                                                            if (isGroup) account.setGroupMemberRole(address, m.address, nextRole)
-                                                            else account.setBoardMemberRole(address, m.address, nextRole)
+                                                            if (isGroup) account.spaces.setGroupMemberRole(address, m.address, nextRole)
+                                                            else account.spaces.setBoardMemberRole(address, m.address, nextRole)
                                                         }.onSuccess {
                                                             onToast("Updated ${m.address} to $nextRole")
                                                             reload()
@@ -224,8 +224,8 @@ fun SpaceManagementDialog(
                                                     scope.launch {
                                                         busy = true
                                                         attempt {
-                                                            if (isGroup) account.moderateGroupMember(address, m.address, banAct)
-                                                            else account.moderateBoardMember(address, m.address, banAct)
+                                                            if (isGroup) account.spaces.moderateGroupMember(address, m.address, banAct)
+                                                            else account.spaces.moderateBoardMember(address, m.address, banAct)
                                                         }.onSuccess {
                                                             onToast("${banAct.replaceFirstChar { it.uppercase() }}ned ${m.address}")
                                                             reload()
@@ -260,8 +260,8 @@ fun SpaceManagementDialog(
                                         scope.launch {
                                             busy = true
                                             attempt {
-                                                if (isGroup) account.inviteToGroup(address, peer, inviteRole)
-                                                else account.inviteToBoard(address, peer, inviteRole)
+                                                if (isGroup) account.spaces.inviteToGroup(address, peer, inviteRole)
+                                                else account.spaces.inviteToBoard(address, peer, inviteRole)
                                             }.onSuccess {
                                                 inviteAddr = ""
                                                 onToast("Invited $peer")
@@ -287,7 +287,7 @@ fun SpaceManagementDialog(
                                                 TextButton(enabled = !busy, onClick = {
                                                     scope.launch {
                                                         busy = true
-                                                        attempt { account.answerGroupJoinRequest(address, jr.address, true) }
+                                                        attempt { account.spaces.answerGroupJoinRequest(address, jr.address, true) }
                                                             .onSuccess { onToast("Approved ${jr.address}"); reload() }
                                                             .onFailure { error = it.message; busy = false }
                                                     }
@@ -295,7 +295,7 @@ fun SpaceManagementDialog(
                                                 TextButton(enabled = !busy, onClick = {
                                                     scope.launch {
                                                         busy = true
-                                                        attempt { account.answerGroupJoinRequest(address, jr.address, false) }
+                                                        attempt { account.spaces.answerGroupJoinRequest(address, jr.address, false) }
                                                             .onSuccess { onToast("Rejected ${jr.address}"); reload() }
                                                             .onFailure { error = it.message; busy = false }
                                                     }
@@ -330,11 +330,11 @@ fun SpaceManagementDialog(
                                             busy = true
                                             attempt {
                                                 if (isGroup) {
-                                                    account.setGroupProperty(address, "topic", topic)
-                                                    account.setGroupProperty(address, "rules", rules)
+                                                    account.spaces.setGroupProperty(address, "topic", topic)
+                                                    account.spaces.setGroupProperty(address, "rules", rules)
                                                 } else {
-                                                    account.setBoardProperty(address, "topic", topic)
-                                                    account.setBoardProperty(address, "rules", rules)
+                                                    account.spaces.setBoardProperty(address, "topic", topic)
+                                                    account.spaces.setBoardProperty(address, "rules", rules)
                                                 }
                                             }.onSuccess {
                                                 onToast("Saved settings")
@@ -347,8 +347,8 @@ fun SpaceManagementDialog(
                                             val file = pickFile("Choose picture") { error = it } ?: return@launch
                                             busy = true
                                             attempt {
-                                                if (isGroup) account.setGroupPicture(address, file.bytes)
-                                                else account.setBoardPicture(address, file.bytes)
+                                                if (isGroup) account.spaces.setGroupPicture(address, file.bytes)
+                                                else account.spaces.setBoardPicture(address, file.bytes)
                                             }.onSuccess {
                                                 onToast("Updated picture")
                                                 reload()
@@ -371,7 +371,7 @@ fun SpaceManagementDialog(
                                         scope.launch {
                                             busy = true
                                             attempt {
-                                                if (isGroup) account.deleteGroup(address) else account.deleteBoard(address)
+                                                if (isGroup) account.spaces.deleteGroup(address) else account.spaces.deleteBoard(address)
                                             }.onSuccess {
                                                 onToast(if (isGroup) "Group deleted" else "Board deleted")
                                                 onDeleted()

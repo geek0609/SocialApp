@@ -216,7 +216,7 @@ fun RecoveryAndMoveSettings(
         var dialogBusy by remember { mutableStateOf(false) }
 
         fun closeAndCancel() {
-            inspection?.let { account.cancelLinkInspection(it.code) }
+            inspection?.let { account.recovery.cancelLinkInspection(it.code) }
             showLinkApproveDialog = false
         }
 
@@ -306,7 +306,7 @@ fun RecoveryAndMoveSettings(
                             scope.launch {
                                 dialogBusy = true
                                 dialogError = null
-                                runCatching { account.inspectLinkCode(codeInput.trim()) }
+                                runCatching { account.recovery.inspectLinkCode(codeInput.trim()) }
                                     .onSuccess { inspection = it }
                                     .onFailure { e -> dialogError = e.message ?: "Invalid or expired link code." }
                                 dialogBusy = false
@@ -322,7 +322,7 @@ fun RecoveryAndMoveSettings(
                             scope.launch {
                                 dialogBusy = true
                                 dialogError = null
-                                runCatching { account.approveLinkCode(info.code, bytes, keyPass.text.toString()) }
+                                runCatching { account.recovery.approveLinkCode(info.code, bytes, keyPass.text.toString()) }
                                     .onSuccess {
                                         showLinkApproveDialog = false
                                         onToast("Approved new device")
@@ -390,9 +390,9 @@ fun RecoveryAndMoveSettings(
                             dialogBusy = true
                             dialogError = null
                             runCatching {
-                                account.exportIdentityFile(bytes, inPass.text.toString(), outPass.text.toString())
+                                account.recovery.exportIdentityFile(bytes, inPass.text.toString(), outPass.text.toString())
                             }.onSuccess { exported ->
-                                val addr = runCatching { account.profile().address }.getOrDefault("account")
+                                val addr = runCatching { account.profile.summary().address }.getOrDefault("account")
                                 val safe = addr.replace(Regex("[^a-zA-Z0-9._@-]"), "_")
                                 val saved = onSaveFile("$safe-pinned.sbkey", exported)
                                 if (saved != null) {
@@ -482,9 +482,9 @@ fun RecoveryAndMoveSettings(
                             dialogError = null
                             runCatching {
                                 if (useOldCode) {
-                                    account.replaceRecoveryCodeWithOld(oldCode.trim())
+                                    account.recovery.replaceRecoveryCodeWithOld(oldCode.trim())
                                 } else {
-                                    account.replaceRecoveryCodeWithKey(keyBytes!!, keyPass.text.toString())
+                                    account.recovery.replaceRecoveryCodeWithKey(keyBytes!!, keyPass.text.toString())
                                 }
                             }.onSuccess { fresh ->
                                 showReplaceRecoveryDialog = false
@@ -659,7 +659,7 @@ fun RecoveryAndMoveSettings(
                             scope.launch {
                                 dialogBusy = true
                                 dialogError = null
-                                runCatching { account.previewRecovery(codeInput.trim()) }
+                                runCatching { account.recovery.preview(codeInput.trim()) }
                                     .onSuccess { plan ->
                                         preview = plan
                                         selectedOverrideSeq = plan.replacedAt
@@ -680,7 +680,7 @@ fun RecoveryAndMoveSettings(
                                 runCatching {
                                     if (moveToNewServer) {
                                         val destAddr = targetAddress.trim()
-                                        account.recoverToNewServer(
+                                        account.recovery.recoverToNewServer(
                                             code = codeInput.trim(),
                                             key = bytes,
                                             password = keyPass.text.toString(),
@@ -692,7 +692,7 @@ fun RecoveryAndMoveSettings(
                                             answer = ::askTransitionQuestion,
                                         )
                                     } else {
-                                        account.recoverSameServer(
+                                        account.recovery.recoverSameServer(
                                             code = codeInput.trim(),
                                             key = bytes,
                                             password = keyPass.text.toString(),
@@ -788,7 +788,7 @@ fun RecoveryAndMoveSettings(
                             dialogBusy = true
                             dialogError = null
                             runCatching {
-                                account.moveAccount(
+                                account.recovery.moveAccount(
                                     key = bytes,
                                     password = keyPass.text.toString(),
                                     sealPassword = sealPass.text.toString(),
@@ -841,7 +841,7 @@ fun RecoveryAndMoveSettings(
                             scope.launch {
                                 dialogBusy = true
                                 dialogError = null
-                                runCatching { account.rotateRootSecret() }
+                                runCatching { account.recovery.rotateRootSecret() }
                                     .onSuccess { seq ->
                                         showRotateKeyDialog = false
                                         onToast("Rotated root secret (log seq $seq)")
@@ -893,7 +893,7 @@ fun RecoveryAndMoveSettings(
                             dialogBusy = true
                             dialogError = null
                             runCatching {
-                                account.rotateAccountKey(
+                                account.recovery.rotateAccountKey(
                                     key = bytes,
                                     password = keyPass.text.toString(),
                                     sealPassword = sealPass.text.toString(),
@@ -904,7 +904,7 @@ fun RecoveryAndMoveSettings(
                                 keyBackupSaved = false
                                 keyBackupError = null
                                 pendingTransition = null
-                                val addr = runCatching { account.profile().address }.getOrDefault("account")
+                                val addr = runCatching { account.profile.summary().address }.getOrDefault("account")
                                 val safe = addr.replace(Regex("[^a-zA-Z0-9._@-]"), "_")
                                 pendingKeyBackup = "$safe-rotated.sbkey" to freshKey
                             }.onFailure { e -> dialogError = e.message ?: "Key rotation failed." }

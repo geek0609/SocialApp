@@ -29,61 +29,22 @@ private class MigrationStubAccount(
     private val sid: String = "sess-1",
 ) : SocialAccount {
     var disconnected = false
-    override suspend fun devices() = emptyList<DeviceInfo>()
-    override suspend fun revokeDevice(fingerprint: String, key: ByteArray, password: String, compromised: Boolean) {}
+
+    override val profile: ProfileApi = object : ProfileApi {
+        override fun summary(): AccountProfile =
+            AccountProfile(addr, addr.substringAfter('@'), 0, 0, emptyList())
+    }
+
     override fun saveSession(password: String): ByteArray = "exported:$addr:$password".encodeToByteArray()
+
     override fun sessionId(): String = sid
+
     override fun connectionGeneration(): Long = 1L
-    override fun profile(): AccountProfile = AccountProfile(addr, addr.substringAfter('@'), 0, 0, emptyList())
-    override suspend fun verifyPortableFile(bytes: ByteArray, password: String) = error("unused")
-    override suspend fun refreshChats() = emptyList<Conversation>()
-    override suspend fun startChat(address: String) = error("unused")
-    override suspend fun messages(id: String) = emptyList<ChatMessage>()
-    override suspend fun downloadChatFile(chatId: String, fileId: String) = ByteArray(0)
-    override suspend fun sendText(id: String, text: String, replyTo: String) {}
-    override suspend fun sendChatFile(id: String, name: String, contentType: String, data: ByteArray, caption: String, replyTo: String) {}
-    override suspend fun editMessage(id: String, messageId: String, text: String) {}
-    override suspend fun deleteMessage(id: String, messageId: String) {}
-    override suspend fun reactMessage(id: String, messageId: String, emoji: String) {}
-    override suspend fun exportChat(id: String, password: String) = error("unused")
-    override suspend fun groupDirectory(domain: String, query: String, page: Long) = emptyList<SpaceSummary>()
-    override suspend fun joinGroup(address: String) = error("unused")
-    override suspend fun leaveGroup(address: String) {}
-    override suspend fun createGroup(name: String, title: String, description: String) = error("unused")
-    override suspend fun groupDetails(address: String) = error("unused")
-    override suspend fun contacts() = emptyList<ContactItem>()
-    override suspend fun requestContact(address: String) {}
-    override suspend fun updateContact(address: String, displayName: String, notes: String) {}
-    override suspend fun setContactTrust(address: String, trusted: Boolean) {}
-    override suspend fun setContactBlocked(address: String, blocked: Boolean) {}
-    override suspend fun deleteContact(address: String) {}
-    override suspend fun mailbox(folder: String) = emptyList<MailSummary>()
-    override suspend fun openMail(id: String) = error("unused")
-    override suspend fun answerInvite(id: String, accept: Boolean) {}
-    override suspend fun moveMail(id: String, folder: String) {}
-    override suspend fun setMailFlag(id: String, flag: String, value: Boolean) {}
-    override suspend fun exportMail(id: String, password: String) = ByteArray(0)
-    override suspend fun sendMail(to: String, subject: String, text: String, replyToId: String) {}
-    override suspend fun files(includeTrash: Boolean) = emptyList<FileItem>()
-    override suspend fun uploadFile(name: String, data: ByteArray) {}
-    override suspend fun downloadFile(host: String, id: String) = ByteArray(0)
-    override suspend fun setFileStarred(host: String, id: String, starred: Boolean) {}
-    override suspend fun setFileTrashed(host: String, id: String, trashed: Boolean) {}
-    override suspend fun boards() = emptyList<SpaceSummary>()
-    override suspend fun boardDirectory(domain: String, query: String, page: Long) = emptyList<SpaceSummary>()
-    override suspend fun followBoard(address: String, subscribe: Boolean) {}
-    override suspend fun createBoard(name: String, title: String, description: String) = error("unused")
-    override suspend fun boardTimeline(limit: Int) = emptyList<BoardPost>()
-    override suspend fun boardPosts(address: String, sort: String, page: Long) = emptyList<BoardPost>()
-    override suspend fun postComments(address: String, postId: String) = emptyList<BoardPost>()
-    override suspend fun writePost(address: String, parentId: String, title: String, text: String) {}
-    override suspend fun voteItem(address: String, itemId: String, value: Int) = error("unused")
-    override suspend fun exportPost(address: String, postId: String, password: String) = ByteArray(0)
-    override suspend fun bots() = emptyList<BotSummary>()
-    override suspend fun createBot(username: String, displayName: String, password: String) = error("unused")
-    override suspend fun deleteBot(address: String) {}
-    override suspend fun setDiscoverable(discoverable: Boolean) {}
-    override suspend fun disconnect() { disconnected = true }
+
+    override suspend fun disconnect() {
+        disconnected = true
+    }
+
     override suspend fun signOut() {}
 }
 
