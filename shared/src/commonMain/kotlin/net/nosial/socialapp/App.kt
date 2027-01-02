@@ -37,6 +37,7 @@ import net.nosial.socialapp.ui.shell.SocialShell
 data class PendingExternalFile(
     val name: String,
     val bytes: ByteArray,
+    val path: String? = null,
 )
 
 /** The signed-in account and its device session, kept outside the UI so Android can recreate its activity. */
@@ -71,8 +72,8 @@ class AppState(
     var pendingExternalFile by mutableStateOf<PendingExternalFile?>(null)
     var resumeTick by mutableIntStateOf(0)
 
-    fun openExternalFile(name: String, bytes: ByteArray) {
-        pendingExternalFile = PendingExternalFile(name, bytes)
+    fun openExternalFile(name: String, bytes: ByteArray, path: String? = null) {
+        pendingExternalFile = PendingExternalFile(name, bytes, path)
     }
 
     /** Whether to open the saved session right away; not after signing out or locking. */

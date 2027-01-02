@@ -20,6 +20,9 @@ kotlin {
             implementation(libs.compose.desktop.currentOs)
             implementation(libs.kotlinx.coroutines.swing)
         }
+        jvmTest.dependencies {
+            implementation(kotlin("test"))
+        }
     }
 }
 
@@ -35,12 +38,48 @@ compose.desktop {
             description = "Socialbox client"
             vendor = "Socialbox"
 
+            fileAssociation(
+                mimeType = "application/x-socialbox-key",
+                extension = "sbkey",
+                description = "Socialbox Key File",
+            )
+            fileAssociation(
+                mimeType = "application/x-socialbox-mail",
+                extension = "sbmail",
+                description = "Socialbox Portable Mail",
+            )
+            fileAssociation(
+                mimeType = "application/x-socialbox-chat",
+                extension = "sbchat",
+                description = "Socialbox Portable Chat",
+            )
+            fileAssociation(
+                mimeType = "application/x-socialbox-post",
+                extension = "sbpost",
+                description = "Socialbox Portable Post",
+            )
+            fileAssociation(
+                mimeType = "application/x-socialbox-archive",
+                extension = "sbxa",
+                description = "Socialbox Account Archive",
+            )
+            fileAssociation(
+                mimeType = "application/x-socialbox-backup",
+                extension = "sbbackup",
+                description = "Socialbox Encrypted Backup",
+            )
+
             linux {
                 packageName = "socialapp"
+                shortcut = true
+                appCategory = "Network"
             }
             windows {
                 menuGroup = "SocialApp"
                 upgradeUuid = "9a34a62d-8f1a-4b4e-9d6a-0c8e78c8f411"
+                shortcut = true
+                menu = true
+                dirChooser = true
             }
             macOS {
                 bundleID = "net.nosial.socialapp"

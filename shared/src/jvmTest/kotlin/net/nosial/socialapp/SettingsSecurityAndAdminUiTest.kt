@@ -571,6 +571,54 @@ class SettingsSecurityAndAdminUiTest {
         }
 
         runComposeUiTest {
+            // 2b. External .sbxa archive handler (passphrase -> inspect -> restore history)
+            var mergedArchive = false
+            var doneCalled = false
+            val archiveBackend = object : SocialBackend by fakeBackend {
+                override fun openBackupFile(
+                    path: String,
+                    stagingDir: String,
+                    password: String,
+                ): net.nosial.socialapp.model.CheckedBackup {
+                    assertEquals("/tmp/desktop.sbxa", path)
+                    assertEquals("archive-passphrase", password)
+                    return object : net.nosial.socialapp.model.CheckedBackup {
+                        override val address: String = "ashwin@nosial.net"
+
+                        override fun sealedIdentity(): ByteArray = byteArrayOf(1, 2, 3)
+
+                        override fun sessionBytes(): ByteArray = byteArrayOf(4, 5, 6)
+
+                        override suspend fun mergeInto(account: SocialAccount, password: String): Long {
+                            mergedArchive = true
+                            return 12L
+                        }
+
+                        override fun close() = Unit
+                    }
+                }
+            }
+            setContent {
+                SocialAppTheme(useCustomFont = false) {
+                    net.nosial.socialapp.ui.settings.ExternalFileHost(
+                        pending = PendingExternalFile("desktop.sbxa", ByteArray(0), "/tmp/desktop.sbxa"),
+                        account = fake,
+                        backend = archiveBackend,
+                        onDone = { doneCalled = true },
+                        onToast = {},
+                    )
+                }
+            }
+            onNodeWithText("Backup passphrase").performTextInput("archive-passphrase")
+            onNodeWithText("Open").performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Account: ashwin@nosial.net").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Restore history").performClick()
+            waitUntil(timeoutMillis = 5_000) { mergedArchive && doneCalled }
+        }
+
+        runComposeUiTest {
             // 3. M12 Call signaling dialog + explicit media capability notice
             setContent {
                 SocialAppTheme(useCustomFont = false) {

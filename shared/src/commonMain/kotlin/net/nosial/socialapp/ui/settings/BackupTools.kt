@@ -132,6 +132,14 @@ fun ExternalFileHost(
                 )
             }
         }
+    } else if (lower.endsWith(".sbxa") || lower.endsWith(".sbbackup")) {
+        BackupFileInspectorDialog(
+            pending = pending,
+            account = account,
+            backend = backend,
+            onDone = onDone,
+            onToast = onToast,
+        )
     } else {
         PortableFileInspectorHost(
             pendingBytes = pending.bytes,
@@ -140,6 +148,153 @@ fun ExternalFileHost(
             onDone = onDone,
         )
     }
+}
+
+private data class BackupInspectionInfo(
+    val address: String,
+    val hasIdentity: Boolean,
+    val password: String,
+)
+
+@Composable
+private fun BackupFileInspectorDialog(
+    pending: PendingExternalFile,
+    account: SocialAccount?,
+    backend: SocialBackend,
+    onDone: () -> Unit,
+    onToast: (String) -> Unit,
+) {
+    val filePath = pending.path
+    if (filePath.isNullOrBlank()) {
+        LaunchedEffect(pending) {
+            onToast("Open ${pending.name} from Sign in → Restore backup or Backups → Restore history.")
+            onDone()
+        }
+        return
+    }
+    val scope = rememberCoroutineScope()
+    var info by remember(pending) { mutableStateOf<BackupInspectionInfo?>(null) }
+    var currentAddress by remember(pending, account) { mutableStateOf<String?>(null) }
+    var busy by remember(pending) { mutableStateOf(false) }
+    var error by remember(pending) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(account) {
+        currentAddress = if (account != null) {
+            withContext(Dispatchers.Default) {
+                runCatching { account.profile.summary().address }.getOrNull()
+            }
+        } else {
+            null
+        }
+    }
+
+    val verified = info
+    if (verified == null) {
+        TextPromptDialog(
+            title = "Open ${pending.name}",
+            message = "Enter the backup passphrase to inspect this encrypted Socialbox archive.",
+            label = "Backup passphrase",
+            minLength = 1,
+            obscure = true,
+            confirmLabel = "Open",
+            busy = busy,
+            error = error,
+            onDismiss = { if (!busy) onDone() },
+            onConfirm = { pass ->
+                busy = true
+                error = null
+                scope.launch {
+                    attempt {
+                        withContext(Dispatchers.Default) {
+                            val checked = backend.openBackupFile(filePath, PlatformEnv.appDataDir(), pass)
+                            try {
+                                BackupInspectionInfo(
+                                    address = checked.address,
+                                    hasIdentity = checked.sealedIdentity() != null,
+                                    password = pass,
+                                )
+                            } finally {
+                                checked.close()
+                            }
+                        }
+                    }.onSuccess { inspected ->
+                        info = inspected
+                    }.onFailure { failure ->
+                        error = failure.message ?: "Could not open backup."
+                    }
+                    busy = false
+                }
+            },
+        )
+        return
+    }
+
+    val targetAccount = account?.takeIf { currentAddress != null && currentAddress == verified.address }
+    val archiveKind = if (verified.hasIdentity) {
+        "SocialDesktop account archive (.sbxa)"
+    } else {
+        "SocialApp encrypted backup (.sbbackup)"
+    }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDone() },
+        title = { Text(pending.name) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text("Type: $archiveKind", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text("Account: ${verified.address}", fontSize = 13.sp)
+                error?.let { Text(it, color = SocialColors.Danger, fontSize = 12.sp) }
+                Text(
+                    when {
+                        targetAccount != null ->
+                            "Restore history merges records from this archive into your signed-in account and keeps existing records."
+                        account == null ->
+                            "To sign in and restore this archive, choose Sign in → Restore backup on the access screen."
+                        else ->
+                            "Switch to ${verified.address} to restore this archive’s history."
+                    },
+                    fontSize = 12.sp,
+                    color = SocialColors.TextMuted,
+                )
+            }
+        },
+        confirmButton = {
+            if (targetAccount != null) {
+                Button(
+                    enabled = !busy,
+                    onClick = {
+                        busy = true
+                        error = null
+                        scope.launch {
+                            attempt {
+                                withContext(Dispatchers.Default) {
+                                    val checked = backend.openBackupFile(filePath, PlatformEnv.appDataDir(), verified.password)
+                                    try {
+                                        checked.mergeInto(targetAccount, verified.password)
+                                    } finally {
+                                        checked.close()
+                                    }
+                                }
+                            }.onSuccess { restored ->
+                                onToast("Restored $restored new records")
+                                onDone()
+                            }.onFailure { failure ->
+                                error = failure.message ?: "Could not restore backup."
+                            }
+                            busy = false
+                        }
+                    },
+                ) { Text("Restore history") }
+            } else {
+                TextButton(enabled = !busy, onClick = onDone) { Text("Close") }
+            }
+        },
+        dismissButton = if (targetAccount != null) {
+            { TextButton(enabled = !busy, onClick = onDone) { Text("Close") } }
+        } else {
+            null
+        },
+    )
 }
 
 internal suspend fun <T> withSelectedBackup(

@@ -203,7 +203,7 @@ internal fun ChatThreadPane(
                             state = listState,
                             reverseLayout = true,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().testTag("chat_transcript_list"),
                         ) {
                             if (reversed.isEmpty()) item { Text("No matches in loaded messages") }
                             itemsIndexed(reversed, key = { _, m -> m.id }) { revIdx, msg ->

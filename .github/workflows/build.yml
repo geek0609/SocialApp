@@ -50,7 +50,7 @@ jobs:
             "$RUNNER_TEMP/bindings/uniffi/socialapp_core/socialapp_core.kt"
           mkdir -p desktopApp/src/jvmMain/resources/linux-x86-64
           cp rust/target/release/libsocialapp_core.so desktopApp/src/jvmMain/resources/linux-x86-64/libsocialapp_core.so
-          ./gradlew ktlintCheck detekt :shared:jvmTest :desktopApp:createDistributable -PdesktopOnly=true
+          ./gradlew ktlintCheck detekt :shared:jvmTest :desktopApp:jvmTest :desktopApp:createDistributable -PdesktopOnly=true
       - if: matrix.target == 'windows'
         shell: pwsh
         run: |

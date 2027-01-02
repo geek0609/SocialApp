@@ -6,6 +6,12 @@ internal class MediaCache<V : Any>(private val budget: Long, private val sizeOf:
     private val kept = LinkedHashMap<String, V>()
     private var held = 0L
 
+    val heldBytes: Long
+        get() = held
+
+    val entryCount: Int
+        get() = kept.size
+
     operator fun get(key: String): V? = kept.remove(key)?.also { kept[key] = it }
 
     operator fun set(key: String, value: V) {
