@@ -4,13 +4,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -115,14 +113,18 @@ class PerformanceSoakBenchmarkTest {
             for (step in 1..10) {
                 val newestLoadedIdx = totalMessages - step * pageSize - 1
                 val oldestLoadedIdx = totalMessages - (step + 1) * pageSize
+                val footerIndex = step * pageSize
                 val pageMark = TimeSource.Monotonic.markNow()
-                onNodeWithTag("chat_transcript_list").performScrollToNode(hasText("Load older messages"))
+                onNodeWithTag("chat_transcript_list").performScrollToIndex(footerIndex)
                 onNodeWithText("Load older messages").performClick()
                 waitUntil(timeoutMillis = 5_000) {
                     onAllNodesWithText("Benchmark message #$newestLoadedIdx", substring = true).fetchSemanticsNodes().isNotEmpty()
                 }
                 uiPageLatenciesMs += pageMark.elapsedNow().inWholeMicroseconds / 1_000.0
-                onNodeWithTag("chat_transcript_list").performScrollToNode(hasText("Benchmark message #$oldestLoadedIdx", substring = true))
+                onNodeWithTag("chat_transcript_list").performScrollToIndex((step + 1) * pageSize - 1)
+                waitUntil(timeoutMillis = 5_000) {
+                    onAllNodesWithText("Benchmark message #$oldestLoadedIdx", substring = true).fetchSemanticsNodes().isNotEmpty()
+                }
             }
             onNodeWithTag("chat_transcript_list").performScrollToIndex(0)
             waitUntil(timeoutMillis = 5_000) {

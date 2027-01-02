@@ -79,6 +79,7 @@ import net.nosial.socialapp.ui.common.formatBytes
 import net.nosial.socialapp.ui.notifications.NotificationSettingsCard
 import net.nosial.socialapp.ui.settings.AccountSecuritySettings
 import net.nosial.socialapp.ui.settings.DeviceSettings
+import net.nosial.socialapp.ui.settings.DiagnosticsCard
 import net.nosial.socialapp.ui.settings.ProfileSettings
 import net.nosial.socialapp.ui.settings.RecoveryAndMoveSettings
 
@@ -183,6 +184,11 @@ internal fun SettingsPane(
                 account = account,
                 prefs = accountPrefs,
                 onPrefsChange = onPrefsChange,
+                onToast = onToast,
+            )
+
+            DiagnosticsCard(
+                onSaveFile = onSaveFile,
                 onToast = onToast,
             )
 

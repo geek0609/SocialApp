@@ -22,6 +22,9 @@ import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.model.SocialBackend
 import net.nosial.socialapp.platform.AccountStore
 import net.nosial.socialapp.platform.DeviceSession
+import net.nosial.socialapp.platform.DiagCategory
+import net.nosial.socialapp.platform.DiagLevel
+import net.nosial.socialapp.platform.DiagnosticLog
 import net.nosial.socialapp.platform.KeepResult
 import net.nosial.socialapp.platform.MIN_PASSPHRASE
 import net.nosial.socialapp.platform.PickedFile
@@ -260,9 +263,11 @@ internal class AccessState(
                     if (store != null && slot != null) {
                         store.setActiveSlot(slot.slotId)
                     }
+                    DiagnosticLog.record(DiagCategory.Auth, DiagLevel.Info, "unlock", "Session unlocked")
                     finishAuth(acct, slot?.slotId, targetSession, null)
                 }
             } catch (e: Throwable) {
+                DiagnosticLog.recordFailure(DiagCategory.Auth, "unlock", e)
                 error = e.message ?: "Could not open the saved session."
             } finally {
                 busy = false
