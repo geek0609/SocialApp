@@ -1,7 +1,5 @@
 package net.nosial.socialapp.theme
 
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.em
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -18,9 +16,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import org.jetbrains.compose.resources.Font
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import net.nosial.socialapp.resources.Res
 import net.nosial.socialapp.resources.ibm_plex_sans
+import org.jetbrains.compose.resources.Font
 
 object SocialColors {
     val SurfaceBg = Color(0xFF0A0A0A)
@@ -28,12 +28,32 @@ object SocialColors {
     val CardBg = Color(0xFF1A1A1A)
     val PillBg = Color(0xFF1C1C1C)
     val BubbleOther = Color(0xFF212121)
+    val BubbleMeBase = Color(0xFF141014)
+    val AttachmentBg = Color(0xFF161616)
+    val MediaPlaceholderBg = Color(0xFF141414)
+    val VideoStageBg = Color(0xFF101010)
+    val ReactionChipBg = Color(0xFF242424)
+    val VotePillBg = Color(0xFF1F1F1F)
+    val MediaOverlayScrim = Color(0xEE0A0A0A)
+    val SurfaceContainerHigh = Color(0xFF222222)
+    val SurfaceContainerHighest = Color(0xFF2A2A2A)
     val Divider = Color(0xFF262626)
+    val Outline = Color(0xFF3A3A3A)
+    val ThreadGuideLine = Color(0xFF383838)
     val TextPrimary = Color(0xFFF2F2F2)
     val TextSecondary = Color(0xFFBDBDBD)
+    val TimestampText = Color(0xFFB5B5B5)
     val TextMuted = Color(0xFFA0A0A0)
     val Verified = Color(0xFF4ADE80)
     val Danger = Color(0xFFFF7B7B)
+
+    val CodeBg = Color(0xFF2B2B2B)
+    val CodeText = Color(0xFFE6E6E6)
+    val SpoilerHidden = Color(0xFF3A3A3A)
+    val SpoilerRevealedBg = Color(0xFF2E2E2E)
+    val TimeChipBg = Color(0xFF2A2A2A)
+    val TimeChipText = Color(0xFFDCDCDC)
+    val LocationCardBg = Color(0xFF181818)
 
     val PinkAccent = Color(0xFFD6409F)
     val RedAccent = Color(0xFFD93D42)
@@ -48,6 +68,30 @@ object SocialColors {
         "Teal" to TealAccent,
         "Amber" to AmberAccent,
     )
+
+    val AvatarPalette: List<Color> = listOf(
+        Color(0xFF315A6A),
+        Color(0xFF724369),
+        Color(0xFF6A5030),
+        Color(0xFF305A42),
+        Color(0xFF3A3F6B),
+        Color(0xFF6B3A2C),
+    )
+
+    val SenderNamePalette: List<Color> = listOf(
+        Color(0xFF6DB7E8),
+        Color(0xFFB79CF0),
+        Color(0xFFDCBC62),
+        Color(0xFFEA9477),
+        Color(0xFF74CB9C),
+    )
+
+    val MarkupOrange = Color(0xFFFB923C)
+    val MarkupYellow = Color(0xFFFACC15)
+    val MarkupTeal = Color(0xFF2DD4BF)
+    val MarkupBlue = Color(0xFF60A5FA)
+    val MarkupPurple = Color(0xFFC084FC)
+    val MarkupPink = Color(0xFFF472B6)
 }
 
 const val DEFAULT_MASTER_PANE_WIDTH_DP = 360f
@@ -95,7 +139,7 @@ fun SocialAppTheme(
         onPrimaryContainer = onPrimaryContainer,
         secondary = accent,
         onSecondary = Color.White,
-        secondaryContainer = Color(0xFF242424),
+        secondaryContainer = SocialColors.ReactionChipBg,
         onSecondaryContainer = SocialColors.TextPrimary,
         background = SocialColors.SurfaceBg,
         onBackground = SocialColors.TextPrimary,
@@ -106,9 +150,9 @@ fun SocialAppTheme(
         surfaceContainerLowest = SocialColors.SurfaceBg,
         surfaceContainerLow = SocialColors.BarBg,
         surfaceContainer = SocialColors.CardBg,
-        surfaceContainerHigh = Color(0xFF222222),
-        surfaceContainerHighest = Color(0xFF2A2A2A),
-        outline = Color(0xFF3A3A3A),
+        surfaceContainerHigh = SocialColors.SurfaceContainerHigh,
+        surfaceContainerHighest = SocialColors.SurfaceContainerHighest,
+        outline = SocialColors.Outline,
         outlineVariant = SocialColors.Divider,
         error = SocialColors.Danger,
         onError = Color.Black,
@@ -133,7 +177,12 @@ fun SocialAppTheme(
         headlineLarge = base.headlineLarge.copy(fontFamily = fontFamily),
         headlineMedium = base.headlineMedium.copy(fontFamily = fontFamily),
         headlineSmall = base.headlineSmall.copy(fontFamily = fontFamily),
-        titleLarge = base.titleLarge.copy(fontFamily = fontFamily, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, lineHeight = 1.35.em),
+        titleLarge = base.titleLarge.copy(
+            fontFamily = fontFamily,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold,
+            lineHeight = 1.35.em,
+        ),
         titleMedium = base.titleMedium.copy(fontFamily = fontFamily, letterSpacing = 0.sp, lineHeight = 1.4.em),
         titleSmall = base.titleSmall.copy(fontFamily = fontFamily, letterSpacing = 0.sp, lineHeight = 1.4.em),
         bodyLarge = base.bodyLarge.copy(fontFamily = fontFamily, letterSpacing = 0.sp, lineHeight = 1.4.em),

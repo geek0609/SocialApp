@@ -6,7 +6,7 @@ import kotlinx.coroutines.runBlocking
 import net.nosial.socialapp.platform.VOICE_MAX_SECONDS
 import net.nosial.socialapp.platform.VOICE_RATE
 import net.nosial.socialapp.platform.captureWave
-import net.nosial.socialapp.ui.videoSuffix
+import net.nosial.socialapp.ui.common.videoSuffix
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails

@@ -12,6 +12,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.nosial.socialapp.model.SocialAccount
@@ -28,9 +29,9 @@ import net.nosial.socialapp.platform.keep
 import net.nosial.socialapp.theme.AppUiSettings
 import net.nosial.socialapp.theme.SocialAppTheme
 import net.nosial.socialapp.theme.SocialColors
-import net.nosial.socialapp.ui.AccessScreen
-import net.nosial.socialapp.ui.ExternalFileHost
-import net.nosial.socialapp.ui.SocialShell
+import net.nosial.socialapp.ui.auth.AccessScreen
+import net.nosial.socialapp.ui.settings.ExternalFileHost
+import net.nosial.socialapp.ui.shell.SocialShell
 
 data class PendingExternalFile(
     val name: String,
@@ -54,6 +55,8 @@ class AppState(
         store = store,
         initialSlotId = store.activeSlotId(),
     )
+
+    private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     var session by mutableStateOf(initialSession)
     var activeSlotId by mutableStateOf(initialSlotId)
@@ -82,7 +85,7 @@ class AppState(
             val open = account
             val curSession = session
             if (open != null) {
-                CoroutineScope(Dispatchers.Default).launch {
+                backgroundScope.launch {
                     runCatching { curSession.syncIfRenewed(open) }
                     runCatching { open.disconnect() }
                 }
@@ -106,7 +109,7 @@ class AppState(
         val open = account ?: return
         val curSession = session
         account = null
-        CoroutineScope(Dispatchers.Default).launch {
+        backgroundScope.launch {
             runCatching { curSession.syncIfRenewed(open) }
             runCatching { open.disconnect() }
         }

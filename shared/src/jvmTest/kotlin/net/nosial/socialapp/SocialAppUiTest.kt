@@ -52,12 +52,12 @@ import net.nosial.socialapp.platform.PickedFile
 import net.nosial.socialapp.platform.PlatformEnv
 import net.nosial.socialapp.theme.AppUiSettings
 import net.nosial.socialapp.theme.SocialAppTheme
-import net.nosial.socialapp.ui.AccessScreen
-import net.nosial.socialapp.ui.MediaCache
-import net.nosial.socialapp.ui.gaps
-import net.nosial.socialapp.ui.MoreTab
-import net.nosial.socialapp.ui.PortableFileInspectorHost
-import net.nosial.socialapp.ui.TextPromptDialog
+import net.nosial.socialapp.ui.auth.AccessScreen
+import net.nosial.socialapp.ui.common.MediaCache
+import net.nosial.socialapp.ui.chats.gaps
+import net.nosial.socialapp.ui.more.MoreTab
+import net.nosial.socialapp.ui.common.PortableFileInspectorHost
+import net.nosial.socialapp.ui.common.TextPromptDialog
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.nio.file.Files
@@ -78,7 +78,7 @@ class SocialAppUiTest {
         var width by mutableStateOf(380.dp)
         setContent {
             SocialAppTheme {
-                Box(Modifier.size(width, 600.dp)) { net.nosial.socialapp.ui.DeviceSettings(account) }
+                Box(Modifier.size(width, 600.dp)) { net.nosial.socialapp.ui.settings.DeviceSettings(account) }
             }
         }
         onNodeWithText("Devices").performClick()
@@ -102,7 +102,7 @@ class SocialAppUiTest {
         setContent {
             SocialAppTheme {
                 Box(Modifier.size(400.dp, 700.dp)) {
-                    net.nosial.socialapp.ui.DeviceSettings(
+                    net.nosial.socialapp.ui.settings.DeviceSettings(
                         account = account,
                         onPickFile = { _, _ -> PickedFile("identity.sbkey", byteArrayOf(1, 2, 3)) },
                     )
@@ -1116,7 +1116,7 @@ class SocialAppUiTest {
                     androidx.compose.foundation.layout.Column(
                         Modifier.size(420.dp, 800.dp),
                     ) {
-                        net.nosial.socialapp.ui.AccountSecuritySettings(
+                        net.nosial.socialapp.ui.settings.AccountSecuritySettings(
                             account = account,
                             prefs = latestPrefs,
                             onPrefsChange = { latestPrefs = it },
@@ -1346,7 +1346,7 @@ class SocialAppUiTest {
             setContent {
                 SocialAppTheme(useCustomFont = false) {
                     androidx.compose.foundation.layout.Column(Modifier.size(460.dp, 820.dp)) {
-                        net.nosial.socialapp.ui.RecoveryAndMoveSettings(
+                        net.nosial.socialapp.ui.settings.RecoveryAndMoveSettings(
                             account = existing,
                             directory = session.directoryPath(),
                             onAccountTransitioned = { transitioned = it },
@@ -1417,7 +1417,7 @@ class SocialAppUiTest {
         }
         setContent {
             SocialAppTheme(useCustomFont = false) {
-                net.nosial.socialapp.ui.ProfileSettings(account) {}
+                net.nosial.socialapp.ui.settings.ProfileSettings(account) {}
             }
         }
         onNodeWithText("Look up a Socialbox link").performClick()
@@ -1446,7 +1446,7 @@ class SocialAppUiTest {
         runComposeUiTest {
             setContent {
                 SocialAppTheme(useCustomFont = false) {
-                    net.nosial.socialapp.ui.FilesDrivePane(
+                    net.nosial.socialapp.ui.files.FilesDrivePane(
                         account, session.directoryPath(), null, {},
                         onPickFilePath = { net.nosial.socialapp.platform.PickedFilePath("renamed.pdf", source.path, 100L, true) },
                         onToast = {},
@@ -1481,7 +1481,7 @@ class SocialAppUiTest {
         runComposeUiTest {
             setContent {
                 SocialAppTheme(useCustomFont = false) {
-                    net.nosial.socialapp.ui.FilesDrivePane(
+                    net.nosial.socialapp.ui.files.FilesDrivePane(
                         account, session.directoryPath(), null, {},
                         onPickFilePath = {
                             net.nosial.socialapp.platform.PickedFilePath("report.pdf", upload.path, 100L, true)
@@ -1506,7 +1506,7 @@ class SocialAppUiTest {
         runComposeUiTest {
             setContent {
                 SocialAppTheme(useCustomFont = false) {
-                    net.nosial.socialapp.ui.FilesDrivePane(
+                    net.nosial.socialapp.ui.files.FilesDrivePane(
                         account = account,
                         accountDirectory = session.directoryPath(),
                         onBack = null,
@@ -1758,7 +1758,7 @@ class SocialAppUiTest {
         runComposeUiTest {
             setContent {
                 SocialAppTheme(useCustomFont = false) {
-                    net.nosial.socialapp.ui.SpaceManagementDialog(
+                    net.nosial.socialapp.ui.common.SpaceManagementDialog(
                         account = ownerFake,
                         address = "#team@coffee.com",
                         isGroup = true,
@@ -1790,7 +1790,7 @@ class SocialAppUiTest {
         val clip = byteArrayOf(1, 2, 3)
         setContent {
             SocialAppTheme(useCustomFont = false) {
-                net.nosial.socialapp.ui.VoiceMessageDialog(
+                net.nosial.socialapp.ui.common.VoiceMessageDialog(
                     recipient = "Bob",
                     onDismiss = { dismissed = true },
                     onSend = {
@@ -1838,7 +1838,7 @@ class SocialAppUiTest {
         }
         setContent {
             SocialAppTheme(useCustomFont = false) {
-                net.nosial.socialapp.ui.CallSignalingDialog(
+                net.nosial.socialapp.ui.chats.CallSignalingDialog(
                     fake, Conversation("id", "!team@coffee.com", "Team", true, "Open"),
                     onDismiss = { events += "close" }, onToast = {},
                 )
@@ -1938,7 +1938,7 @@ class SocialAppUiTest {
             // 1. M11 Backup dialog + external .sbkey inspection
             setContent {
                 SocialAppTheme(useCustomFont = false) {
-                    net.nosial.socialapp.ui.BackupAndArchivesDialog(
+                    net.nosial.socialapp.ui.settings.BackupAndArchivesDialog(
                         account = fake,
                         backend = fakeBackend,
                         onDismiss = {},
@@ -1969,7 +1969,7 @@ class SocialAppUiTest {
             // 2. M11 External .sbkey file handler
             setContent {
                 SocialAppTheme(useCustomFont = false) {
-                    net.nosial.socialapp.ui.ExternalFileHost(
+                    net.nosial.socialapp.ui.settings.ExternalFileHost(
                         pending = PendingExternalFile("helper.sbkey", byteArrayOf(1, 2, 3)),
                         account = null,
                         backend = fakeBackend,
@@ -1987,7 +1987,7 @@ class SocialAppUiTest {
             // 3. M12 Call signaling dialog + explicit media capability notice
             setContent {
                 SocialAppTheme(useCustomFont = false) {
-                    net.nosial.socialapp.ui.CallSignalingDialog(
+                    net.nosial.socialapp.ui.chats.CallSignalingDialog(
                         account = fake,
                         chat = Conversation("chat-1", "bob@coffee.com", "Bob", false, "Open"),
                         onDismiss = {},
@@ -2008,7 +2008,7 @@ class SocialAppUiTest {
             // 4. M13 Bot management dialog
             setContent {
                 SocialAppTheme(useCustomFont = false) {
-                    net.nosial.socialapp.ui.BotManagementDialog(
+                    net.nosial.socialapp.ui.more.BotManagementDialog(
                         account = fake,
                         botAddress = "helperbot@coffee.com",
                         onSaveFile = { _, _ -> "/tmp/key.sbkey" },
@@ -2029,7 +2029,7 @@ class SocialAppUiTest {
             // 5. M14 Report abuse dialog shows destination + evidence before sending
             setContent {
                 SocialAppTheme(useCustomFont = false) {
-                    net.nosial.socialapp.ui.ReportAbuseDialog(
+                    net.nosial.socialapp.ui.admin.ReportAbuseDialog(
                         targetLabel = "spammer@teapot.com",
                         destinationServer = "coffee.com",
                         evidenceSummary = "Selected chat message",
@@ -2049,7 +2049,7 @@ class SocialAppUiTest {
             // 6. M14 Admin console requires confirmation before destructive/broadcast actions
             setContent {
                 SocialAppTheme(useCustomFont = false) {
-                    net.nosial.socialapp.ui.AdminConsolePane(
+                    net.nosial.socialapp.ui.admin.AdminConsolePane(
                         account = fake,
                         onBack = null,
                         onToast = {},
@@ -2100,7 +2100,7 @@ class SocialAppUiTest {
                 ),
             ),
         )
-        val hidden = net.nosial.socialapp.ui.buildInlineMarkupString(
+        val hidden = net.nosial.socialapp.ui.common.buildInlineMarkupString(
             nodes = listOf(spoiler),
             primary = androidx.compose.ui.graphics.Color(0xFFE93D82),
             revealSpoilers = false,
@@ -2110,7 +2110,7 @@ class SocialAppUiTest {
         assertTrue(hidden.spanStyles.all { it.item.color == hiddenColor })
         assertTrue(hidden.getLinkAnnotations(0, hidden.length).isEmpty())
 
-        val revealed = net.nosial.socialapp.ui.buildInlineMarkupString(
+        val revealed = net.nosial.socialapp.ui.common.buildInlineMarkupString(
             nodes = listOf(spoiler),
             primary = androidx.compose.ui.graphics.Color(0xFFE93D82),
             revealSpoilers = true,
@@ -2118,7 +2118,7 @@ class SocialAppUiTest {
         )
         assertTrue(revealed.spanStyles.any { it.item.color == androidx.compose.ui.graphics.Color(0xFFFF7B7B) })
         assertEquals(1, revealed.getLinkAnnotations(0, revealed.length).size)
-        assertEquals("0 B", net.nosial.socialapp.ui.formatBytes(-42L))
+        assertEquals("0 B", net.nosial.socialapp.ui.common.formatBytes(-42L))
     }
 
     @Test

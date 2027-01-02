@@ -13,12 +13,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.platform.AccountStore
 import net.nosial.socialapp.platform.AndroidPlatformBridge
 import net.nosial.socialapp.platform.NotificationTapTarget
@@ -39,6 +39,12 @@ class AppHolder : ViewModel() {
                 ensureActive()
                 state.notice = "Could not open this file. Choose a Socialbox file up to 16 MB."
             }
+        }
+    }
+
+    fun registerPushEndpoint(account: SocialAccount, endpoint: String?) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { account.notifications.setPushEndpoint(endpoint) }
         }
     }
 
@@ -67,9 +73,7 @@ class MainActivity : ComponentActivity() {
             }
             val active = holder.state.account
             if (active != null && (slotId.isBlank() || holder.state.activeSlotId == slotId)) {
-                CoroutineScope(Dispatchers.IO).launch {
-                    runCatching { active.notifications.setPushEndpoint(endpoint) }
-                }
+                holder.registerPushEndpoint(active, endpoint)
             }
         }
         AndroidPlatformBridge.onWakeSignal = { slotId ->
