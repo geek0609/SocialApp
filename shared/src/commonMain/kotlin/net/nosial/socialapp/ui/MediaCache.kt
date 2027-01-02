@@ -10,9 +10,9 @@ internal class MediaCache<V : Any>(private val budget: Long, private val sizeOf:
 
     operator fun set(key: String, value: V) {
         kept.remove(key)?.let { held -= sizeOf(it) }
-        val size = sizeOf(value)
+        val size = sizeOf(value).coerceAtLeast(0L)
         if (size > budget) return
-        while (held + size > budget) {
+        while (held + size > budget && kept.isNotEmpty()) {
             val oldest = kept.keys.first()
             held -= sizeOf(kept.getValue(oldest))
             kept.remove(oldest)

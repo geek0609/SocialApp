@@ -45,6 +45,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -89,6 +90,7 @@ private class TransitionQuestion(val asked: ServerQuestion) {
 fun RecoveryAndMoveSettings(
     account: SocialAccount,
     directory: String,
+    resolveDirectory: (String) -> String = { directory },
     onAccountTransitioned: ((AccountTransitionResult) -> Unit)? = null,
     onPickFile: suspend (String, (String) -> Unit) -> PickedFile? = { title, onErr -> pickFile(title, onErr) },
     onSaveFile: suspend (suggestedName: String, bytes: ByteArray) -> String? = PlatformEnv::saveFile,
@@ -114,11 +116,12 @@ fun RecoveryAndMoveSettings(
     var recoveryAcknowledged by remember { mutableStateOf(false) }
     var pendingKeyBackup by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
     var keyBackupSaved by remember { mutableStateOf(false) }
+    var savingKeyBackup by remember { mutableStateOf(false) }
+    var keyBackupError by remember { mutableStateOf<String?>(null) }
     var pendingTransition by remember { mutableStateOf<AccountTransitionResult?>(null) }
     var pendingQuestion by remember { mutableStateOf<TransitionQuestion?>(null) }
 
     suspend fun askTransitionQuestion(asked: ServerQuestion): String? {
-        if (asked.kind == QuestionKind.Document) return ""
         val q = TransitionQuestion(asked)
         pendingQuestion = q
         return try {
@@ -511,6 +514,7 @@ fun RecoveryAndMoveSettings(
         var keyName by remember { mutableStateOf<String?>(null) }
         val keyPass = remember { TextFieldState() }
         val sealPass = remember { TextFieldState() }
+        val sealPassConfirm = remember { TextFieldState() }
         var dialogError by remember { mutableStateOf<String?>(null) }
         var dialogBusy by remember { mutableStateOf(false) }
 
@@ -573,7 +577,7 @@ fun RecoveryAndMoveSettings(
                                         }
                                         .padding(vertical = 2.dp),
                                 ) {
-                                    Checkbox(checked = chosen, onCheckedChange = null)
+                                    RadioButton(selected = chosen, onClick = null)
                                     Spacer(Modifier.width(6.dp))
                                     Text("Seq ${change.seq}: ${change.kind} (${change.address})", fontSize = 12.5.sp)
                                 }
@@ -637,7 +641,12 @@ fun RecoveryAndMoveSettings(
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text(keyName ?: "Choose existing .sbkey") }
                         PassphraseField(state = keyPass, label = "Existing key passphrase (if set)", enabled = !dialogBusy)
-                        PassphraseField(state = sealPass, label = "Passphrase for new .sbkey backup (optional)", enabled = !dialogBusy)
+                        NewPassphraseFields(
+                            state = sealPass,
+                            confirmation = sealPassConfirm,
+                            label = "Passphrase for new .sbkey backup (optional)",
+                            enabled = !dialogBusy,
+                        )
                     }
                     if (!dialogError.isNullOrBlank()) Text(dialogError!!, color = SocialColors.Danger, fontSize = 12.5.sp)
                 }
@@ -662,7 +671,7 @@ fun RecoveryAndMoveSettings(
                     ) { Text("Preview recovery") }
                 } else {
                     Button(
-                        enabled = !dialogBusy && keyBytes != null && (!moveToNewServer || targetAddress.contains("@")),
+                        enabled = !dialogBusy && keyBytes != null && sealPassConfirm.matches(sealPass) && (!moveToNewServer || targetAddress.contains("@")),
                         onClick = {
                             val bytes = keyBytes ?: return@Button
                             scope.launch {
@@ -670,15 +679,16 @@ fun RecoveryAndMoveSettings(
                                 dialogError = null
                                 runCatching {
                                     if (moveToNewServer) {
+                                        val destAddr = targetAddress.trim()
                                         account.recoverToNewServer(
                                             code = codeInput.trim(),
                                             key = bytes,
                                             password = keyPass.text.toString(),
                                             sealPassword = sealPass.text.toString(),
-                                            newAddress = targetAddress.trim(),
+                                            newAddress = destAddr,
                                             overrideFrom = selectedOverrideSeq,
                                             revokeFingerprints = selectedRevoke.toList(),
-                                            directory = directory,
+                                            directory = resolveDirectory(destAddr),
                                             answer = ::askTransitionQuestion,
                                         )
                                     } else {
@@ -696,6 +706,7 @@ fun RecoveryAndMoveSettings(
                                 }.onSuccess { result ->
                                     showRecoveryDialog = false
                                     keyBackupSaved = false
+                                    keyBackupError = null
                                     pendingTransition = result
                                     val safe = result.newAddress.replace(Regex("[^a-zA-Z0-9._@-]"), "_")
                                     pendingKeyBackup = "$safe-recovered.sbkey" to result.identityKey
@@ -719,6 +730,7 @@ fun RecoveryAndMoveSettings(
         var keyName by remember { mutableStateOf<String?>(null) }
         val keyPass = remember { TextFieldState() }
         val sealPass = remember { TextFieldState() }
+        val sealPassConfirm = remember { TextFieldState() }
         var dialogError by remember { mutableStateOf<String?>(null) }
         var dialogBusy by remember { mutableStateOf(false) }
 
@@ -757,15 +769,21 @@ fun RecoveryAndMoveSettings(
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(keyName ?: "Choose .sbkey identity file") }
                     PassphraseField(state = keyPass, label = "Key passphrase (if set)", enabled = !dialogBusy)
-                    PassphraseField(state = sealPass, label = "Passphrase for moved .sbkey backup (optional)", enabled = !dialogBusy)
+                    NewPassphraseFields(
+                        state = sealPass,
+                        confirmation = sealPassConfirm,
+                        label = "Passphrase for moved .sbkey backup (optional)",
+                        enabled = !dialogBusy,
+                    )
                     if (!dialogError.isNullOrBlank()) Text(dialogError!!, color = SocialColors.Danger, fontSize = 12.5.sp)
                 }
             },
             confirmButton = {
                 Button(
-                    enabled = !dialogBusy && keyBytes != null && targetAddress.contains("@"),
+                    enabled = !dialogBusy && keyBytes != null && targetAddress.contains("@") && sealPassConfirm.matches(sealPass),
                     onClick = {
                         val bytes = keyBytes ?: return@Button
+                        val destAddr = targetAddress.trim()
                         scope.launch {
                             dialogBusy = true
                             dialogError = null
@@ -774,13 +792,14 @@ fun RecoveryAndMoveSettings(
                                     key = bytes,
                                     password = keyPass.text.toString(),
                                     sealPassword = sealPass.text.toString(),
-                                    newAddress = targetAddress.trim(),
-                                    directory = directory,
+                                    newAddress = destAddr,
+                                    directory = resolveDirectory(destAddr),
                                     answer = ::askTransitionQuestion,
                                 )
                             }.onSuccess { result ->
                                 showMoveDialog = false
                                 keyBackupSaved = false
+                                keyBackupError = null
                                 pendingTransition = result
                                 val safe = result.newAddress.replace(Regex("[^a-zA-Z0-9._@-]"), "_")
                                 pendingKeyBackup = "$safe-moved.sbkey" to result.identityKey
@@ -802,6 +821,7 @@ fun RecoveryAndMoveSettings(
         var keyName by remember { mutableStateOf<String?>(null) }
         val keyPass = remember { TextFieldState() }
         val sealPass = remember { TextFieldState() }
+        val sealPassConfirm = remember { TextFieldState() }
         val newAcctPass = remember { TextFieldState() }
         var dialogError by remember { mutableStateOf<String?>(null) }
         var dialogBusy by remember { mutableStateOf(false) }
@@ -854,14 +874,19 @@ fun RecoveryAndMoveSettings(
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(keyName ?: "Choose current .sbkey") }
                     PassphraseField(state = keyPass, label = "Current key passphrase (if set)", enabled = !dialogBusy)
-                    PassphraseField(state = sealPass, label = "Passphrase for new .sbkey (optional)", enabled = !dialogBusy)
-                    PassphraseField(state = newAcctPass, label = "Renew account password (optional)", enabled = !dialogBusy)
+                    NewPassphraseFields(
+                        state = sealPass,
+                        confirmation = sealPassConfirm,
+                        label = "Passphrase for new .sbkey (optional)",
+                        enabled = !dialogBusy,
+                    )
+                    PassphraseField(state = newAcctPass, label = "Current account password (if set)", enabled = !dialogBusy)
                     if (!dialogError.isNullOrBlank()) Text(dialogError!!, color = SocialColors.Danger, fontSize = 12.5.sp)
                 }
             },
             confirmButton = {
                 Button(
-                    enabled = !dialogBusy && keyBytes != null,
+                    enabled = !dialogBusy && keyBytes != null && sealPassConfirm.matches(sealPass),
                     onClick = {
                         val bytes = keyBytes ?: return@Button
                         scope.launch {
@@ -877,6 +902,7 @@ fun RecoveryAndMoveSettings(
                             }.onSuccess { freshKey ->
                                 showRotateKeyDialog = false
                                 keyBackupSaved = false
+                                keyBackupError = null
                                 pendingTransition = null
                                 val addr = runCatching { account.profile().address }.getOrDefault("account")
                                 val safe = addr.replace(Regex("[^a-zA-Z0-9._@-]"), "_")
@@ -977,31 +1003,49 @@ fun RecoveryAndMoveSettings(
                         color = SocialColors.TextMuted,
                         fontSize = 13.sp,
                     )
+                    keyBackupError?.let {
+                        Text(it, color = SocialColors.Danger, fontSize = 12.5.sp)
+                    }
                     Button(
+                        enabled = !savingKeyBackup,
                         onClick = {
                             scope.launch {
-                                val saved = onSaveFile(suggestedName, bytes)
-                                if (saved != null) {
-                                    keyBackupSaved = true
-                                    onToast("Saved $suggestedName")
-                                }
+                                savingKeyBackup = true
+                                keyBackupError = null
+                                attempt { onSaveFile(suggestedName, bytes) }
+                                    .onSuccess { saved ->
+                                        if (saved != null) {
+                                            keyBackupSaved = true
+                                            onToast("Saved $suggestedName")
+                                        }
+                                    }
+                                    .onFailure { e ->
+                                        keyBackupError = e.message ?: "Could not save key file. Choose another location."
+                                    }
+                                savingKeyBackup = false
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Icon(Icons.Outlined.Download, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
+                        if (savingKeyBackup) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                        } else {
+                            Icon(Icons.Outlined.Download, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                        }
                         Text(if (keyBackupSaved) "Saved $suggestedName" else "Save $suggestedName")
                     }
                 }
             },
             confirmButton = {
                 Button(
-                    enabled = keyBackupSaved,
+                    enabled = keyBackupSaved && !savingKeyBackup,
                     onClick = {
                         val tr = pendingTransition
                         pendingKeyBackup = null
                         pendingTransition = null
+                        keyBackupError = null
                         if (tr != null) {
                             onAccountTransitioned?.invoke(tr)
                         }
@@ -1012,16 +1056,38 @@ fun RecoveryAndMoveSettings(
     }
 
     pendingQuestion?.let { q ->
-        TextPromptDialog(
-            title = q.asked.label.ifBlank { "Server verification" },
-            message = q.asked.detail.ifBlank { "The destination server requires this to finish." },
-            label = q.asked.label.ifBlank { "Answer" },
-            obscure = q.asked.kind == QuestionKind.Password || q.asked.kind == QuestionKind.NewPassword,
-            minLength = 1,
-            confirmLabel = "Continue",
-            dismissLabel = if (q.asked.optional) "Skip" else "Cancel",
-            onDismiss = { q.answer.complete(null) },
-            onConfirm = { q.answer.complete(it) },
-        )
+        val asked = q.asked
+        val cancelLabel = if (asked.optional) "Skip" else "Cancel"
+        if (asked.kind == QuestionKind.Document) {
+            AlertDialog(
+                onDismissRequest = { q.answer.complete(null) },
+                title = { Text(asked.label.ifBlank { "Server document" }) },
+                text = {
+                    Text(
+                        asked.detail.ifBlank {
+                            "Confirm that you accept the destination server’s ${asked.label.ifBlank { "document" }} to continue."
+                        },
+                        color = SocialColors.TextMuted,
+                        fontSize = 13.sp,
+                    )
+                },
+                dismissButton = { TextButton(onClick = { q.answer.complete(null) }) { Text(cancelLabel) } },
+                confirmButton = { Button(onClick = { q.answer.complete("") }) { Text("Accept") } },
+            )
+        } else {
+            TextPromptDialog(
+                title = asked.label.ifBlank { "Server verification" },
+                message = asked.detail.ifBlank { "The destination server requires this to finish." },
+                label = asked.label.ifBlank { "Answer" },
+                confirmFieldLabel = if (asked.kind == QuestionKind.NewPassword) "Confirm password" else null,
+                obscure = asked.kind == QuestionKind.Password || asked.kind == QuestionKind.NewPassword,
+                minLength = 1,
+                confirmLabel = "Continue",
+                dismissLabel = cancelLabel,
+                error = if (asked.refused) "The server refused that answer. Try again." else null,
+                onDismiss = { q.answer.complete(null) },
+                onConfirm = { q.answer.complete(it) },
+            )
+        }
     }
 }

@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -82,7 +84,7 @@ import net.nosial.socialapp.platform.PlatformBackHandler
 import net.nosial.socialapp.platform.PlatformEnv
 import net.nosial.socialapp.theme.SocialColors
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun BoardsTab(
     account: SocialAccount,
@@ -124,6 +126,7 @@ fun BoardsTab(
     var postRequest by remember { mutableIntStateOf(0) }
     var loadingBoard by remember { mutableStateOf(false) }
     var loadingComments by remember { mutableStateOf(false) }
+    var timelineError by remember { mutableStateOf<String?>(null) }
     var boardError by remember { mutableStateOf<String?>(null) }
     var commentsError by remember { mutableStateOf<String?>(null) }
     var sendingComment by remember { mutableStateOf(false) }
@@ -148,7 +151,8 @@ fun BoardsTab(
     fun loadTimeline() {
         scope.launch {
             loading = true
-            runCatching {
+            timelineError = null
+            attempt {
                 val subs = account.boards()
                 val items = account.boardTimeline(50)
                 subs to items
@@ -156,10 +160,18 @@ fun BoardsTab(
                 followed = subs
                 timeline = items
                 loading = false
-            }.onFailure {
+            }.onFailure { e ->
+                timelineError = e.message?.takeIf { it.isNotBlank() } ?: "Could not load timeline."
                 loading = false
             }
         }
+    }
+
+    fun updatePostEverywhere(updated: BoardPost) {
+        timeline = timeline.map { if (it.id == updated.id && it.board == updated.board) updated else it }
+        boardPosts = boardPosts.map { if (it.id == updated.id && it.board == updated.board) updated else it }
+        comments = comments.map { if (it.id == updated.id && it.board == updated.board) updated else it }
+        if (activePost?.id == updated.id && activePost?.board == updated.board) activePost = updated
     }
 
     fun searchDirectory(next: Boolean = false) {
@@ -393,18 +405,36 @@ fun BoardsTab(
                         }
                     }
                 } else {
+                    if (timelineError != null) {
+                        Surface(
+                            color = SocialColors.Danger.copy(alpha = 0.12f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(timelineError!!, color = SocialColors.Danger, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { loadTimeline() }) { Text("Retry") }
+                            }
+                        }
+                    }
                     if (posts.isEmpty()) {
                         EmptyView(
                             icon = Icons.Outlined.GridView,
-                            title = "No posts in your timeline",
-                            subtitle = "Follow boards in Discover or create one on your server.",
+                            title = if (timelineError != null) "Could not load timeline" else "No posts in your timeline",
+                            subtitle = timelineError ?: "Follow boards in Discover or create one on your server.",
                             action = {
-                                Button(
-                                    onClick = {
-                                        feed = "Discover"
-                                        searchDirectory()
-                                    },
-                                ) { Text("Discover boards") }
+                                if (timelineError != null) {
+                                    Button(onClick = { loadTimeline() }) { Text("Retry") }
+                                } else {
+                                    Button(
+                                        onClick = {
+                                            feed = "Discover"
+                                            searchDirectory()
+                                        },
+                                    ) { Text("Discover boards") }
+                                }
                             },
                         )
                     } else {
@@ -468,6 +498,21 @@ fun BoardsTab(
                                         fontSize = 21.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     )
+                                    if (post.pinned || post.locked) {
+                                        Spacer(Modifier.height(6.dp))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            if (post.pinned) {
+                                                Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)) {
+                                                    Text("Pinned", color = MaterialTheme.colorScheme.primary, fontSize = 11.5.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                                                }
+                                            }
+                                            if (post.locked) {
+                                                Surface(shape = RoundedCornerShape(8.dp), color = SocialColors.Danger.copy(alpha = 0.16f)) {
+                                                    Text("Locked", color = SocialColors.Danger, fontSize = 11.5.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                                                }
+                                            }
+                                        }
+                                    }
                                     if (post.bodyNodes.isNotEmpty() || post.text.isNotBlank()) {
                                         Spacer(Modifier.height(10.dp))
                                         MarkupView(
@@ -478,26 +523,46 @@ fun BoardsTab(
                                                 clipboard.setText(AnnotatedString(link))
                                                 onToast("Copied link: $link")
                                             },
+                                            onButtonClick = { action ->
+                                                scope.launch {
+                                                    attempt { account.botPressButton(post.author, action, post.id, "", post.board) }
+                                                        .onSuccess { onToast("Sent action: $action") }
+                                                        .onFailure { onToast("Button failed: ${it.message}") }
+                                                }
+                                            },
                                         )
                                     }
                                     Spacer(Modifier.height(14.dp))
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
+                                    FlowRow(
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         VotePill(score = post.score, onVote = { v -> vote(post, v) })
                                         TextButton(onClick = { editingPost = post }) { Text("Edit") }
                                         TextButton(onClick = {
+                                            val nextPinned = !post.pinned
                                             scope.launch {
-                                                attempt { account.moderateBoardItem(post.board, post.id, if (post.pinned) "unpin" else "pin") }
-                                                    .onSuccess { onToast(if (post.pinned) "Unpinned" else "Pinned"); openPost(post) }
+                                                attempt { account.moderateBoardItem(post.board, post.id, if (nextPinned) "pin" else "unpin") }
+                                                    .onSuccess {
+                                                        val updated = post.copy(pinned = nextPinned)
+                                                        updatePostEverywhere(updated)
+                                                        onToast(if (nextPinned) "Pinned" else "Unpinned")
+                                                        openPost(updated)
+                                                    }
                                                     .onFailure { onToast("Pin failed: ${it.message}") }
                                             }
                                         }) { Text(if (post.pinned) "Unpin" else "Pin") }
                                         TextButton(onClick = {
+                                            val nextLocked = !post.locked
                                             scope.launch {
-                                                attempt { account.moderateBoardItem(post.board, post.id, if (post.locked) "unlock" else "lock") }
-                                                    .onSuccess { onToast(if (post.locked) "Unlocked" else "Locked"); openPost(post) }
+                                                attempt { account.moderateBoardItem(post.board, post.id, if (nextLocked) "lock" else "unlock") }
+                                                    .onSuccess {
+                                                        val updated = post.copy(locked = nextLocked)
+                                                        updatePostEverywhere(updated)
+                                                        if (nextLocked) replyingComment = null
+                                                        onToast(if (nextLocked) "Locked" else "Unlocked")
+                                                        openPost(updated)
+                                                    }
                                                     .onFailure { onToast("Lock failed: ${it.message}") }
                                             }
                                         }) { Text(if (post.locked) "Unlock" else "Lock") }
@@ -549,7 +614,20 @@ fun BoardsTab(
                                     }
                                 }
                             } else {
-                                items(comments, key = { it.id }) { c ->
+                                val visibleComments = buildList {
+                                    var hiddenDepth: Int? = null
+                                    for (c in comments) {
+                                        if (hiddenDepth != null) {
+                                            if (c.depth > hiddenDepth) continue
+                                            hiddenDepth = null
+                                        }
+                                        add(c)
+                                        if (c.id in collapsed) {
+                                            hiddenDepth = c.depth
+                                        }
+                                    }
+                                }
+                                items(visibleComments, key = { it.id }) { c ->
                                     val isCollapsed = c.id in collapsed
                                     val indentDp = ((c.depth - 1).coerceIn(0, 5) * 16).dp
                                     Row(
@@ -594,6 +672,13 @@ fun BoardsTab(
                                                         clipboard.setText(AnnotatedString(link))
                                                         onToast("Copied link: $link")
                                                     },
+                                                    onButtonClick = { action ->
+                                                        scope.launch {
+                                                            attempt { account.botPressButton(c.author, action, c.id, "", c.board) }
+                                                                .onSuccess { onToast("Sent action: $action") }
+                                                                .onFailure { onToast("Button failed: ${it.message}") }
+                                                        }
+                                                    },
                                                 )
                                                 Spacer(Modifier.height(6.dp))
                                                 Row(
@@ -601,14 +686,16 @@ fun BoardsTab(
                                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                                 ) {
                                                     VotePill(score = c.score, onVote = { v -> vote(c, v) })
-                                                    TextButton(
-                                                        onClick = { replyingComment = c },
-                                                        colors = ButtonDefaults.textButtonColors(contentColor = SocialColors.TextSecondary),
-                                                        contentPadding = PaddingValues(horizontal = 12.dp),
-                                                    ) {
-                                                        Icon(Icons.AutoMirrored.Outlined.Reply, null, modifier = Modifier.size(16.dp))
-                                                        Spacer(Modifier.width(6.dp))
-                                                        Text("Reply")
+                                                    if (!post.locked) {
+                                                        TextButton(
+                                                            onClick = { replyingComment = c },
+                                                            colors = ButtonDefaults.textButtonColors(contentColor = SocialColors.TextSecondary),
+                                                            contentPadding = PaddingValues(horizontal = 12.dp),
+                                                        ) {
+                                                            Icon(Icons.AutoMirrored.Outlined.Reply, null, modifier = Modifier.size(16.dp))
+                                                            Spacer(Modifier.width(6.dp))
+                                                            Text("Reply")
+                                                        }
                                                     }
                                                 }
                                             }
@@ -618,7 +705,7 @@ fun BoardsTab(
                             }
                         }
 
-                        if (replyingComment != null) {
+                        if (!post.locked && replyingComment != null) {
                             Surface(color = SocialColors.BarBg, modifier = Modifier.fillMaxWidth()) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
@@ -635,22 +722,31 @@ fun BoardsTab(
                         }
 
                         Surface(color = SocialColors.BarBg, modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                                verticalAlignment = Alignment.Bottom,
-                            ) {
-                                ComposerField(
-                                    value = commentInput,
-                                    onValueChange = { commentInput = it },
-                                    hint = "Add a comment",
-                                    modifier = Modifier.weight(1f),
+                            if (post.locked) {
+                                Text(
+                                    text = "This post is locked. New comments are disabled.",
+                                    color = SocialColors.TextMuted,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                                 )
-                                Spacer(Modifier.width(4.dp))
-                                SendButton(
-                                    enabled = commentInput.trim().isNotEmpty() && !sendingComment,
-                                    description = "Send comment",
-                                    onClick = { submitComment() },
-                                )
+                            } else {
+                                Row(
+                                    modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.Bottom,
+                                ) {
+                                    ComposerField(
+                                        value = commentInput,
+                                        onValueChange = { commentInput = it },
+                                        hint = "Add a comment",
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    SendButton(
+                                        enabled = commentInput.trim().isNotEmpty() && !sendingComment,
+                                        description = "Send comment",
+                                        onClick = { submitComment() },
+                                    )
+                                }
                             }
                         }
                     }
@@ -878,8 +974,14 @@ fun BoardsTab(
                     scope.launch {
                         attempt { account.editBoardItem(target.board, target.id, editTitle, editBody) }
                             .onSuccess {
+                                val updated = target.copy(
+                                    title = editTitle,
+                                    text = editBody,
+                                    bodyNodes = emptyList(),
+                                )
+                                updatePostEverywhere(updated)
                                 onToast("Post updated")
-                                openPost(target.copy(title = editTitle, text = editBody))
+                                openPost(updated)
                             }
                             .onFailure { onToast("Edit failed: ${it.message}") }
                     }
@@ -989,11 +1091,20 @@ private fun BoardPostCard(
             Text(PlatformEnv.formatTimestamp(post.time), color = SocialColors.TextMuted, fontSize = 12.sp)
         }
         Spacer(Modifier.height(6.dp))
-        Text(
-            text = post.title.ifBlank { "(Untitled)" },
-            fontSize = 16.5.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = post.title.ifBlank { "(Untitled)" },
+                fontSize = 16.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (post.pinned) {
+                Text("Pinned", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            }
+            if (post.locked) {
+                Text("Locked", color = SocialColors.Danger, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            }
+        }
         if (post.text.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
             Text(

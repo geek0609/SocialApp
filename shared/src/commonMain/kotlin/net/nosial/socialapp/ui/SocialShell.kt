@@ -75,6 +75,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -163,6 +164,8 @@ fun SocialShell(
     var pendingChatId by remember { mutableStateOf<String?>(null) }
     var pendingMailTo by remember { mutableStateOf<String?>(null) }
     var pendingNotificationId by remember { mutableStateOf<String?>(null) }
+    val latestAccountPrefs by rememberUpdatedState(accountPrefs)
+    val latestActiveSlotId by rememberUpdatedState(activeSlotId)
 
     suspend fun refreshNotificationsAndDeliver(syncRemote: Boolean) {
         val stacks = runCatching {
@@ -179,14 +182,15 @@ fun SocialShell(
                 if (!st.muted) addAll(st.entries)
             }
         }
+        val currentPrefs = latestAccountPrefs
         val (toShow, toDismiss) = deduplicator.planDeliveries(
             items = combined,
             mutedKeys = mutedKeys,
             visibleChatId = if (tab == 0) visibleChatId else null,
-            accountSlotId = activeSlotId.orEmpty(),
+            accountSlotId = latestActiveSlotId.orEmpty(),
             accountAddress = profile?.address.orEmpty(),
-            notificationsEnabled = accountPrefs.notificationsEnabled,
-            redactPreviews = accountPrefs.redactPreviews,
+            notificationsEnabled = currentPrefs.notificationsEnabled,
+            redactPreviews = currentPrefs.redactPreviews,
             accountLocked = false,
         )
         if (toDismiss.isNotEmpty()) {
@@ -200,7 +204,7 @@ fun SocialShell(
     fun refreshProfile() {
         runCatching { account.profile() }.onSuccess { p ->
             profile = p
-            val slot = activeSlotId
+            val slot = latestActiveSlotId
             if (store != null && slot != null) {
                 scope.launch(Dispatchers.Default) {
                     runCatching { store.recordTraffic(slot, p) }.onSuccess { trafficLedger = it }
@@ -213,9 +217,10 @@ fun SocialShell(
         refreshProfile()
         runCatching { account.syncStatus() }.onSuccess { syncStatus = it }
         refreshNotificationsAndDeliver(syncRemote = true)
+        val currentPrefs = latestAccountPrefs
         PlatformNotifications.configureBackgroundSync(
-            enabled = accountPrefs.notificationsEnabled,
-            hasPushDistributor = accountPrefs.pushEndpoint.isNotBlank() || PlatformNotifications.availablePushDistributors().isNotEmpty(),
+            enabled = currentPrefs.notificationsEnabled,
+            hasPushDistributor = currentPrefs.pushEndpoint.isNotBlank(),
         )
     }
 
@@ -336,16 +341,19 @@ fun SocialShell(
         if (signingOut) return
         signingOut = true
         scope.launch {
-            if (accountPrefs.pushEndpoint.isNotBlank()) {
+            val currentPrefs = latestAccountPrefs
+            if (currentPrefs.pushEndpoint.isNotBlank()) {
                 runCatching { account.setPushEndpoint(null) }
-                onPrefsChange?.invoke(accountPrefs.copy(pushEndpoint = ""))
+                onPrefsChange?.invoke(currentPrefs.copy(pushEndpoint = ""))
             }
-            val slot = activeSlotId
-            if (!slot.isNullOrBlank()) {
-                runCatching { PlatformNotifications.unregisterPush(slot) }
-                runCatching { PlatformNotifications.cancelAllForAccount(slot) }
+            val slot = latestActiveSlotId
+            val removed = withContext(Dispatchers.Default) {
+                if (!slot.isNullOrBlank()) {
+                    runCatching { PlatformNotifications.unregisterPush(slot) }
+                    runCatching { PlatformNotifications.cancelAllForAccount(slot) }
+                }
+                runCatching { session.forgetCurrent() }.isSuccess
             }
-            val removed = runCatching { session.forgetCurrent() }.isSuccess
             val revoked = runCatching { account.signOut() }.isSuccess
             val warning = buildList {
                 if (!removed) add("Could not remove the saved session from this device.")
@@ -467,6 +475,7 @@ fun SocialShell(
                     account = account,
                     session = session,
                     backend = backend,
+                    store = store,
                     wide = wide,
                     profile = profile,
                     activeSlotId = activeSlotId,

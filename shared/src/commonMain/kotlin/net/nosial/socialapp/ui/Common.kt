@@ -146,8 +146,9 @@ fun senderColor(author: String): Color {
 }
 
 fun formatBytes(bytes: Long): String {
-    val b = bytes.coerceAtLeast(0).toDouble()
-    if (b < 1024.0) return "$bytes B"
+    val clamped = bytes.coerceAtLeast(0L)
+    val b = clamped.toDouble()
+    if (b < 1024.0) return "$clamped B"
     if (b < 1024.0 * 1024.0) return "${((b / 1024.0) * 10.0).roundToInt() / 10.0} KB"
     if (b < 1024.0 * 1024.0 * 1024.0) {
         return "${((b / (1024.0 * 1024.0)) * 100.0).roundToInt() / 100.0} MB"

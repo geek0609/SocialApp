@@ -141,9 +141,10 @@ private fun ProfileEditor(account: SocialAccount, refresh: () -> Unit, close: ()
                     }
                 } else {
                     var value by remember(row) { mutableStateOf(row.value) }
-                    var audience by remember(row) { mutableStateOf(row.visibility.ifEmpty { "Private" }) }
+                    val originalAudience = row.visibility.ifEmpty { "Private" }
+                    var audience by remember(row) { mutableStateOf(originalAudience) }
                     var deleting by remember(row) { mutableStateOf(false) }
-                    val changingAudience = row.present && audience != row.visibility
+                    val changingAudience = row.present && audience != originalAudience
                     OutlinedTextField(value, { value = it }, enabled = !busy && !changingAudience, label = { Text(row.label()) })
                     Text("Who can see this?")
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

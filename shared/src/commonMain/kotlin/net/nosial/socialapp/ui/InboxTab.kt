@@ -76,8 +76,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -93,6 +95,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -179,12 +183,15 @@ fun InboxTab(
     var loading by remember { mutableStateOf(false) }
     var loadingDetail by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var mailboxRequest by remember { mutableIntStateOf(0) }
+    var detailRequest by remember { mutableIntStateOf(0) }
 
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var undoMove by remember { mutableStateOf<UndoMoveState?>(null) }
     var undoSendEnabled by remember { mutableStateOf(false) }
     var pendingSend by remember { mutableStateOf<PendingUndoSend?>(null) }
+    val pendingSendRef = remember { arrayOfNulls<PendingUndoSend>(1) }
 
     var showFolders by remember { mutableStateOf(false) }
     var showOrganize by remember { mutableStateOf(false) }
@@ -196,8 +203,29 @@ fun InboxTab(
     var reportMailDetail by remember { mutableStateOf<MailDetail?>(null) }
     var confirmPermanentDelete by remember { mutableStateOf<List<String>?>(null) }
 
-    PlatformBackHandler(enabled = !wide && selectedDetail != null) {
+    PlatformBackHandler(enabled = !wide && !showNotificationsMode && selectedDetail != null) {
         selectedDetail = null
+    }
+
+    fun clearDetail() {
+        detailRequest++
+        selectedDetail = null
+        threadEntries = emptyList()
+        threadMuted = false
+        detailDeliveries = emptyList()
+        detailReceipts = emptyList()
+    }
+
+    fun switchFolder(newFolder: String, newLabel: String, notifications: Boolean = false) {
+        folder = newFolder
+        folderLabel = newLabel
+        chip = "All"
+        visibleLimit = 40
+        selectionMode = false
+        selectedIds = emptySet()
+        undoMove = null
+        clearDetail()
+        showNotificationsMode = notifications
     }
 
     LaunchedEffect(pendingNotificationId) {
@@ -216,27 +244,32 @@ fun InboxTab(
     }
 
     fun loadMailbox(targetFolder: String = folder) {
+        val req = ++mailboxRequest
         scope.launch {
             loading = true
             error = null
             if (targetFolder == "Drafts") {
                 runCatching { account.letterDrafts() }
                     .onSuccess {
+                        if (req != mailboxRequest) return@onSuccess
                         drafts = it
                         entries = emptyList()
                         loading = false
                     }
                     .onFailure {
+                        if (req != mailboxRequest) return@onFailure
                         loading = false
                         error = "Could not load drafts."
                     }
             } else {
                 runCatching { account.mailbox(targetFolder) }
                     .onSuccess {
+                        if (req != mailboxRequest) return@onSuccess
                         entries = it
                         loading = false
                     }
                     .onFailure {
+                        if (req != mailboxRequest) return@onFailure
                         loading = false
                         error = "Could not sync mailbox."
                     }
@@ -245,23 +278,30 @@ fun InboxTab(
     }
 
     fun openMailDetail(id: String) {
+        val req = ++detailRequest
+        threadEntries = emptyList()
+        threadMuted = false
+        detailDeliveries = emptyList()
+        detailReceipts = emptyList()
         scope.launch {
             loadingDetail = true
             runCatching { account.openMail(id) }
                 .onSuccess { detail ->
+                    if (req != detailRequest) return@onSuccess
                     selectedDetail = detail
                     loadingDetail = false
                     loadMailbox()
-                    runCatching { account.mailThread(detail.id) }.onSuccess { threadEntries = it }
-                        .onFailure { threadEntries = emptyList() }
-                    runCatching { account.isMailThreadMuted(detail.id) }.onSuccess { threadMuted = it }
-                        .onFailure { threadMuted = false }
-                    runCatching { account.mailDeliveryStatus(detail.id) }.onSuccess { detailDeliveries = it }
-                        .onFailure { detailDeliveries = emptyList() }
-                    runCatching { account.mailReadReceipts(detail.id) }.onSuccess { detailReceipts = it }
-                        .onFailure { detailReceipts = emptyList() }
+                    runCatching { account.mailThread(detail.id) }.onSuccess { if (req == detailRequest) threadEntries = it }
+                        .onFailure { if (req == detailRequest) threadEntries = emptyList() }
+                    runCatching { account.isMailThreadMuted(detail.id) }.onSuccess { if (req == detailRequest) threadMuted = it }
+                        .onFailure { if (req == detailRequest) threadMuted = false }
+                    runCatching { account.mailDeliveryStatus(detail.id) }.onSuccess { if (req == detailRequest) detailDeliveries = it }
+                        .onFailure { if (req == detailRequest) detailDeliveries = emptyList() }
+                    runCatching { account.mailReadReceipts(detail.id) }.onSuccess { if (req == detailRequest) detailReceipts = it }
+                        .onFailure { if (req == detailRequest) detailReceipts = emptyList() }
                 }
                 .onFailure { e ->
+                    if (req != detailRequest) return@onFailure
                     loadingDetail = false
                     onToast("Could not open message: ${e.message}")
                 }
@@ -362,6 +402,38 @@ fun InboxTab(
             }
             sending = false
         }
+    }
+
+    fun flushPendingSendDetached() {
+        val ps = pendingSendRef[0] ?: return
+        pendingSendRef[0] = null
+        pendingSend = null
+        ps.job.cancel()
+        CoroutineScope(Dispatchers.Default).launch {
+            val useLetterApi = ps.replyAllToId.isNotEmpty() ||
+                ps.forwardOfId.isNotEmpty() ||
+                ps.letter.cc.isNotBlank() ||
+                ps.letter.bcc.isNotBlank() ||
+                ps.letter.files.isNotEmpty() ||
+                ps.letter.requestReceipt ||
+                ps.letter.to.contains(',') ||
+                ps.letter.to.contains(';') ||
+                ps.letter.to.contains('\n')
+            runCatching {
+                if (!useLetterApi) {
+                    account.sendMail(ps.letter.to, ps.letter.subject, ps.letter.body, ps.replyToId)
+                } else {
+                    account.sendLetter(ps.letter, replyAllTo = ps.replyAllToId, forwardOf = ps.forwardOfId)
+                }
+                if (ps.letter.id.isNotEmpty()) {
+                    runCatching { account.deleteLetter(ps.letter.id) }
+                }
+            }
+        }
+    }
+
+    DisposableEffect(account) {
+        onDispose { flushPendingSendDetached() }
     }
 
     fun downloadAttachment(file: FileItem) {
@@ -534,6 +606,7 @@ fun InboxTab(
                             Text("Sending message…", fontSize = 13.sp, modifier = Modifier.weight(1f))
                             TextButton(onClick = {
                                 ps.job.cancel()
+                                pendingSendRef[0] = null
                                 pendingSend = null
                                 composeRequest = MailComposeRequest(
                                     initialLetter = ps.letter,
@@ -545,6 +618,7 @@ fun InboxTab(
                             }) { Text("Undo") }
                             TextButton(onClick = {
                                 ps.job.cancel()
+                                pendingSendRef[0] = null
                                 pendingSend = null
                                 executeSend(ps.letter, ps.replyToId, ps.replyAllToId, ps.forwardOfId)
                             }) { Text("Send now") }
@@ -1160,6 +1234,7 @@ fun InboxTab(
             account = account,
             wide = wide,
             liveRevision = liveRevision,
+            searchQuery = search,
             selectedNotificationId = pendingNotificationId,
             onConsumedNotificationId = onConsumedPendingNotification,
             onOpenChat = onOpenChat,
@@ -1247,15 +1322,10 @@ fun InboxTab(
                         headlineContent = { Text(name) },
                         modifier = Modifier.clickable {
                             showFolders = false
-                            folder = name
-                            folderLabel = name
-                            chip = "All"
-                            visibleLimit = 40
-                            selectedDetail = null
                             if (name == "Notifications") {
-                                showNotificationsMode = true
+                                switchFolder(name, name, notifications = true)
                             } else {
-                                showNotificationsMode = false
+                                switchFolder(name, name, notifications = false)
                                 loadMailbox(name)
                             }
                         },
@@ -1279,12 +1349,7 @@ fun InboxTab(
                             headlineContent = { Text(cf.name) },
                             modifier = Modifier.clickable {
                                 showFolders = false
-                                showNotificationsMode = false
-                                folder = cf.id
-                                folderLabel = cf.name
-                                chip = "All"
-                                visibleLimit = 40
-                                selectedDetail = null
+                                switchFolder(cf.id, cf.name, notifications = false)
                                 loadMailbox(cf.id)
                             },
                         )
@@ -1309,12 +1374,7 @@ fun InboxTab(
                             headlineContent = { Text(lbl.name) },
                             modifier = Modifier.clickable {
                                 showFolders = false
-                                showNotificationsMode = false
-                                folder = key
-                                folderLabel = "Label: ${lbl.name}"
-                                chip = "All"
-                                visibleLimit = 40
-                                selectedDetail = null
+                                switchFolder(key, "Label: ${lbl.name}", notifications = false)
                                 loadMailbox(key)
                             },
                         )
@@ -1350,14 +1410,18 @@ fun InboxTab(
                 if (folder == "Drafts") loadMailbox("Drafts")
             },
             onQueueSend = { letter, replyToId, replyAllToId, forwardOfId ->
+                flushPendingSendDetached()
                 if (undoSendEnabled) {
                     composeRequest = null
                     val job = scope.launch {
                         delay(5_000L)
+                        pendingSendRef[0] = null
                         pendingSend = null
                         executeSend(letter, replyToId, replyAllToId, forwardOfId)
                     }
-                    pendingSend = PendingUndoSend(letter, replyToId, replyAllToId, forwardOfId, job)
+                    val next = PendingUndoSend(letter, replyToId, replyAllToId, forwardOfId, job)
+                    pendingSendRef[0] = next
+                    pendingSend = next
                 } else {
                     executeSend(letter, replyToId, replyAllToId, forwardOfId)
                 }

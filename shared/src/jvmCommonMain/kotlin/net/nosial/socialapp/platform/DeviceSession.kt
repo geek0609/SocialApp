@@ -4,6 +4,7 @@ import net.nosial.socialapp.model.SocialAccount
 import java.io.File
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /** Moves [from] over [to] in one step, or fails and leaves [to] as it was. */
@@ -39,7 +40,7 @@ actual class DeviceSession actual constructor(directory: String, private val key
 
     actual fun newKey(): String? = runCatching { keychain.key(create = true) }.getOrNull()
 
-    actual fun read(): ByteArray = file.readBytes()
+    actual fun read(): ByteArray = exclusively { file.readBytes() }
 
     actual fun markUnlocked(bytes: ByteArray, password: String?) {
         synchronized(lock) {
@@ -158,13 +159,17 @@ actual class DeviceSession actual constructor(directory: String, private val key
     }
 
     /** Runs [block] while no other instance or process changes the files. */
-    private fun <T> exclusively(block: () -> T): T =
-        synchronized(monitors.getOrPut(directory.absoluteFile.normalize().path) { Any() }) {
+    private fun <T> exclusively(block: () -> T): T {
+        val key = directory.absoluteFile.normalize().path.let {
+            if (File.separatorChar == '\\') it.lowercase(Locale.ROOT) else it
+        }
+        return synchronized(monitors.getOrPut(key) { Any() }) {
             directory.mkdirs()
             RandomAccessFile(File(directory, "session.lock"), "rw").use { held ->
                 held.channel.lock().use { synchronized(lock) { block() } }
             }
         }
+    }
 
     private fun delete(old: File) {
         check(old.delete() || !old.exists()) { "Could not remove the saved session." }

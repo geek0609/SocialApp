@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.Mail
 import androidx.compose.material.icons.outlined.Notes
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -46,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -88,9 +90,11 @@ fun ContactsTab(
     var contacts by remember { mutableStateOf<List<ContactItem>>(emptyList()) }
     var selected by remember { mutableStateOf<ContactItem?>(null) }
     var loading by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf<String?>(null) }
 
     var showAddDialog by remember { mutableStateOf(false) }
     var editTarget by remember { mutableStateOf<ContactItem?>(null) }
+    var deleteTarget by remember { mutableStateOf<ContactItem?>(null) }
 
     PlatformBackHandler(enabled = !wide && selected != null) {
         selected = null
@@ -99,13 +103,17 @@ fun ContactsTab(
     fun loadContacts() {
         scope.launch {
             loading = true
-            runCatching { account.contacts() }
+            loadError = null
+            attempt { account.contacts() }
                 .onSuccess { rows ->
                     contacts = rows
                     selected = selected?.let { cur -> rows.firstOrNull { it.address == cur.address } }
                     loading = false
                 }
-                .onFailure { loading = false }
+                .onFailure { e ->
+                    loadError = e.message?.takeIf { it.isNotBlank() } ?: "Could not load contacts."
+                    loading = false
+                }
         }
     }
 
@@ -121,7 +129,7 @@ fun ContactsTab(
             q.isEmpty() ||
                 c.displayName.lowercase().contains(q) ||
                 c.address.lowercase().contains(q)
-        }
+        }.sortedBy { (it.displayName.ifBlank { it.address }).lowercase() }
     }
 
     val listPane: @Composable () -> Unit = {
@@ -142,28 +150,47 @@ fun ContactsTab(
                     value = search,
                     onValueChange = { search = it },
                     hint = "Search contacts",
-                    trailing = accountAvatar,
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { loadContacts() }, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Outlined.Refresh, contentDescription = "Refresh contacts", modifier = Modifier.size(18.dp))
+                            }
+                            accountAvatar?.invoke()
+                        }
+                    },
                 )
                 ContactTools(account, contacts, group, { group = it }, ::loadContacts)
                 if (loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                loadError?.let { errMsg ->
+                    Surface(color = SocialColors.Danger.copy(alpha = 0.12f), modifier = Modifier.fillMaxWidth()) {
+                        Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(errMsg, color = SocialColors.Danger, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { loadContacts() }) { Text("Retry") }
+                        }
+                    }
+                }
                 if (filtered.isEmpty()) {
                     EmptyView(
                         icon = Icons.Outlined.Contacts,
-                        title = "No contacts yet",
-                        subtitle = "Add people by their Socialbox address to chat or send mail.",
+                        title = if (loadError != null) "Could not load contacts" else "No contacts yet",
+                        subtitle = loadError ?: "Add people by their Socialbox address to chat or send mail.",
                         action = {
-                            Button(onClick = { showAddDialog = true }) {
-                                Icon(Icons.Outlined.PersonAdd, null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Add contact")
+                            if (loadError != null) {
+                                Button(onClick = { loadContacts() }) { Text("Retry") }
+                            } else {
+                                Button(onClick = { showAddDialog = true }) {
+                                    Icon(Icons.Outlined.PersonAdd, null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Add contact")
+                                }
                             }
                         },
                     )
                 } else {
                     LazyColumn(modifier = Modifier.fillMaxSize()) {
                         itemsIndexed(filtered, key = { _, c -> c.address }) { idx, c ->
-                            val letter = c.displayName.firstOrNull()?.uppercase() ?: "#"
-                            val prevLetter = if (idx == 0) "" else (filtered[idx - 1].displayName.firstOrNull()?.uppercase() ?: "#")
+                            val letter = c.displayName.ifBlank { c.address }.firstOrNull()?.uppercase() ?: "#"
+                            val prevLetter = if (idx == 0) "" else (filtered[idx - 1].displayName.ifBlank { filtered[idx - 1].address }.firstOrNull()?.uppercase() ?: "#")
                             if (letter != prevLetter) {
                                 Text(
                                     text = letter,
@@ -222,17 +249,7 @@ fun ContactsTab(
                                 Icon(Icons.Outlined.Edit, contentDescription = "Edit")
                             }
                             IconButton(
-                                onClick = {
-                                    scope.launch {
-                                        runCatching { account.deleteContact(c.address) }
-                                            .onSuccess {
-                                                selected = null
-                                                onToast("Removed ${c.displayName}")
-                                                loadContacts()
-                                            }
-                                            .onFailure { e -> onToast("Delete failed: ${e.message}") }
-                                    }
-                                },
+                                onClick = { deleteTarget = c },
                             ) {
                                 Icon(Icons.Outlined.Delete, contentDescription = "Remove", tint = SocialColors.Danger)
                             }
@@ -351,6 +368,29 @@ fun ContactsTab(
                     }
                 }
             },
+        )
+    }
+
+    deleteTarget?.let { c ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Remove contact?") },
+            text = { Text("Remove ${c.displayName} (${c.address}) from your contacts?") },
+            confirmButton = {
+                Button(onClick = {
+                    deleteTarget = null
+                    scope.launch {
+                        runCatching { account.deleteContact(c.address) }
+                            .onSuccess {
+                                if (selected?.address == c.address) selected = null
+                                onToast("Removed ${c.displayName}")
+                                loadContacts()
+                            }
+                            .onFailure { e -> onToast("Delete failed: ${e.message}") }
+                    }
+                }) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Cancel") } },
         )
     }
 

@@ -160,7 +160,12 @@ fun SpaceManagementDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                error?.let { Text(it, color = SocialColors.Danger, fontSize = 13.sp) }
+                error?.let {
+                    Text(it, color = SocialColors.Danger, fontSize = 13.sp)
+                    if (info == null) {
+                        OutlinedButton(enabled = !busy, onClick = { reload() }) { Text("Retry") }
+                    }
+                }
 
                 info?.let { roleInfo ->
                     Text(
@@ -269,7 +274,7 @@ fun SpaceManagementDialog(
                                 Text("You do not have permission to invite members.", color = SocialColors.TextMuted, fontSize = 13.sp)
                             }
 
-                            if (roleInfo.joinRequests.isNotEmpty()) {
+                            if (isGroup && roleInfo.joinRequests.isNotEmpty()) {
                                 HorizontalDivider(color = SocialColors.Divider)
                                 Text("Pending join requests", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                 for (jr in roleInfo.joinRequests) {

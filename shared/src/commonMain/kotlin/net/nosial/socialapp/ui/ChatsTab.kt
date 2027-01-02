@@ -180,6 +180,7 @@ fun ChatsTab(
     var filter by remember { mutableStateOf("All") }
 
     var conversations by remember { mutableStateOf<List<Conversation>>(emptyList()) }
+    var chatsLoadedOnce by remember { mutableStateOf(false) }
     var discoveredGroups by remember { mutableStateOf<List<SpaceSummary>>(emptyList()) }
     var selected by remember { mutableStateOf<Conversation?>(null) }
     var messages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
@@ -250,7 +251,7 @@ fun ChatsTab(
                 if (overlap < 0) historyBefore = page.before
                 loadingMessages = false
                 messagesError = null
-                unreadChatIds = unreadChatIds - id
+                unreadChatIds = unreadChatIds - id - chat.peer
                 scope.launch { runCatching { account.markChatRead(id) } }
             }
         } catch (e: Throwable) {
@@ -262,18 +263,31 @@ fun ChatsTab(
     }
 
     suspend fun refreshAll() {
-        if (busy) return
         try {
             val updated = account.refreshChats()
             conversations = updated
+            chatsLoadedOnce = true
             attempt { account.pinnedChats() }.onSuccess { pins = it }
+            val ids = mutableSetOf<String>()
             attempt { account.listNotificationStacks() }.onSuccess { stacks ->
-                unreadChatIds = stacks
-                    .filter { it.unreadCount > 0 }
-                    .flatMap { listOf(it.threadId, it.key, it.sender) }
-                    .filter { it.isNotBlank() }
-                    .toSet()
+                for (st in stacks) {
+                    if (st.unreadCount > 0) {
+                        if (st.threadId.isNotBlank()) ids += st.threadId
+                        if (st.key.isNotBlank()) ids += st.key
+                        if (st.sender.isNotBlank()) ids += st.sender
+                        for (entry in st.entries) {
+                            if (entry.targetChat.isNotBlank()) ids += entry.targetChat
+                        }
+                    }
+                }
             }
+            attempt { account.listAlerts(sync = false) }.onSuccess { alerts ->
+                for (alert in alerts) {
+                    if (alert.targetChat.isNotBlank()) ids += alert.targetChat
+                    if (alert.sender.isNotBlank()) ids += alert.sender
+                }
+            }
+            unreadChatIds = ids
             error = null
         } catch (_: Throwable) {
             error = "Unable to sync chats. Retrying…"
@@ -400,6 +414,7 @@ fun ChatsTab(
                     account.editMessage(chat.id, edit.id, text)
                 } else {
                     account.sendText(chat.id, text, replyingTo?.id.orEmpty())
+                    scope.launch { runCatching { account.saveChatDraft(chat.id, "", "") } }
                 }
                 composer = ""
                 replyingTo = null
@@ -435,6 +450,7 @@ fun ChatsTab(
                     caption = caption,
                     replyTo = replyingTo?.id.orEmpty(),
                 )
+                scope.launch { runCatching { account.saveChatDraft(chat.id, "", "") } }
                 composer = ""
                 replyingTo = null
                 editingMessage = null
@@ -505,13 +521,15 @@ fun ChatsTab(
         }
     }
 
-    LaunchedEffect(pendingChatId, conversations) {
+    LaunchedEffect(pendingChatId, conversations, chatsLoadedOnce) {
         val chatId = pendingChatId
         if (!chatId.isNullOrBlank()) {
             val match = conversations.firstOrNull { it.id == chatId || it.peer == chatId }
             if (match != null) {
                 onConsumedPendingChatId()
                 selectChat(match)
+            } else if (chatsLoadedOnce) {
+                onConsumedPendingChatId()
             }
         }
     }
@@ -521,7 +539,7 @@ fun ChatsTab(
         val ranks = pins.withIndex().associate { it.value to it.index }
         conversations.sortedBy { ranks[it.id] ?: Int.MAX_VALUE }.filter { c ->
             when {
-                filter == "Unread" && c.id !in unreadChatIds -> false
+                filter == "Unread" && c.id !in unreadChatIds && c.peer !in unreadChatIds -> false
                 filter == "Direct" && c.isGroup -> false
                 filter == "Groups" && !c.isGroup -> false
                 q.isEmpty() -> true
@@ -1070,6 +1088,24 @@ fun ChatsTab(
                                                 clipboard.setText(AnnotatedString(link))
                                                 onToast("Copied link: $link")
                                             },
+                                            onPressButton = { action ->
+                                                scope.launch {
+                                                    attempt {
+                                                        account.botPressButton(
+                                                            botAddress = msg.author,
+                                                            action = action,
+                                                            messageId = msg.id,
+                                                            chatId = if (chat.isGroup) "" else chat.id,
+                                                            space = if (chat.isGroup) chat.id else "",
+                                                        )
+                                                    }.onSuccess {
+                                                        onToast("Sent action: $action")
+                                                        loadMessagesFor(chat)
+                                                    }.onFailure { e ->
+                                                        onToast("Button failed: ${e.message ?: "unknown error"}")
+                                                    }
+                                                }
+                                            },
                                         )
                                     }
                                     if ((chat.isGroup && historyBefore > 1) || (!chat.isGroup && historyBefore > 0)) item {
@@ -1286,7 +1322,7 @@ fun ChatsTab(
                     supportingContent = { Text("Browse public groups in a server directory", color = SocialColors.TextMuted) },
                     modifier = Modifier.clickable {
                         showNewChatSheet = false
-                        selected = null
+                        selectChat(null)
                         filter = "Discover"
                         searchGroups()
                     },
@@ -1361,7 +1397,7 @@ fun ChatsTab(
     reportMsgTarget?.let { (chat, msg) ->
         ReportAbuseDialog(
             targetLabel = "Message by ${msg.author}",
-            destinationServer = chat.peer.substringAfter('@', "home server"),
+            destinationServer = msg.author.substringAfter('@', "author's server"),
             evidenceSummary = msg.previewSummary().take(120),
             onDismiss = { reportMsgTarget = null },
             onSubmit = { reason, note -> account.reportChatMessage(chat.id, msg.id, reason, note) },
@@ -1619,7 +1655,7 @@ fun ChatsTab(
                                 scope.launch {
                                     runCatching { account.leaveGroup(chat.id) }
                                         .onSuccess {
-                                            selected = null
+                                            selectChat(null)
                                             onToast("Left ${chat.title}")
                                             refreshAll()
                                         }
@@ -1775,6 +1811,7 @@ private fun MessageBubbleRow(
     onSaveAttachment: (ChatAttachment) -> Unit,
     onStartDirect: (String) -> Unit,
     onCopyLink: (String) -> Unit,
+    onPressButton: (String) -> Unit,
 ) {
     val alignment = if (msg.mine) Alignment.End else Alignment.Start
     Column(
@@ -1908,6 +1945,7 @@ private fun MessageBubbleRow(
                             fallbackText = msg.text,
                             fontSize = 15.sp,
                             onLinkClick = onCopyLink,
+                            onButtonClick = onPressButton,
                             inlineImageLoader = { src ->
                                 val fileUuid = src.substringAfterLast('/')
                                 // File ids are the server's id plus a suffix for the exact file

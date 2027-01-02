@@ -98,6 +98,7 @@ fun NotificationsPane(
     account: SocialAccount,
     wide: Boolean,
     liveRevision: Int = 0,
+    searchQuery: String = "",
     selectedNotificationId: String? = null,
     onConsumedNotificationId: () -> Unit = {},
     onOpenChat: (String) -> Unit = {},
@@ -113,9 +114,31 @@ fun NotificationsPane(
     var alerts by remember { mutableStateOf<List<NotificationItem>>(emptyList()) }
     var selectedStackKey by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
+    var loadedOnce by remember { mutableStateOf(false) }
     var busyId by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var permissionState by remember { mutableStateOf(PlatformNotifications.permissionState()) }
+
+    val visibleAlerts = remember(alerts, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) alerts
+        else alerts.filter { a ->
+            a.title.lowercase().contains(q) ||
+                a.text.lowercase().contains(q) ||
+                a.sender.lowercase().contains(q) ||
+                a.targetChat.lowercase().contains(q)
+        }
+    }
+    val visibleStacks = remember(stacks, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) stacks
+        else stacks.filter { st ->
+            st.sender.lowercase().contains(q) ||
+                st.entries.any { e ->
+                    e.title.lowercase().contains(q) || e.text.lowercase().contains(q)
+                }
+        }
+    }
 
     val selectedStack = remember(stacks, selectedStackKey) {
         stacks.firstOrNull { it.key == selectedStackKey }
@@ -146,6 +169,7 @@ fun NotificationsPane(
             }
             val unread = stacks.sumOf { it.unreadCount } + alerts.size
             onUnreadChanged(unread)
+            loadedOnce = true
             loading = false
         }
     }
@@ -155,12 +179,14 @@ fun NotificationsPane(
         refresh(syncRemote = true)
     }
 
-    LaunchedEffect(selectedNotificationId, stacks) {
+    LaunchedEffect(selectedNotificationId, stacks, alerts, loadedOnce) {
         val targetId = selectedNotificationId
         if (!targetId.isNullOrBlank()) {
             val match = stacks.firstOrNull { st -> st.entries.any { it.id == targetId || it.messageId == targetId } }
             if (match != null) {
                 selectedStackKey = match.key
+                onConsumedNotificationId()
+            } else if (loadedOnce) {
                 onConsumedNotificationId()
             }
         }
@@ -285,25 +311,25 @@ fun NotificationsPane(
                 }
             }
 
-            if (alerts.isEmpty() && stacks.isEmpty() && !loading) {
+            if (visibleAlerts.isEmpty() && visibleStacks.isEmpty() && !loading) {
                 EmptyView(
                     icon = Icons.Outlined.Notifications,
-                    title = "No notifications",
-                    subtitle = "Mentions, replies, invitations and server notices appear here.",
+                    title = if (searchQuery.isBlank()) "No notifications" else "No matching notifications",
+                    subtitle = if (searchQuery.isBlank()) "Mentions, replies, invitations and server notices appear here." else null,
                 )
             } else {
                 LazyColumn(modifier = Modifier.fillMaxSize().testTag("notifications_list")) {
-                    if (alerts.isNotEmpty()) {
+                    if (visibleAlerts.isNotEmpty()) {
                         item(key = "alerts_header") {
                             Text(
-                                text = "Active alerts (${alerts.size})",
+                                text = "Active alerts (${visibleAlerts.size})",
                                 color = MaterialTheme.colorScheme.primary,
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                             )
                         }
-                        items(alerts, key = { "alert_${it.id}" }) { alert ->
+                        items(visibleAlerts, key = { "alert_${it.id}" }) { alert ->
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = SocialColors.CardBg),
                                 modifier = Modifier
@@ -361,7 +387,7 @@ fun NotificationsPane(
                                                 onClick = {
                                                     scope.launch {
                                                         runCatching {
-                                                            account.setNotificationMuted(alert.id, true)
+                                                            account.setChatMuted(alert.targetChat, true)
                                                             account.dismissAlerts(listOf(alert.id))
                                                         }.onSuccess {
                                                             onToast("Muted chat alerts")
@@ -395,7 +421,7 @@ fun NotificationsPane(
                         }
                     }
 
-                    items(stacks, key = { "stack_${it.key}" }) { stack ->
+                    items(visibleStacks, key = { "stack_${it.key}" }) { stack ->
                         val latest = stack.entries.firstOrNull()
                         val isSelected = stack.key == selectedStack?.key
                         val bg = if (isSelected) lerp(SocialColors.SurfaceBg, accent, 0.2f) else Color.Transparent
@@ -773,7 +799,7 @@ fun NotificationSettingsCard(
                         onPrefsChange?.invoke(updated)
                         PlatformNotifications.configureBackgroundSync(
                             enabled = enabled,
-                            hasPushDistributor = updated.pushEndpoint.isNotBlank() || distributors.isNotEmpty(),
+                            hasPushDistributor = updated.pushEndpoint.isNotBlank(),
                         )
                     },
                 ),

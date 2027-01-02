@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import net.nosial.socialapp.model.*
 import net.nosial.socialapp.platform.AccountPrefs
@@ -298,6 +299,7 @@ internal fun AccountSecuritySettings(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((label, secs) in listOf(
                         "7 days" to 604_800L,
+                        "14 days" to 1_209_600L,
                         "30 days" to 2_592_000L,
                         "90 days" to 7_776_000L,
                         "1 year" to 31_536_000L,
@@ -457,8 +459,10 @@ internal fun AccountSecuritySettings(
     }
 
     otpSecret?.let { secret ->
+        var acknowledged by remember(secret) { mutableStateOf(false) }
         AlertDialog(
-            onDismissRequest = { otpSecret = null },
+            onDismissRequest = {},
+            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
             title = { Text("Save authenticator secret") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -468,6 +472,20 @@ internal fun AccountSecuritySettings(
                             Text(secret, fontFamily = FontFamily.Monospace, fontSize = 13.sp, modifier = Modifier.padding(12.dp))
                         }
                     }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(
+                                value = acknowledged,
+                                role = Role.Checkbox,
+                                onValueChange = { acknowledged = it },
+                            ),
+                    ) {
+                        Checkbox(checked = acknowledged, onCheckedChange = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("I have saved this authenticator secret", fontSize = 13.sp)
+                    }
                 }
             },
             dismissButton = {
@@ -476,7 +494,7 @@ internal fun AccountSecuritySettings(
                     onToast("OTP secret copied")
                 }) { Text("Copy") }
             },
-            confirmButton = { Button(onClick = { otpSecret = null }) { Text("Done") } },
+            confirmButton = { Button(enabled = acknowledged, onClick = { otpSecret = null }) { Text("Done") } },
         )
     }
 
@@ -486,6 +504,7 @@ internal fun AccountSecuritySettings(
             message = "Enter a current one-time code (and your account password if set).",
             firstLabel = "One-time code",
             firstObscure = false,
+            firstRequired = true,
             secondLabel = "Account password (if set)",
             confirmLabel = "Disable OTP",
             onDismiss = { showDisableOtp = false },
@@ -558,6 +577,7 @@ private fun DualCredentialDialog(
     message: String,
     firstLabel: String,
     firstObscure: Boolean = true,
+    firstRequired: Boolean = false,
     secondLabel: String,
     secondObscure: Boolean = true,
     confirmLabel: String,
@@ -568,6 +588,7 @@ private fun DualCredentialDialog(
     val second = remember { TextFieldState() }
     var firstText by remember { mutableStateOf("") }
     var secondText by remember { mutableStateOf("") }
+    val firstReady = !firstRequired || if (firstObscure) first.text.isNotEmpty() else firstText.trim().isNotEmpty()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -600,12 +621,15 @@ private fun DualCredentialDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         confirmButton = {
-            Button(onClick = {
-                onConfirm(
-                    if (firstObscure) first.text.toString() else firstText.trim(),
-                    if (secondObscure) second.text.toString() else secondText.trim(),
-                )
-            }) { Text(confirmLabel) }
+            Button(
+                enabled = firstReady,
+                onClick = {
+                    onConfirm(
+                        if (firstObscure) first.text.toString() else firstText.trim(),
+                        if (secondObscure) second.text.toString() else secondText.trim(),
+                    )
+                },
+            ) { Text(confirmLabel) }
         },
     )
 }

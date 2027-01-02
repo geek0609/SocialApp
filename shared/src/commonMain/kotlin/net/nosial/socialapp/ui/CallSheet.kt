@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -56,7 +57,7 @@ fun CallSignalingDialog(
 
     val capabilityNote = remember(account) { account.p2pMediaCapability() }
 
-    val mediaList = if (includeVideo) listOf("audio", "video") else listOf("audio")
+    fun currentMedia(): List<String> = if (includeVideo) listOf("audio", "video") else listOf("audio")
 
     suspend fun endCall() {
         val cid = activeCallId ?: return
@@ -68,7 +69,7 @@ fun CallSignalingDialog(
         activeCallId = null
         status = "Ended"
         if (!chat.isGroup) {
-            attempt { account.p2pRecordCall(chat.id, cid, "cancelled", 0L, mediaList) }
+            attempt { account.p2pRecordCall(chat.id, cid, "cancelled", 0L, currentMedia()) }
                 .onFailure { onToast("Call ended, but history could not be saved") }
         } else {
             groupCallInfo = null
@@ -122,7 +123,10 @@ fun CallSignalingDialog(
                 error?.let { Text(it, color = SocialColors.Danger, fontSize = 13.sp) }
 
                 Card(colors = CardDefaults.cardColors(containerColor = SocialColors.CardBg)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         Text("Status: $status", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         Text("ICE servers discovered: ${iceServers.size}", color = SocialColors.TextMuted, fontSize = 12.sp)
                         activeCallId?.let { Text("Call ID: ${it.take(12)}…", color = SocialColors.TextMuted, fontSize = 12.sp) }
@@ -144,14 +148,15 @@ fun CallSignalingDialog(
                             error = null
                             scope.launch {
                                 attempt {
+                                    val media = currentMedia()
                                     if (chat.isGroup) {
                                         val current = account.p2pGetCall(chat.peer, "")
-                                        val cid = account.p2pJoinGroupCall(chat.peer, current?.callId.orEmpty(), mediaList)
+                                        val cid = account.p2pJoinGroupCall(chat.peer, current?.callId.orEmpty(), media)
                                         activeCallId = cid
                                         status = "Joined group call"
                                         groupCallInfo = account.p2pGetCall(chat.peer, cid)
                                     } else {
-                                        val cid = account.p2pRing(chat.id, mediaList)
+                                        val cid = account.p2pRing(chat.id, media)
                                         activeCallId = cid
                                         status = "Ringing…"
                                     }
@@ -163,6 +168,18 @@ fun CallSignalingDialog(
                         OutlinedButton(enabled = !busy, onClick = { finish(close = false) }) {
                             Text(if (chat.isGroup) "Leave call" else "Cancel / Hang up", color = SocialColors.Danger)
                         }
+                    }
+                    if (chat.isGroup) {
+                        OutlinedButton(enabled = !busy, onClick = {
+                            busy = true
+                            error = null
+                            scope.launch {
+                                attempt { account.p2pGetCall(chat.peer, activeCallId.orEmpty()) }
+                                    .onSuccess { groupCallInfo = it }
+                                    .onFailure { error = it.message }
+                                busy = false
+                            }
+                        }) { Text("Refresh") }
                     }
                 }
 

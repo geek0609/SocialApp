@@ -99,6 +99,12 @@ fun ComposeLetterDialog(
     var driveFiles by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var savingDraft by remember { mutableStateOf(false) }
 
+    LaunchedEffect(account, request) {
+        if (request.initialLetter.files.isNotEmpty() && driveFiles.isEmpty()) {
+            runCatching { account.files(false) }.onSuccess { driveFiles = it }
+        }
+    }
+
     val isSimpleReply = request.replyToId.isNotEmpty()
     val isReplyAll = request.replyAllToId.isNotEmpty()
     val isForward = request.forwardOfId.isNotEmpty()
@@ -212,15 +218,15 @@ fun ComposeLetterDialog(
                     )
                 }
 
-                // Formatting toolbar
+                // Formatting toolbar (Socialbox rich markup tags)
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    FilterChip(selected = false, onClick = { body = "$body**bold**" }, label = { Text("Bold") })
-                    FilterChip(selected = false, onClick = { body = "$body*italic*" }, label = { Text("Italic") })
-                    FilterChip(selected = false, onClick = { body = "$body`code`" }, label = { Text("Code") })
-                    FilterChip(selected = false, onClick = { body = "$body[link](https://)" }, label = { Text("Link") })
+                    FilterChip(selected = false, onClick = { body = "$body<b>bold</b>" }, label = { Text("Bold") })
+                    FilterChip(selected = false, onClick = { body = "$body<i>italic</i>" }, label = { Text("Italic") })
+                    FilterChip(selected = false, onClick = { body = "$body<code>code</code>" }, label = { Text("Code") })
+                    FilterChip(selected = false, onClick = { body = "$body<a href=\"https://\">link</a>" }, label = { Text("Link") })
                 }
 
                 OutlinedTextField(
@@ -406,13 +412,13 @@ fun MailOrganizeDialog(
 
     fun reload() {
         scope.launch {
-            runCatching {
-                folders = account.mailFolders()
-                labels = account.mailLabels()
-                rules = account.mailRules()
-                contactRules = account.mailContactRules()
-                routes = account.mailRouting()
-            }.onFailure { onToast("Could not load mail organization: ${it.message}") }
+            var firstError: Throwable? = null
+            attempt { account.mailFolders() }.onSuccess { folders = it }.onFailure { firstError = firstError ?: it }
+            attempt { account.mailLabels() }.onSuccess { labels = it }.onFailure { firstError = firstError ?: it }
+            attempt { account.mailRules() }.onSuccess { rules = it }.onFailure { firstError = firstError ?: it }
+            attempt { account.mailContactRules() }.onSuccess { contactRules = it }.onFailure { firstError = firstError ?: it }
+            attempt { account.mailRouting() }.onSuccess { routes = it }.onFailure { firstError = firstError ?: it }
+            firstError?.let { onToast("Could not load mail organization: ${it.message}") }
         }
     }
 
@@ -700,6 +706,7 @@ fun MailOrganizeDialog(
                                         scope.launch {
                                             runCatching { account.setMailContactRule(cr.address, emptyList(), "") }
                                                 .onSuccess { reload(); onToast("Removed contact rule") }
+                                                .onFailure { onToast("Remove failed: ${it.message}") }
                                         }
                                     }) {
                                         Icon(Icons.Outlined.Delete, "Remove contact rule")

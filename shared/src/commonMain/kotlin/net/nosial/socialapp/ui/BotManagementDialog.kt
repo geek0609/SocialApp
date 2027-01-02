@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -30,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import net.nosial.socialapp.model.BotCommandItem
 import net.nosial.socialapp.model.BotDetail
@@ -52,6 +54,11 @@ fun BotManagementDialog(
     var cmdName by remember { mutableStateOf("") }
     var cmdDesc by remember { mutableStateOf("") }
     var reqScopes by remember { mutableStateOf("reach") }
+    var showIssuePassphrase by remember { mutableStateOf(false) }
+    var issuedKeyBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var issuedKeySavedPath by remember { mutableStateOf<String?>(null) }
+    var issuedKeySaveError by remember { mutableStateOf<String?>(null) }
+    var savingIssuedKey by remember { mutableStateOf(false) }
 
     fun reload() {
         busy = true
@@ -75,7 +82,12 @@ fun BotManagementDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                error?.let { Text(it, color = SocialColors.Danger, fontSize = 13.sp) }
+                error?.let {
+                    Text(it, color = SocialColors.Danger, fontSize = 13.sp)
+                    if (detail == null) {
+                        OutlinedButton(enabled = !busy, onClick = { reload() }) { Text("Retry") }
+                    }
+                }
 
                 detail?.let { bot ->
                     Text("Features", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
@@ -168,19 +180,7 @@ fun BotManagementDialog(
 
                     HorizontalDivider(color = SocialColors.Divider)
                     Text("Issued keys (${bot.rawKeys.size})", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    OutlinedButton(enabled = !busy, onClick = {
-                        scope.launch {
-                            busy = true
-                            attempt { account.botIssueKey(botAddress, "") }
-                                .onSuccess { bytes ->
-                                    val safe = botAddress.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-                                    val saved = onSaveFile("$safe-new.sbkey", bytes)
-                                    if (saved != null) onToast("Saved new bot key to $saved")
-                                    reload()
-                                }
-                                .onFailure { error = it.message; busy = false }
-                        }
-                    }) { Text("Issue new .sbkey") }
+                    OutlinedButton(enabled = !busy, onClick = { showIssuePassphrase = true }) { Text("Issue new .sbkey") }
 
                     for (idx in bot.rawKeys.indices) {
                         val fp = bot.keyFingerprints.getOrElse(idx) { bot.rawKeys[idx].take(16) }
@@ -205,4 +205,86 @@ fun BotManagementDialog(
         },
         confirmButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Close") } },
     )
+
+    if (showIssuePassphrase) {
+        val pass = remember { TextFieldState() }
+        val confirm = remember { TextFieldState() }
+        AlertDialog(
+            onDismissRequest = { if (!busy) showIssuePassphrase = false },
+            title = { Text("Issue new bot key") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Optionally protect the new .sbkey file with a passphrase.", color = SocialColors.TextMuted, fontSize = 13.sp)
+                    NewPassphraseFields(state = pass, confirmation = confirm, label = "Key passphrase (optional)", enabled = !busy)
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !busy && confirm.matches(pass),
+                    onClick = {
+                        val p = pass.text.toString()
+                        showIssuePassphrase = false
+                        scope.launch {
+                            busy = true
+                            error = null
+                            attempt { account.botIssueKey(botAddress, p) }
+                                .onSuccess { bytes ->
+                                    issuedKeyBytes = bytes
+                                    issuedKeySavedPath = null
+                                    issuedKeySaveError = null
+                                    reload()
+                                }
+                                .onFailure { error = it.message; busy = false }
+                        }
+                    },
+                ) { Text("Issue key") }
+            },
+            dismissButton = { TextButton(enabled = !busy, onClick = { showIssuePassphrase = false }) { Text("Cancel") } },
+        )
+    }
+
+    issuedKeyBytes?.let { bytes ->
+        val safe = botAddress.replace(Regex("[^a-zA-Z0-9._@-]"), "_")
+        AlertDialog(
+            onDismissRequest = {},
+            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+            title = { Text("Save issued bot key") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Save this .sbkey file before closing. The private key cannot be downloaded again.", color = SocialColors.TextMuted, fontSize = 13.sp)
+                    issuedKeySavedPath?.let { Text("Saved to $it", color = SocialColors.Verified, fontSize = 12.5.sp) }
+                    issuedKeySaveError?.let { Text(it, color = SocialColors.Danger, fontSize = 12.5.sp) }
+                    OutlinedButton(
+                        enabled = !savingIssuedKey,
+                        onClick = {
+                            scope.launch {
+                                savingIssuedKey = true
+                                issuedKeySaveError = null
+                                attempt { onSaveFile("$safe-new.sbkey", bytes) }
+                                    .onSuccess { path ->
+                                        if (path != null) {
+                                            issuedKeySavedPath = path
+                                            onToast("Saved bot key to $path")
+                                        }
+                                    }
+                                    .onFailure { issuedKeySaveError = it.message ?: "Could not save bot key." }
+                                savingIssuedKey = false
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(if (issuedKeySavedPath != null) "Save another copy" else "Save .sbkey") }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = issuedKeySavedPath != null && !savingIssuedKey,
+                    onClick = {
+                        issuedKeyBytes = null
+                        issuedKeySavedPath = null
+                        issuedKeySaveError = null
+                    },
+                ) { Text("Done") }
+            },
+        )
+    }
 }

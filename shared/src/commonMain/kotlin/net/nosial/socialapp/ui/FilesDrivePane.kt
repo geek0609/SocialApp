@@ -72,6 +72,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -97,6 +98,7 @@ import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.model.StorageUsage
 import net.nosial.socialapp.model.TransferProgressItem
 import net.nosial.socialapp.platform.PickedFilePath
+import net.nosial.socialapp.platform.PlatformBackHandler
 import net.nosial.socialapp.platform.PlatformEnv
 import net.nosial.socialapp.theme.SocialColors
 
@@ -122,7 +124,8 @@ fun FilesDrivePane(
     var items by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var folders by remember { mutableStateOf<List<FolderItem>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
-    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var driveRequest by remember { mutableIntStateOf(0) }
+    var selectedIds by remember { mutableStateOf<Set<Pair<String, String>>>(emptySet()) }
     var activeTransfers by remember { mutableStateOf<List<TransferProgressItem>>(emptyList()) }
     var activeTransferId by remember { mutableStateOf<String?>(null) }
     var activeTransferLabel by remember { mutableStateOf<String?>(null) }
@@ -130,6 +133,7 @@ fun FilesDrivePane(
 
     // Dialog states
     var showCreateFolder by remember { mutableStateOf(false) }
+    var confirmEmptyTrash by remember { mutableStateOf(false) }
     var renameFolderTarget by remember { mutableStateOf<FolderItem?>(null) }
     var moveFileTarget by remember { mutableStateOf<FileItem?>(null) }
     var deleteFileTarget by remember { mutableStateOf<FileItem?>(null) }
@@ -137,14 +141,15 @@ fun FilesDrivePane(
     var showStorageDialog by remember { mutableStateOf(false) }
 
     fun loadDrive(targetFilter: String = filter) {
+        val req = ++driveRequest
         scope.launch {
             loading = true
-            runCatching { account.files(includeTrash = targetFilter == "Trash") }
-                .onSuccess { items = it }
-                .onFailure { e -> onToast("Could not load files: ${e.message}") }
-            runCatching { account.listFolders() }
-                .onSuccess { folders = it }
-            loading = false
+            attempt { account.files(includeTrash = targetFilter == "Trash") }
+                .onSuccess { if (req == driveRequest) items = it }
+                .onFailure { e -> if (req == driveRequest) onToast("Could not load files: ${e.message}") }
+            attempt { account.listFolders() }
+                .onSuccess { if (req == driveRequest) folders = it }
+            if (req == driveRequest) loading = false
         }
     }
 
@@ -292,6 +297,11 @@ fun FilesDrivePane(
         chain
     }
 
+    PlatformBackHandler(enabled = filter == "My files" && currentFolderId.isNotBlank()) {
+        currentFolderId = breadcrumbs.dropLast(1).lastOrNull()?.id.orEmpty()
+        selectedIds = emptySet()
+    }
+
     Scaffold(
         containerColor = SocialColors.SurfaceBg,
         topBar = {
@@ -301,6 +311,7 @@ fun FilesDrivePane(
                     if (currentFolderId.isNotBlank() && filter == "My files") {
                         IconButton(onClick = {
                             currentFolderId = breadcrumbs.dropLast(1).lastOrNull()?.id.orEmpty()
+                            selectedIds = emptySet()
                         }) {
                             Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Up one folder")
                         }
@@ -321,14 +332,18 @@ fun FilesDrivePane(
                 actions = {
                     if (selectedIds.isNotEmpty()) {
                         IconButton(onClick = {
-                            val chosen = items.filter { it.id in selectedIds }
+                            val chosen = items.filter { (it.host to it.id) in selectedIds }
+                            val targetTrash = filter != "Trash"
                             scope.launch {
+                                var failed = 0
                                 for (f in chosen) {
-                                    runCatching { account.setFileTrashed(f.host, f.id, filter != "Trash") }
+                                    attempt { account.setFileTrashed(f.host, f.id, targetTrash) }
+                                        .onFailure { failed++ }
                                 }
                                 selectedIds = emptySet()
                                 loadDrive()
-                                onToast(if (filter == "Trash") "Restored selected files" else "Moved selected files to Trash")
+                                val verb = if (targetTrash) "Moved selected files to Trash" else "Restored selected files"
+                                onToast(if (failed == 0) verb else "$verb ($failed failed)")
                             }
                         }) {
                             Icon(
@@ -389,16 +404,7 @@ fun FilesDrivePane(
                 }
                 Spacer(Modifier.weight(1f))
                 if (filter == "Trash" && visibleFiles.isNotEmpty()) {
-                    TextButton(onClick = {
-                        scope.launch {
-                            runCatching { account.emptyTrash() }
-                                .onSuccess { n ->
-                                    onToast("Emptied $n item(s) from Trash")
-                                    loadDrive("Trash")
-                                }
-                                .onFailure { e -> onToast("Empty trash failed: ${e.message}") }
-                        }
-                    }) {
+                    TextButton(onClick = { confirmEmptyTrash = true }) {
                         Text("Empty trash", color = SocialColors.Danger)
                     }
                 }
@@ -409,10 +415,10 @@ fun FilesDrivePane(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    TextButton(onClick = { currentFolderId = "" }) { Text("Root", fontSize = 12.sp) }
+                    TextButton(onClick = { currentFolderId = ""; selectedIds = emptySet() }) { Text("Root", fontSize = 12.sp) }
                     for (crumb in breadcrumbs) {
                         Text("/", color = SocialColors.TextMuted, modifier = Modifier.align(Alignment.CenterVertically))
-                        TextButton(onClick = { currentFolderId = crumb.id }) {
+                        TextButton(onClick = { currentFolderId = crumb.id; selectedIds = emptySet() }) {
                             Text(crumb.name, fontSize = 12.sp)
                         }
                     }
@@ -473,16 +479,21 @@ fun FilesDrivePane(
                                 val tid = "res-${System.currentTimeMillis()}"
                                 activeTransferId = tid
                                 activeTransferLabel = "Resuming $name…"
-                                runCatching { account.resumeFileUpload(entry.host, entry.id, picked.path, tid) }
-                                    .onSuccess {
-                                        if (picked.temporary) PlatformEnv.discardTransferFile(picked.path)
-                                        failedUpload = null
-                                        onToast("Resumed upload of $name")
-                                        loadDrive()
+                                try {
+                                    attempt { account.resumeFileUpload(entry.host, entry.id, picked.path, tid) }
+                                        .onSuccess {
+                                            if (picked.temporary) PlatformEnv.discardTransferFile(picked.path)
+                                            failedUpload = null
+                                            onToast("Resumed upload of $name")
+                                            loadDrive()
+                                        }
+                                        .onFailure { e -> onToast("Resume failed: ${e.message}") }
+                                } finally {
+                                    if (activeTransferId == tid) {
+                                        activeTransferId = null
+                                        activeTransferLabel = null
                                     }
-                                    .onFailure { e -> onToast("Resume failed: ${e.message}") }
-                                activeTransferId = null
-                                activeTransferLabel = null
+                                }
                             }
                         }) { Text("Resume") }
                     }
@@ -553,12 +564,16 @@ fun FilesDrivePane(
                                     }
                                 }
                             },
-                            modifier = Modifier.clickable { currentFolderId = folder.id },
+                            modifier = Modifier.clickable {
+                                currentFolderId = folder.id
+                                selectedIds = emptySet()
+                            },
                         )
                     }
 
                     items(visibleFiles, key = { "${it.host}_${it.id}" }) { file ->
-                        val isChecked = file.id in selectedIds
+                        val fileKey = file.host to file.id
+                        val isChecked = fileKey in selectedIds
                         var menuOpen by remember { mutableStateOf(false) }
                         ListItem(
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -567,7 +582,7 @@ fun FilesDrivePane(
                                     Checkbox(
                                         checked = isChecked,
                                         onCheckedChange = { checked ->
-                                            selectedIds = if (checked) selectedIds + file.id else selectedIds - file.id
+                                            selectedIds = if (checked) selectedIds + fileKey else selectedIds - fileKey
                                         },
                                     )
                                     Icon(Icons.Outlined.InsertDriveFile, null)
@@ -744,6 +759,28 @@ fun FilesDrivePane(
         )
     }
 
+    if (confirmEmptyTrash) {
+        AlertDialog(
+            onDismissRequest = { confirmEmptyTrash = false },
+            title = { Text("Empty trash?") },
+            text = { Text("Permanently remove all items in Trash? This cannot be undone.") },
+            confirmButton = {
+                Button(onClick = {
+                    confirmEmptyTrash = false
+                    scope.launch {
+                        attempt { account.emptyTrash() }
+                            .onSuccess { n ->
+                                onToast("Emptied $n item(s) from Trash")
+                                loadDrive("Trash")
+                            }
+                            .onFailure { e -> onToast("Empty trash failed: ${e.message}") }
+                    }
+                }) { Text("Empty trash") }
+            },
+            dismissButton = { TextButton(onClick = { confirmEmptyTrash = false }) { Text("Cancel") } },
+        )
+    }
+
     moveFileTarget?.let { file ->
         var newName by remember(file) { mutableStateOf(file.name) }
         var destFolderId by remember(file) { mutableStateOf(file.folderId) }
@@ -751,7 +788,10 @@ fun FilesDrivePane(
             onDismissRequest = { moveFileTarget = null },
             title = { Text("Rename or move file") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     OutlinedTextField(
                         value = newName,
                         onValueChange = { newName = it },

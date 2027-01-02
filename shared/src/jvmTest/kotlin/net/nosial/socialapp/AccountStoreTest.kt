@@ -249,4 +249,63 @@ class AccountStoreTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun trafficAccountingSeparatesTransportsAndInstances() {
+        val rootA = Files.createTempDirectory("socialapp-traffic-a-").toFile()
+        val rootB = Files.createTempDirectory("socialapp-traffic-b-").toFile()
+        try {
+            val storeA = AccountStore(rootA.path, MapKeychain())
+            val storeB = AccountStore(rootB.path, MapKeychain())
+            val slotA = storeA.registerAccount("alice@coffee.com")
+            val slotB = storeB.registerAccount("alice@coffee.com")
+
+            val first = storeA.recordTraffic(
+                slotA.slotId,
+                AccountProfile(
+                    "alice@coffee.com",
+                    "coffee.com",
+                    300,
+                    700,
+                    listOf(
+                        TrafficPart("coffee.com", "Tcp", 200, 500),
+                        TrafficPart("coffee.com", "Http", 100, 200),
+                    ),
+                ),
+            )
+            assertEquals(300L to 700L, first.byServer["coffee.com"])
+
+            val second = storeA.recordTraffic(
+                slotA.slotId,
+                AccountProfile(
+                    "alice@coffee.com",
+                    "coffee.com",
+                    350,
+                    780,
+                    listOf(
+                        TrafficPart("coffee.com", "Tcp", 230, 550),
+                        TrafficPart("coffee.com", "Http", 120, 230),
+                    ),
+                ),
+            )
+            assertEquals(350L to 780L, second.byServer["coffee.com"])
+
+            // A separate AccountStore instance with the same slotId must not share in-memory deltas.
+            val other = storeB.recordTraffic(
+                slotB.slotId,
+                AccountProfile(
+                    "alice@coffee.com",
+                    "coffee.com",
+                    350,
+                    780,
+                    listOf(TrafficPart("coffee.com", "Tcp", 350, 780)),
+                ),
+            )
+            assertEquals(350L, other.todaySent)
+            assertEquals(780L, other.todayReceived)
+        } finally {
+            rootA.deleteRecursively()
+            rootB.deleteRecursively()
+        }
+    }
 }

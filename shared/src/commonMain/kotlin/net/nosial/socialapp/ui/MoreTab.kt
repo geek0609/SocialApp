@@ -25,34 +25,25 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.AdminPanelSettings
-import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.AdminPanelSettings
-import androidx.compose.material.icons.outlined.Backup
-import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SmartToy
-import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -102,10 +93,10 @@ import net.nosial.socialapp.model.AccountProfile
 import net.nosial.socialapp.model.AccountTransitionResult
 import net.nosial.socialapp.model.BotSummary
 import net.nosial.socialapp.model.CreatedBot
-import net.nosial.socialapp.model.FileItem
 import net.nosial.socialapp.model.SocialAccount
 import net.nosial.socialapp.model.SocialBackend
 import net.nosial.socialapp.platform.AccountPrefs
+import net.nosial.socialapp.platform.AccountStore
 import net.nosial.socialapp.platform.DeviceSession
 import net.nosial.socialapp.platform.KeepResult
 import net.nosial.socialapp.platform.MIN_PASSPHRASE
@@ -126,6 +117,7 @@ fun MoreTab(
     backend: SocialBackend,
     wide: Boolean,
     profile: AccountProfile?,
+    store: AccountStore? = null,
     activeSlotId: String? = null,
     trafficLedger: TrafficLedger? = null,
     accountPrefs: AccountPrefs = AccountPrefs(),
@@ -147,7 +139,8 @@ fun MoreTab(
     var activeSection by remember { mutableStateOf<MoreSection?>(null) }
     var inspectBytes by remember { mutableStateOf<ByteArray?>(null) }
     var showBackupDialog by remember { mutableStateOf(false) }
-    var showReportLinkDialog by remember { mutableStateOf(false) }
+    var showReportLinkPrompt by remember { mutableStateOf(false) }
+    var reportLinkTarget by remember { mutableStateOf<String?>(null) }
     var adminAvailable by remember(account) { mutableStateOf(false) }
 
     LaunchedEffect(account) {
@@ -268,7 +261,7 @@ fun MoreTab(
                     leadingContent = { Icon(Icons.Outlined.Flag, null) },
                     headlineContent = { Text("Report a link or server") },
                     supportingContent = { Text("Send abuse evidence to server administrators", color = SocialColors.TextMuted) },
-                    modifier = Modifier.clickable { showReportLinkDialog = true },
+                    modifier = Modifier.clickable { showReportLinkPrompt = true },
                 )
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -301,6 +294,7 @@ fun MoreTab(
             MoreSection.Settings -> SettingsPane(
                 account = account,
                 session = session,
+                store = store,
                 profile = profile,
                 activeSlotId = activeSlotId,
                 trafficLedger = trafficLedger,
@@ -341,40 +335,33 @@ fun MoreTab(
         )
     }
 
-    if (showReportLinkDialog) {
-        var target by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showReportLinkDialog = false },
-            title = { Text("Report link or server") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = target,
-                        onValueChange = { target = it },
-                        label = { Text("Socialbox link or server domain") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text("Reports go to ${dom.ifBlank { "your home server" }} administrators.", color = SocialColors.TextMuted, fontSize = 12.sp)
-                }
+    if (showReportLinkPrompt) {
+        TextPromptDialog(
+            title = "Report link or server",
+            message = "Enter a Socialbox link, address, or server domain to report to ${dom.ifBlank { "your home server" }} administrators.",
+            label = "Socialbox link or server domain",
+            minLength = 1,
+            confirmLabel = "Continue",
+            onDismiss = { showReportLinkPrompt = false },
+            onConfirm = { value ->
+                showReportLinkPrompt = false
+                reportLinkTarget = value.trim()
             },
-            confirmButton = {
-                Button(enabled = target.trim().isNotEmpty(), onClick = {
-                    val value = target.trim()
-                    showReportLinkDialog = false
-                    scope.launch {
-                        attempt {
-                            if (value.contains("://") || value.contains("@")) {
-                                account.reportLink(value, "spam", "")
-                            } else {
-                                account.reportHost(value, "spam", "")
-                            }
-                        }.onSuccess { onToast("Report submitted") }
-                            .onFailure { onToast("Report failed: ${it.message}") }
-                    }
-                }) { Text("Submit") }
+        )
+    }
+
+    reportLinkTarget?.let { target ->
+        val isLink = target.contains("://") || target.contains("@")
+        ReportAbuseDialog(
+            targetLabel = if (isLink) "Link: $target" else "Server: $target",
+            destinationServer = dom.ifBlank { "your home server" },
+            evidenceSummary = target,
+            onDismiss = { reportLinkTarget = null },
+            onSubmit = { reason, note ->
+                if (isLink) account.reportLink(target, reason, note)
+                else account.reportHost(target, reason, note)
             },
-            dismissButton = { TextButton(onClick = { showReportLinkDialog = false }) { Text("Cancel") } },
+            onToast = onToast,
         )
     }
 
@@ -388,192 +375,6 @@ fun MoreTab(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FilesPane(
-    account: SocialAccount,
-    onBack: (() -> Unit)?,
-    onOpenPortable: () -> Unit,
-    onToast: (String) -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    var filter by remember { mutableStateOf("My files") }
-    var items by remember { mutableStateOf<List<FileItem>>(emptyList()) }
-    var loading by remember { mutableStateOf(false) }
-
-    fun loadFiles(targetFilter: String = filter) {
-        scope.launch {
-            loading = true
-            runCatching { account.files(includeTrash = targetFilter == "Trash") }
-                .onSuccess {
-                    items = it
-                    loading = false
-                }
-                .onFailure { loading = false }
-        }
-    }
-
-    LaunchedEffect(account) { loadFiles() }
-
-    val visible = remember(items, filter) {
-        if (filter == "Starred") items.filter { it.starred } else items
-    }
-
-    Scaffold(
-        containerColor = SocialColors.SurfaceBg,
-        topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = SocialColors.BarBg),
-                navigationIcon = {
-                    if (onBack != null) {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-                        }
-                    }
-                },
-                title = { Text("Files") },
-                actions = {
-                    IconButton(onClick = onOpenPortable) {
-                        Icon(Icons.Outlined.Description, contentDescription = "Open Socialbox file")
-                    }
-                    IconButton(onClick = { loadFiles() }) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh")
-                    }
-                },
-            )
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = {
-                    scope.launch {
-                        val picked = pickFile("Upload file", onToast) ?: return@launch
-                        loading = true
-                        runCatching { account.uploadFile(picked.name, picked.bytes) }
-                            .onSuccess {
-                                onToast("Uploaded ${picked.name}")
-                                loadFiles()
-                            }
-                            .onFailure { e ->
-                                loading = false
-                                onToast("Upload failed: ${e.message}")
-                            }
-                    }
-                },
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                icon = { Icon(Icons.Outlined.Upload, null) },
-                text = { Text("Upload") },
-            )
-        },
-    ) { innerPadding ->
-        Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                for (f in listOf("My files", "Starred", "Trash")) {
-                    FilterChip(
-                        selected = filter == f,
-                        onClick = {
-                            filter = f
-                            loadFiles(f)
-                        },
-                        label = { Text(f) },
-                    )
-                }
-            }
-            if (loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            if (visible.isEmpty()) {
-                EmptyView(
-                    icon = Icons.Outlined.FolderOpen,
-                    title = "No files in $filter",
-                    action = {
-                        OutlinedButton(onClick = onOpenPortable) {
-                            Icon(Icons.Outlined.Description, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Open Socialbox file")
-                        }
-                    },
-                )
-            } else {
-                LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    items(visible, key = { "${it.host}_${it.id}" }) { f ->
-                        ListItem(
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            leadingContent = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(Color(0xFF262626)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(Icons.Outlined.InsertDriveFile, null)
-                                }
-                            },
-                            headlineContent = { Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            supportingContent = { Text("${formatBytes(f.size)} · ${f.contentType}", color = SocialColors.TextMuted) },
-                            trailingContent = {
-                                Row {
-                                    if (!f.trashed) {
-                                        IconButton(
-                                            onClick = {
-                                                scope.launch {
-                                                    runCatching { account.setFileStarred(f.host, f.id, !f.starred) }
-                                                        .onSuccess { loadFiles() }
-                                                        .onFailure { e -> onToast("Could not update star: ${e.message}") }
-                                                }
-                                            },
-                                        ) {
-                                            Icon(
-                                                imageVector = if (f.starred) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                                                contentDescription = if (f.starred) "Unstar" else "Star",
-                                                tint = if (f.starred) MaterialTheme.colorScheme.primary else SocialColors.TextMuted,
-                                            )
-                                        }
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            scope.launch {
-                                                runCatching { account.downloadFile(f.host, f.id) }
-                                                    .onSuccess { bytes ->
-                                                        val saved = saveFile(f.name, bytes, onToast)
-                                                        if (saved != null) onToast("Saved ${f.name} to $saved")
-                                                    }
-                                                    .onFailure { e -> onToast("Download failed: ${e.message}") }
-                                            }
-                                        },
-                                    ) {
-                                        Icon(Icons.Outlined.Download, contentDescription = "Download")
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            scope.launch {
-                                                runCatching { account.setFileTrashed(f.host, f.id, !f.trashed) }
-                                                    .onSuccess {
-                                                        loadFiles()
-                                                        onToast(if (f.trashed) "Restored ${f.name}" else "Moved to Trash")
-                                                    }
-                                                    .onFailure { e -> onToast("Action failed: ${e.message}") }
-                                            }
-                                        },
-                                    ) {
-                                        Icon(
-                                            imageVector = if (f.trashed) Icons.Outlined.RestoreFromTrash else Icons.Outlined.Delete,
-                                            contentDescription = if (f.trashed) "Restore" else "Trash",
-                                            tint = if (f.trashed) SocialColors.Verified else SocialColors.TextMuted,
-                                        )
-                                    }
-                                }
-                            },
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
 private fun BotsPane(
     account: SocialAccount,
     onBack: (() -> Unit)?,
@@ -583,8 +384,10 @@ private fun BotsPane(
     val scope = rememberCoroutineScope()
     var bots by remember { mutableStateOf<List<BotSummary>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf<String?>(null) }
     var showCreate by remember { mutableStateOf(false) }
     var manageBotAddress by remember { mutableStateOf<String?>(null) }
+    var deleteBotTarget by remember { mutableStateOf<BotSummary?>(null) }
     var createdBot by remember { mutableStateOf<CreatedBot?>(null) }
     var savedBotKeyPath by remember { mutableStateOf<String?>(null) }
     var saveBotKeyError by remember { mutableStateOf<String?>(null) }
@@ -593,12 +396,16 @@ private fun BotsPane(
     fun loadBots() {
         scope.launch {
             loading = true
-            runCatching { account.bots() }
+            loadError = null
+            attempt { account.bots() }
                 .onSuccess {
                     bots = it
                     loading = false
                 }
-                .onFailure { loading = false }
+                .onFailure { e ->
+                    loadError = e.message?.takeIf { it.isNotBlank() } ?: "Could not load bots."
+                    loading = false
+                }
         }
     }
 
@@ -637,11 +444,20 @@ private fun BotsPane(
     ) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
             if (loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            loadError?.let { errMsg ->
+                Surface(color = SocialColors.Danger.copy(alpha = 0.12f), modifier = Modifier.fillMaxWidth()) {
+                    Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(errMsg, color = SocialColors.Danger, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { loadBots() }) { Text("Retry") }
+                    }
+                }
+            }
             if (bots.isEmpty()) {
                 EmptyView(
                     icon = Icons.Outlined.SmartToy,
-                    title = "No bots yet",
-                    subtitle = "Create a bot on your Socialbox server.",
+                    title = if (loadError != null) "Could not load bots" else "No bots yet",
+                    subtitle = loadError ?: "Create a bot on your Socialbox server.",
+                    action = if (loadError != null) ({ Button(onClick = { loadBots() }) { Text("Retry") } }) else null,
                 )
             } else {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -658,16 +474,7 @@ private fun BotsPane(
                             },
                             trailingContent = {
                                 IconButton(
-                                    onClick = {
-                                        scope.launch {
-                                            runCatching { account.deleteBot(b.address) }
-                                                .onSuccess {
-                                                    onToast("Deleted ${b.address}")
-                                                    loadBots()
-                                                }
-                                                .onFailure { e -> onToast("Delete failed: ${e.message}") }
-                                        }
-                                    },
+                                    onClick = { deleteBotTarget = b },
                                 ) {
                                     Icon(Icons.Outlined.Delete, contentDescription = "Delete bot", tint = SocialColors.Danger)
                                 }
@@ -678,6 +485,28 @@ private fun BotsPane(
                 }
             }
         }
+    }
+
+    deleteBotTarget?.let { b ->
+        AlertDialog(
+            onDismissRequest = { deleteBotTarget = null },
+            title = { Text("Delete bot?") },
+            text = { Text("Permanently delete ${b.address}? Existing bot keys will stop working.") },
+            confirmButton = {
+                Button(onClick = {
+                    deleteBotTarget = null
+                    scope.launch {
+                        runCatching { account.deleteBot(b.address) }
+                            .onSuccess {
+                                onToast("Deleted ${b.address}")
+                                loadBots()
+                            }
+                            .onFailure { e -> onToast("Delete failed: ${e.message}") }
+                    }
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { deleteBotTarget = null }) { Text("Cancel") } },
+        )
     }
 
     manageBotAddress?.let { botAddr ->
@@ -858,6 +687,7 @@ private fun BotsPane(
 private fun SettingsPane(
     account: SocialAccount,
     session: DeviceSession,
+    store: AccountStore?,
     profile: AccountProfile?,
     activeSlotId: String?,
     trafficLedger: TrafficLedger?,
@@ -1015,6 +845,7 @@ private fun SettingsPane(
             RecoveryAndMoveSettings(
                 account = account,
                 directory = session.directoryPath(),
+                resolveDirectory = { addr -> store?.directoryFor(addr) ?: session.directoryPath() },
                 onAccountTransitioned = onAccountTransitioned,
                 onSaveFile = onSaveFile,
                 onToast = onToast,

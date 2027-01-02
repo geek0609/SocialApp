@@ -35,6 +35,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -150,6 +151,9 @@ fun AdminConsolePane(
     var hostKeys by remember { mutableStateOf<AdminHostKeysInfo?>(null) }
 
     var searchQuery by remember { mutableStateOf("") }
+    var spaceKind by remember { mutableStateOf("chats") }
+    var spacePrivate by remember { mutableStateOf(false) }
+    var sectionRequest by remember { mutableIntStateOf(0) }
     var reason by remember { mutableStateOf("") }
     var announceTitle by remember { mutableStateOf("") }
     var announceBody by remember { mutableStateOf("") }
@@ -161,24 +165,47 @@ fun AdminConsolePane(
     var confirmAction by remember { mutableStateOf<Pair<String, suspend () -> Unit>?>(null) }
 
     fun loadSection(target: String = section) {
+        val req = ++sectionRequest
         busy = true
         error = null
         scope.launch {
             attempt {
                 when (target) {
                     "Server" -> {
-                        summary = account.adminServerSummary()
-                        invitations = runCatching { account.adminListInvitations(1) }.getOrDefault(emptyList())
+                        val s = account.adminServerSummary()
+                        val inv = runCatching { account.adminListInvitations(1) }.getOrDefault(emptyList())
+                        if (req == sectionRequest) {
+                            summary = s
+                            invitations = inv
+                        }
                     }
-                    "Accounts" -> accounts = account.adminListAccounts(searchQuery.trim(), 1)
-                    "Reports" -> reports = account.adminListReports(1)
-                    "Spaces" -> spaces = account.adminListSpaces("chat", false, searchQuery.trim(), 1)
-                    "Blocks" -> blocks = account.adminListBlocks(1)
-                    "Admins" -> admins = account.adminListAdministrators()
-                    "Audit log" -> logs = account.adminListLog(1)
+                    "Accounts" -> {
+                        val list = account.adminListAccounts(searchQuery.trim(), 1)
+                        if (req == sectionRequest) accounts = list
+                    }
+                    "Reports" -> {
+                        val list = account.adminListReports(1)
+                        if (req == sectionRequest) reports = list
+                    }
+                    "Spaces" -> {
+                        val list = account.adminListSpaces(spaceKind, spacePrivate, searchQuery.trim(), 1)
+                        if (req == sectionRequest) spaces = list
+                    }
+                    "Blocks" -> {
+                        val list = account.adminListBlocks(1)
+                        if (req == sectionRequest) blocks = list
+                    }
+                    "Admins" -> {
+                        val list = account.adminListAdministrators()
+                        if (req == sectionRequest) admins = list
+                    }
+                    "Audit log" -> {
+                        val list = account.adminListLog(1)
+                        if (req == sectionRequest) logs = list
+                    }
                 }
-            }.onFailure { error = it.message ?: "Admin action failed." }
-            busy = false
+            }.onFailure { if (req == sectionRequest) error = it.message ?: "Admin action failed." }
+            if (req == sectionRequest) busy = false
         }
     }
 
@@ -361,13 +388,17 @@ fun AdminConsolePane(
                             supportingContent = { Text("${acc.status} · ${acc.flags.joinToString()}", fontSize = 12.sp) },
                             trailingContent = {
                                 Row {
+                                    val isVerified = acc.flags.any { it.equals("verified", ignoreCase = true) }
                                     TextButton(onClick = {
                                         scope.launch {
-                                            attempt { account.adminSetVerified(acc.address, true, reason) }
-                                                .onSuccess { onToast("Verified ${acc.address}"); loadSection("Accounts") }
+                                            attempt { account.adminSetVerified(acc.address, !isVerified, reason) }
+                                                .onSuccess {
+                                                    onToast(if (!isVerified) "Verified ${acc.address}" else "Unverified ${acc.address}")
+                                                    loadSection("Accounts")
+                                                }
                                                 .onFailure { error = it.message }
                                         }
-                                    }) { Text("Verify") }
+                                    }) { Text(if (isVerified) "Unverify" else "Verify") }
                                     TextButton(onClick = {
                                         confirmAction = "Close all sessions for ${acc.address}?" to {
                                             account.adminCloseSessions(acc.address, reason)
@@ -427,6 +458,27 @@ fun AdminConsolePane(
                 }
 
                 "Spaces" -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = spaceKind == "chats",
+                            onClick = { spaceKind = "chats"; loadSection("Spaces") },
+                            label = { Text("Groups") },
+                        )
+                        FilterChip(
+                            selected = spaceKind == "boards",
+                            onClick = { spaceKind = "boards"; loadSection("Spaces") },
+                            label = { Text("Boards") },
+                        )
+                        FilterChip(
+                            selected = spacePrivate,
+                            onClick = { spacePrivate = !spacePrivate; loadSection("Spaces") },
+                            label = { Text("Private") },
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(searchQuery, { searchQuery = it }, label = { Text("Filter spaces") }, singleLine = true, modifier = Modifier.weight(1f))
+                        Button(onClick = { loadSection("Spaces") }) { Text("Search") }
+                    }
                     for (sp in spaces) {
                         ListItem(
                             colors = ListItemDefaults.colors(containerColor = SocialColors.CardBg),

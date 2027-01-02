@@ -184,6 +184,7 @@ expect class AccountStore(
         inKeychain: Boolean,
         dnsMocks: String,
         backend: net.nosial.socialapp.model.SocialBackend,
+        prefs: net.nosial.socialapp.model.ConnectionPrefs = net.nosial.socialapp.model.ConnectionPrefs(),
     ): Pair<SavedAccountSlot, SocialAccount>
 
     /** Removes an account's saved session, OS key and optionally its isolated local data directory. */

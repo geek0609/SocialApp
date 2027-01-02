@@ -2622,4 +2622,71 @@ class SocialAppUiTest {
             onNodeWithText("Done").performClick()
         }
     }
+
+    @Test
+    fun hiddenSpoilerDoesNotLeakNestedColorsOrLinksAndFormatBytesClampsNegative() {
+        val spoiler = MarkupNode(
+            tag = "spoiler",
+            text = "",
+            children = listOf(
+                MarkupNode(
+                    tag = "span",
+                    text = "",
+                    attrs = listOf(net.nosial.socialapp.model.MarkupAttr("color", "red")),
+                    children = listOf(MarkupNode(tag = "", text = "secret")),
+                ),
+                MarkupNode(
+                    tag = "a",
+                    text = "",
+                    attrs = listOf(net.nosial.socialapp.model.MarkupAttr("href", "https://example.invalid")),
+                    children = listOf(MarkupNode(tag = "", text = "link")),
+                ),
+            ),
+        )
+        val hidden = net.nosial.socialapp.ui.buildInlineMarkupString(
+            nodes = listOf(spoiler),
+            primary = androidx.compose.ui.graphics.Color(0xFFE93D82),
+            revealSpoilers = false,
+            onLinkClick = {},
+        )
+        val hiddenColor = androidx.compose.ui.graphics.Color(0xFF3A3A3A)
+        assertTrue(hidden.spanStyles.all { it.item.color == hiddenColor })
+        assertTrue(hidden.getLinkAnnotations(0, hidden.length).isEmpty())
+
+        val revealed = net.nosial.socialapp.ui.buildInlineMarkupString(
+            nodes = listOf(spoiler),
+            primary = androidx.compose.ui.graphics.Color(0xFFE93D82),
+            revealSpoilers = true,
+            onLinkClick = {},
+        )
+        assertTrue(revealed.spanStyles.any { it.item.color == androidx.compose.ui.graphics.Color(0xFFFF7B7B) })
+        assertEquals(1, revealed.getLinkAnnotations(0, revealed.length).size)
+        assertEquals("0 B", net.nosial.socialapp.ui.formatBytes(-42L))
+    }
+
+    @Test
+    fun notificationTapDoesNotBypassLockOnKeychainAccount() {
+        val root = Files.createTempDirectory("socialapp-lock-route-").toFile()
+        try {
+            val store = AccountStore(root.path) { FakeKeychain() }
+            val slot = store.registerAccount("alice@coffee.com")
+            val sess = store.sessionFor(slot.slotId)
+            val key = sess.newKey()!!
+            sess.save("sealed".encodeToByteArray(), key, inKeychain = true)
+            assertFalse(sess.needsPassphrase())
+
+            val state = AppState(store = store, initialAccount = null).apply {
+                activeSlotId = null
+                preferredSlotId = slot.slotId
+                lockedSlotId = slot.slotId
+                openSaved = false
+            }
+            state.routeFromNotification(
+                NotificationTapTarget(accountSlotId = slot.slotId, tab = 0, chatId = "c-1"),
+            )
+            assertFalse(state.openSaved, "Notification tap must not auto-unlock a locked account")
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }

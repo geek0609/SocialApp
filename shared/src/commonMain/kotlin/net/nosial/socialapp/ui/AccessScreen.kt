@@ -76,6 +76,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -308,7 +309,7 @@ fun AccessScreen(
         onDispose {
             question?.answer?.complete(null)
             pendingLink?.let { handle ->
-                scope.launch { handle.cancel() }
+                CoroutineScope(Dispatchers.Default).launch { runCatching { handle.cancel() } }
             }
         }
     }
@@ -369,6 +370,7 @@ fun AccessScreen(
                         inKeychain = !typed,
                         dnsMocks = dnsMocksPath.trim(),
                         backend = backend,
+                        prefs = currentConnectionPrefs(slot.slotId),
                     )
                     val migratedSession = store.sessionFor(migratedSlot.slotId)
                     finishAuth(reopened, migratedSlot.slotId, migratedSession, "Account migrated to isolated storage.")
@@ -420,15 +422,31 @@ fun AccessScreen(
         }
     }
 
+    LaunchedEffect(startInSignIn, preferredSlotId, hasSavedSession) {
+        when {
+            startInSignIn -> mode = AccessMode.SignIn
+            !hasSavedSession && mode == AccessMode.Unlock -> mode = AccessMode.SignIn
+            preferredSlotId != null && hasSavedSession -> mode = AccessMode.Unlock
+        }
+    }
+
     LaunchedEffect(activeSession, selectedSlotId, startInSignIn) {
         if (!startInSignIn && openSaved && hasSavedSession && !unlockNeedsPassphrase) doUnlock()
     }
 
     LaunchedEffect(mode, rememberSession) {
         if (mode == AccessMode.Register && regNeedsPassphrase == null) {
-            val probeSession = store?.let { DeviceSession(it.rootPath()) } ?: session
             regNeedsPassphrase = withContext(Dispatchers.Default) {
-                (store != null || !session.exists()) && probeSession.newKey() == null
+                if (store != null) {
+                    val probe = store.sessionFor(".keychain-probe")
+                    try {
+                        probe.newKey() == null
+                    } finally {
+                        runCatching { probe.deleteKey() }
+                    }
+                } else {
+                    !session.exists() && session.newKey() == null
+                }
             }
         }
     }
@@ -655,7 +673,26 @@ fun AccessScreen(
                         val slot = store.registerAccount(finalAddress)
                         val slotSession = store.sessionFor(slot.slotId)
                         val notice = saveNewSession(acct, "", slotSession, allowOverwriteExisting = true)
-                        finishAuth(acct, slot.slotId, slotSession, notice)
+                        val finalAcct = if (slotSession.exists() && !slotSession.needsPassphrase()) {
+                            runCatching {
+                                val (bytes, secret) = withContext(Dispatchers.Default) {
+                                    slotSession.read() to slotSession.savedKey()
+                                }
+                                val reopened = backend.resumeSession(
+                                    bytes = bytes,
+                                    password = secret,
+                                    directory = slot.directory,
+                                    dnsMocks = dnsMocksPath.trim(),
+                                    prefs = currentConnectionPrefs(slot.slotId),
+                                )
+                                runCatching { acct.disconnect() }
+                                slotSession.markUnlocked(bytes, secret)
+                                reopened
+                            }.getOrElse { acct }
+                        } else {
+                            acct
+                        }
+                        finishAuth(finalAcct, slot.slotId, slotSession, notice)
                     } else {
                         val notice = saveNewSession(acct, "", session, allowOverwriteExisting = false)
                         finishAuth(acct, null, session, notice)
@@ -680,7 +717,7 @@ fun AccessScreen(
             busy = true
             error = null
             try {
-                val targetDir = store?.rootPath() ?: PlatformEnv.appDataDir()
+                val targetDir = store?.let { "${it.rootPath()}/linking-staging" } ?: PlatformEnv.appDataDir()
                 pendingLink = backend.startDeviceLink(
                     domain = dom,
                     directory = targetDir,

@@ -25,6 +25,8 @@ actual class AccountStore actual constructor(
     private val indexFile = File(root, "accounts.index")
     private val lockFile = File(root, "accounts.lock")
     private val sessions = ConcurrentHashMap<String, DeviceSession>()
+    private val lastRecordedTraffic = ConcurrentHashMap<String, Pair<Long, Long>>()
+    private val lastRecordedParts = ConcurrentHashMap<String, MutableMap<String, Pair<Long, Long>>>()
 
     actual fun rootPath(): String = root.absolutePath
 
@@ -194,10 +196,11 @@ actual class AccountStore actual constructor(
 
         val prevParts = lastRecordedParts.getOrPut(slotId) { mutableMapOf() }
         for (part in profile.parts) {
-            val prevPart = prevParts[part.domain]
+            val partKey = "${part.domain}|${part.transport}"
+            val prevPart = prevParts[partKey]
             val dS = if (prevPart != null && part.sent >= prevPart.first) part.sent - prevPart.first else part.sent
             val dR = if (prevPart != null && part.received >= prevPart.second) part.received - prevPart.second else part.received
-            prevParts[part.domain] = part.sent to part.received
+            prevParts[partKey] = part.sent to part.received
             val curS = props.getProperty("srv.${part.domain}.sent")?.toLongOrNull() ?: 0L
             val curR = props.getProperty("srv.${part.domain}.recv")?.toLongOrNull() ?: 0L
             props.setProperty("srv.${part.domain}.sent", (curS + dS.coerceAtLeast(0L)).toString())
@@ -246,6 +249,7 @@ actual class AccountStore actual constructor(
         inKeychain: Boolean,
         dnsMocks: String,
         backend: SocialBackend,
+        prefs: net.nosial.socialapp.model.ConnectionPrefs,
     ): Pair<SavedAccountSlot, SocialAccount> {
         val address = legacyAccount.profile().address.trim().ifEmpty { "account" }
         val targetId = slotIdFor(address)
@@ -286,6 +290,7 @@ actual class AccountStore actual constructor(
                 password = targetSecret,
                 directory = targetDir.absolutePath,
                 dnsMocks = dnsMocks,
+                prefs = prefs,
             )
         } catch (e: Throwable) {
             // Preserve the recoverable legacy original untouched if verification fails.
@@ -327,6 +332,8 @@ actual class AccountStore actual constructor(
             runCatching { session.forget() }
             runCatching { session.deleteKey() }
             sessions.remove(slotId)
+            lastRecordedTraffic.remove(slotId)
+            lastRecordedParts.remove(slotId)
 
             val props = readProperties(indexFile)
             if (slotId == LEGACY_SLOT) {
@@ -389,6 +396,7 @@ actual class AccountStore actual constructor(
         name == "accounts" ||
             name == "accounts.index" ||
             name == "accounts.lock" ||
+            name == "transfers" ||
             name == "session.sbkey" ||
             name == "session.device.sbkey" ||
             name == "session.lock" ||
@@ -440,13 +448,17 @@ actual class AccountStore actual constructor(
         }
     }
 
-    private fun <T> exclusively(block: () -> T): T =
-        synchronized(monitors.getOrPut(root.absoluteFile.normalize().path) { Any() }) {
+    private fun <T> exclusively(block: () -> T): T {
+        val key = root.absoluteFile.normalize().path.let {
+            if (File.separatorChar == '\\') it.lowercase(Locale.ROOT) else it
+        }
+        return synchronized(monitors.getOrPut(key) { Any() }) {
             root.mkdirs()
             RandomAccessFile(lockFile, "rw").use { held ->
                 held.channel.lock().use { block() }
             }
         }
+    }
 
     companion object {
         const val LEGACY_SLOT = "legacy"
@@ -468,7 +480,5 @@ actual class AccountStore actual constructor(
         private const val PREF_STAY_IN_TRAY = "stay_in_tray"
         private const val PREF_KEEP_DRIVE_COPIES = "keep_drive_copies"
         private val monitors = ConcurrentHashMap<String, Any>()
-        private val lastRecordedTraffic = ConcurrentHashMap<String, Pair<Long, Long>>()
-        private val lastRecordedParts = ConcurrentHashMap<String, MutableMap<String, Pair<Long, Long>>>()
     }
 }

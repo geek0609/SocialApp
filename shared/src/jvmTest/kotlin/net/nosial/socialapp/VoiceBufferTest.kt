@@ -19,6 +19,24 @@ class VoiceBufferTest {
         assertEquals(".mp4", videoSuffix("0000ftypisom".encodeToByteArray()))
         assertEquals(".mov", videoSuffix("0000ftypqt  ".encodeToByteArray()))
         assertEquals(".avi", videoSuffix("RIFF0000AVI ".encodeToByteArray()))
+        assertEquals(
+            ".webm",
+            videoSuffix(byteArrayOf(0x1a, 0x45, 0xdf.toByte(), 0xa3.toByte()) + "00000000webm".encodeToByteArray()),
+        )
+        assertEquals(
+            ".mkv",
+            videoSuffix(byteArrayOf(0x1a, 0x45, 0xdf.toByte(), 0xa3.toByte()) + "00000000matr".encodeToByteArray()),
+        )
+    }
+
+    @Test
+    fun toleratesTransientZeroByteReads() = runBlocking {
+        var calls = 0
+        val wave = captureWave({ calls >= 10 }, {}) { buf ->
+            calls++
+            if (calls <= 2) 0 else buf.size
+        }
+        assertEquals(true, wave.size > 44)
     }
 
     @Test
