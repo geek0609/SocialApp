@@ -31,10 +31,17 @@ cargo build --manifest-path rust/Cargo.toml --lib --release --locked
 
 ### Android APK
 
-Gradle invokes `cargo-ndk` during `:androidApp:preBuild` to compile `libsocialapp_core.so` for `arm64-v8a` (16 KB page aligned) and packages it alongside JNA and the `rustls-platform-verifier` Android component:
+Gradle invokes `cargo-ndk` during `:androidApp:preBuild` to compile `libsocialapp_core.so` for `arm64-v8a` by default (16 KB page aligned) and packages it alongside JNA and the `rustls-platform-verifier` Android component with R8 code and resource shrinking enabled:
 
 ```sh
 ./gradlew :androidApp:assembleRelease
+```
+
+To build additional ABIs or per-ABI split APKs (for example `armeabi-v7a` or `x86_64` emulators):
+
+```sh
+./gradlew :androidApp:assembleDebug -PandroidAbis=arm64-v8a,x86_64
+./gradlew :androidApp:assembleRelease -PandroidAbis=arm64-v8a,armeabi-v7a -PandroidAbiSplits=true
 ```
 
 The Build workflow packages Windows, Linux and macOS. Extract the Linux or macOS tar archive after downloading the workflow artifact to preserve executable permissions.
@@ -81,7 +88,11 @@ After changing the Rust interface:
 ```sh
 cd rust
 cargo build --lib --release --locked
-cargo run --bin uniffi-bindgen --release --locked -- \
+cargo run --bin uniffi-bindgen --features bindgen --release --locked -- \
   generate --library target/release/libsocialapp_core.rlib \
   --language kotlin --no-format --out-dir ../shared/src/jvmCommonMain/kotlin
 ```
+
+### Licensing & F-Droid readiness
+
+SocialApp is licensed under the MIT License ([LICENSE](LICENSE)); embedded third-party notices and the upstream `rSocialbox` license note are documented in [LICENSES/THIRD_PARTY_NOTICES.md](LICENSES/THIRD_PARTY_NOTICES.md). Run `python3 tools/check_fdroid_readiness.py` and `cargo deny check --manifest-path rust/Cargo.toml` to verify metadata, dependency policies, and release APK properties.

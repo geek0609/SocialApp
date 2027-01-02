@@ -38,11 +38,14 @@ jobs:
       - if: matrix.target == 'linux'
         run: |
           cargo fmt --manifest-path rust/Cargo.toml --check
-          cargo clippy --manifest-path rust/Cargo.toml --all-targets --locked -- -D warnings
+          cargo clippy --manifest-path rust/Cargo.toml --all-targets --all-features --locked -- -D warnings
+          cargo install cargo-deny --version 0.22.3 --locked
+          cargo deny --manifest-path rust/Cargo.toml check
+          python3 tools/check_fdroid_readiness.py
           cargo build --manifest-path rust/Cargo.toml --lib --release --locked
           cargo test --manifest-path rust/Cargo.toml --lib --release --locked
           cd rust
-          cargo run --bin uniffi-bindgen --release --locked -- \
+          cargo run --bin uniffi-bindgen --features bindgen --release --locked -- \
             generate --library target/release/libsocialapp_core.rlib \
             --language kotlin --no-format --out-dir "$RUNNER_TEMP/bindings"
           cd ..
@@ -104,6 +107,7 @@ jobs:
           apk=androidApp/build/outputs/apk/debug/androidApp-debug.apk
           release=androidApp/build/outputs/apk/release/androidApp-release-unsigned.apk
           test -f "$release"
+          python3 tools/check_fdroid_readiness.py --apk "$release" --abi arm64-v8a
           bash tools/test_android_release.sh
           echo "sha256=$(sha256sum "$release" | cut -d" " -f1)" >> "$GITHUB_OUTPUT"
           printf 'Commit `%s` unsigned APK SHA-256 `%s`\n' "$GITHUB_SHA" "$(sha256sum "$release" | cut -d" " -f1)" >> "$GITHUB_STEP_SUMMARY"

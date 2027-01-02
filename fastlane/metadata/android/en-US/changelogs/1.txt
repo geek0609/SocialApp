@@ -1,0 +1,1 @@
+Initial 0.1.0 release of SocialApp for Android (arm64-v8a) with encrypted Socialbox chats, mail, boards, Drive, contacts, bots, local backups, and UnifiedPush notifications.

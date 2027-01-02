@@ -1,0 +1,10 @@
+SocialApp is an open-source client for Socialbox, a federated and end-to-end encrypted communication network.
+
+Features:
+- Direct and group chats with rich markup, replies, reactions, voice notes, and media attachments
+- Federated mail with folders, labels, drafts, rules, and read receipts
+- Community boards with timelines, voting, and threaded comments
+- Encrypted Drive storage with resumable transfers, inline previews, folder organization, and access grants
+- Contacts with cryptographic key verification, trust levels, and account-change detection
+- Encrypted local history, portable exports (.sbkey, .sbmail, .sbchat, .sbpost), and full backups (.sbbackup, .sbxa)
+- Multi-account switching and background notifications via UnifiedPush or periodic catch-up with no Google Play Services required

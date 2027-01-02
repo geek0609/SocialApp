@@ -26,6 +26,16 @@ kotlin {
     }
 }
 
+val appVersionName = providers.gradleProperty("socialapp.versionName").orElse("0.1.0").get()
+val desktopPackageVersion = providers.gradleProperty("socialapp.desktopPackageVersion")
+    .orElse(
+        appVersionName.takeIf { v ->
+            val major = v.substringBefore('.').toIntOrNull() ?: 0
+            major >= 1
+        } ?: "1.0.0",
+    )
+    .get()
+
 compose.desktop {
     application {
         mainClass = "net.nosial.socialapp.MainKt"
@@ -34,9 +44,10 @@ compose.desktop {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             modules("jdk.unsupported", "java.naming")
             packageName = "SocialApp"
-            packageVersion = "1.0.0"
+            packageVersion = desktopPackageVersion
             description = "Socialbox client"
             vendor = "Socialbox"
+            licenseFile.set(rootProject.file("LICENSE"))
 
             fileAssociation(
                 mimeType = "application/x-socialbox-key",
