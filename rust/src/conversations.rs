@@ -141,37 +141,51 @@ impl Account {
         on_rt(async move {
             let target_uuid = Uuid::parse_str(&message_id)?;
             let chats = inner.client.chats();
-            let views = if let Ok(uuid) = Uuid::parse_str(&from_chat) {
+            let source = if let Ok(uuid) = Uuid::parse_str(&from_chat) {
                 let _ = inner.sync_direct().await;
                 chats
                     .direct(&uuid)
                     .await?
                     .ok_or_else(|| err("Source chat not found"))?
                     .messages
+                    .into_iter()
+                    .find(|m| {
+                        m.message
+                            .as_ref()
+                            .is_some_and(|msg| msg.message_uuid == target_uuid)
+                    })
+                    .ok_or_else(|| err("Message not found"))?
             } else {
-                chats
-                    .list_history(&SpaceAddress::parse(&from_chat)?, None, 200)
-                    .await?
+                let space = SpaceAddress::parse(&from_chat)?;
+                if space.is_private() {
+                    chats
+                        .read_private(&space)
+                        .await?
+                        .messages
+                        .into_iter()
+                        .find(|m| {
+                            m.message
+                                .as_ref()
+                                .is_some_and(|msg| msg.message_uuid == target_uuid)
+                        })
+                        .ok_or_else(|| err("Message not found"))?
+                } else {
+                    chats
+                        .get_messages(&space, &[target_uuid])
+                        .await?
+                        .into_iter()
+                        .next()
+                        .ok_or_else(|| err("Message not found"))?
+                }
             };
-            let source = views
-                .into_iter()
-                .find(|m| {
-                    m.message
-                        .as_ref()
-                        .is_some_and(|msg| msg.message_uuid == target_uuid)
-                })
-                .ok_or_else(|| err("Message not found"))?;
-            let text = source
-                .content
-                .as_ref()
-                .and_then(|c| c.text.clone())
-                .unwrap_or_default();
-            let mut content = ChatContent::text(&text);
-            content.forward = Some(Box::new(ChatForward {
-                chat: Some(sync_name(&from_chat)),
-                original: source.message.clone(),
-                content: source.content.clone(),
-            }));
+            let content = ChatContent {
+                forward: Some(Box::new(ChatForward {
+                    chat: Some(sync_name(&from_chat)),
+                    original: source.edit.clone().or(source.message.clone()),
+                    content: source.content.clone(),
+                })),
+                ..Default::default()
+            };
             if let Ok(dest_uuid) = Uuid::parse_str(&to_chat) {
                 chats.send_direct(&dest_uuid, content, None).await?;
             } else {
@@ -190,10 +204,10 @@ impl Account {
             Ok(list
                 .into_iter()
                 .map(|d| {
-                    let state = format!("{:?}", d.state);
+                    let state = d.state;
                     Conversation {
                         id: d.chat_uuid.to_string(),
-                        title: if state.eq_ignore_ascii_case("Closed") {
+                        title: if state.eq_ignore_ascii_case("closed") {
                             format!("{} (closed)", d.peer)
                         } else {
                             d.peer.to_string()

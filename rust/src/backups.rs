@@ -55,25 +55,25 @@ pub fn inspect_key_file(bytes: Vec<u8>, password: String) -> CoreResult<KeyFileI
             fingerprint: String::new(),
         });
     }
-    let file_key = (!password.is_empty()).then(|| FileKey::Password(password.clone().into()));
+    let file_key = (!password.is_empty()).then(|| FileKey::Password(password.clone()));
     if let Ok(auth) = AuthKey::from_bytes_with(&bytes, file_key.as_ref()) {
         let (kind, address, fingerprint) = match auth {
             AuthKey::Account(id) => (
                 "account",
                 id.address.to_string(),
-                device_fingerprint(&id.account_key.public_key()),
+                device_fingerprint(id.account_key.public_key()),
             ),
             AuthKey::Bot(bot) => (
                 "bot",
                 bot.address.to_string(),
                 device_fingerprint(
-                    &SigningKeyPair::from_private_string(&bot.signing_key)?.public_key(),
+                    SigningKeyPair::from_private_string(&bot.signing_key)?.public_key(),
                 ),
             ),
             AuthKey::Host(host) => (
                 "host",
                 host.address.to_string(),
-                device_fingerprint(&host.host_key.public_key()),
+                device_fingerprint(host.host_key.public_key()),
             ),
         };
         return Ok(KeyFileInspection {
@@ -245,7 +245,7 @@ impl Index {
     // Data follows in inventory order so no archive contents cross the UI bridge.
     fn write(&self, dir: &Path, output: &mut File, password: String) -> CoreResult<()> {
         let index = SocialboxFile::of(BACKUP_MIME, vec![], self)?
-            .to_bytes(&[FileKey::Password(password.into())])?;
+            .to_bytes(&[FileKey::Password(password)])?;
         if index.len() > MAX_INDEX {
             return Err(err("Backup inventory is too large."));
         }
@@ -295,7 +295,7 @@ fn unpack(input: &mut File, parent: &Path, password: String) -> CoreResult<Check
     if !key_file_is_locked(&data)? {
         return Err(err("The backup inventory is not sealed."));
     }
-    let key = FileKey::Password(password.clone().into());
+    let key = FileKey::Password(password.clone());
     let index: Index = SocialboxFile::from_bytes(&data, Some(&key))
         .map_err(|_| err("Wrong passphrase or damaged backup."))?
         .require(BACKUP_MIME)?
@@ -388,8 +388,13 @@ impl CheckedBackup {
         let mut count = 0;
         let pass = self.identity.is_none().then_some(password.as_str());
         for name in &self.names {
-            let mut direct =
-                (name == stream::DIRECT).then(|| account.inner.keeper.restored.blocking_lock());
+            let mut direct = (name == stream::DIRECT).then(|| {
+                if tokio::runtime::Handle::try_current().is_ok() {
+                    tokio::task::block_in_place(|| account.inner.keeper.restored.blocking_lock())
+                } else {
+                    account.inner.keeper.restored.blocking_lock()
+                }
+            });
             let imported = history.import(name, self.staging.path(), pass)?;
             if let Some(restored) = direct.as_mut() {
                 **restored = false;
@@ -458,9 +463,10 @@ impl Account {
                 .ok_or_else(|| err("Local history is not open for this session."))?;
             let source = Path::new(source_dir.trim());
             let pass = (!password.is_empty()).then_some(password.as_str());
-            let imported = if name.trim() == stream::DIRECT {
+            let trimmed = name.trim();
+            let imported = if trimmed == stream::DIRECT {
                 let mut restored = inner.keeper.restored.lock().await;
-                let count = history.import(name.trim(), source, pass)?;
+                let count = history.import(trimmed, source, pass)?;
                 *restored = false;
                 inner
                     .keeper
@@ -468,7 +474,13 @@ impl Account {
                     .publish("direct", stream::DIRECT.into(), count as i64, false);
                 count
             } else {
-                history.import(name.trim(), source, pass)?
+                let count = history.import(trimmed, source, pass)?;
+                let kind = super::classify_stream(trimmed);
+                inner
+                    .keeper
+                    .hub
+                    .publish(kind, trimmed.to_owned(), count as i64, false);
+                count
             };
             Ok(imported as u32)
         })
@@ -489,7 +501,12 @@ impl Account {
                 .prefix(".partial-")
                 .tempdir_in(parent)?;
             let index = snapshot(&inner, staging.path(), password)?;
-            let name = staging.path().file_name().unwrap().to_string_lossy();
+            let name = staging
+                .path()
+                .file_name()
+                .ok_or_else(|| err("Could not create backup directory."))?
+                .to_string_lossy()
+                .into_owned();
             let target = parent.join(format!("backup-{}", name.trim_start_matches(".partial-")));
             let summary = index.summary(&target);
             let manifest = serde_json::json!({
@@ -503,6 +520,7 @@ impl Account {
                 manifest.to_string(),
             )?;
             fs::rename(staging.path(), &target)?;
+            let _ = staging.keep();
             Ok(summary)
         })
         .await
@@ -516,7 +534,9 @@ impl Account {
         let target = Path::new(&path);
         let parent = target
             .parent()
-            .ok_or_else(|| err("Choose a backup location."))?;
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        fs::create_dir_all(parent)?;
         let staging = tempfile::tempdir_in(parent)?;
         let index = snapshot(&self.inner, staging.path(), password.clone())?;
         let mut output = tempfile::NamedTempFile::new_in(parent)?;

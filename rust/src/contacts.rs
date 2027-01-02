@@ -1,5 +1,5 @@
 use super::{Account, CoreResult, PeerAddress, Uuid, check_size, device_fingerprint, err, on_rt};
-use rsocialbox::{client::ContactGroup, objects::ContactLink};
+use rsocialbox::{client::ContactGroup, error::VerificationReason, objects::ContactLink};
 
 #[derive(uniffi::Record)]
 pub struct ContactList {
@@ -227,7 +227,7 @@ impl Account {
                 .await?
                 .ok_or_else(|| err("Contact not found"))?;
             let gone = contact.is_gone();
-            let replaced = contacts.is_replaced(&peer).await.unwrap_or(false);
+            let mut replaced = contacts.is_replaced(&peer).await.unwrap_or(false);
             let deleted = contacts.is_deleted(&peer).await.unwrap_or(false);
             let mut key_changed = contacts.is_key_changed(&peer).await.unwrap_or(false);
             let mut fingerprint = contact
@@ -250,20 +250,28 @@ impl Account {
                             .filter(|s| s.compromised)
                             .count() as u32;
                         if let Some(key) = state.account_key() {
-                            let resolved_fp = device_fingerprint(key);
-                            if contact
-                                .account_key
-                                .as_ref()
-                                .is_some_and(|pinned| pinned != key)
-                            {
-                                key_changed = true;
-                                new_fingerprint = resolved_fp;
-                            } else {
-                                fingerprint = resolved_fp;
-                            }
+                            // A verified account key rotation already updated the pinned contact.
+                            fingerprint = device_fingerprint(key);
                         }
                     }
                     Err(e) => {
+                        if let rsocialbox::Error::Verification { reason, .. } = &e {
+                            match reason {
+                                VerificationReason::AccountReplaced => replaced = true,
+                                VerificationReason::KeyChanged => key_changed = true,
+                                _ => {}
+                            }
+                            if replaced || key_changed {
+                                if let Ok(unpinned) = client.resolve_account_state(&peer).await {
+                                    if let Some(key) = unpinned.account_key() {
+                                        new_fingerprint = device_fingerprint(key);
+                                    }
+                                }
+                            }
+                        }
+                        if contacts.is_replaced(&peer).await.unwrap_or(false) {
+                            replaced = true;
+                        }
                         if conflict.is_empty() {
                             conflict = e.to_string();
                         }
@@ -311,13 +319,7 @@ impl Account {
         let client = self.inner.client.clone();
         on_rt(async move {
             let peer = PeerAddress::parse(&address)?;
-            let contacts = client.contacts();
-            if contacts.is_replaced(&peer).await.unwrap_or(false) {
-                contacts.replace(&peer).await?;
-            } else {
-                let state = client.resolve_account_state(&peer).await?;
-                contacts.pin(&state).await?;
-            }
+            client.contacts().replace(&peer).await?;
             Ok(())
         })
         .await

@@ -54,7 +54,7 @@ impl Account {
             let changed = if !original.present {
                 client.add_information_field(key, value.trim(), Some(desired)).await?
             } else if audience != original.visibility {
-                if original.value != value {
+                if original.value.trim() != value.trim() {
                     return Err(err("Save the audience separately from the value."));
                 }
                 client.update_information_privacy(key, desired).await?

@@ -225,24 +225,29 @@ impl Account {
                 let cc = recipients(&letter.cc, &mut seen)?;
                 let bcc = recipients(&letter.bcc, &mut seen)?;
                 let mut files = Vec::new();
+                let staging_parent = inner
+                    .client
+                    .history()
+                    .map(|h| h.directory().join("tmp"))
+                    .unwrap_or_else(std::env::temp_dir);
+                let _ = std::fs::create_dir_all(&staging_parent);
                 for a in original.attachments {
                     if a.is_at(me) {
                         files.push(a);
                     } else {
-                        let tmp = std::env::temp_dir()
-                            .join(format!("socialapp-fwd-{}.bin", Uuid::new_v4()));
-                        let copied = async {
-                            inner.client.files().download(&a, &tmp).await?;
-                            let uploaded = inner
-                                .client
-                                .files()
-                                .upload(&tmp, &a.name, &a.content_type, None)
-                                .await?;
-                            Ok::<_, rsocialbox::Error>(uploaded.reference)
-                        }
-                        .await;
-                        let _ = std::fs::remove_file(&tmp);
-                        files.push(copied?);
+                        let tmp = tempfile::Builder::new()
+                            .prefix("socialapp-fwd-")
+                            .suffix(".bin")
+                            .tempfile_in(&staging_parent)?;
+                        let tmp_path = tmp.path().to_path_buf();
+                        inner.client.files().download(&a, &tmp_path).await?;
+                        let uploaded = inner
+                            .client
+                            .files()
+                            .upload(&tmp_path, &a.name, &a.content_type, None)
+                            .await?;
+                        drop(tmp);
+                        files.push(uploaded.reference);
                     }
                 }
                 files.extend(inner.resolve_file_refs(&letter.files).await?);
@@ -265,6 +270,27 @@ impl Account {
                 let me = inner.client.address().ok_or_else(|| err("Sign in again."))?;
                 let mut reply =
                     MailDraft::reply_to(&original.message, me, true, Some("Re: "), &letter.body);
+                if !letter.to.trim().is_empty()
+                    || !letter.cc.trim().is_empty()
+                    || !letter.bcc.trim().is_empty()
+                {
+                    let mut seen = Vec::new();
+                    let to = recipients(&letter.to, &mut seen)?;
+                    let cc = recipients(&letter.cc, &mut seen)?;
+                    let bcc = recipients(&letter.bcc, &mut seen)?;
+                    if !to.is_empty() {
+                        reply.to = to;
+                    }
+                    if !cc.is_empty() {
+                        reply.cc = cc;
+                    }
+                    if !bcc.is_empty() {
+                        reply.bcc = bcc;
+                    }
+                }
+                if !letter.subject.trim().is_empty() {
+                    reply.subject = Some(letter.subject.trim().to_owned());
+                }
                 reply.read_receipt = letter.request_receipt;
                 let extra = inner.resolve_file_refs(&letter.files).await?;
                 if !extra.is_empty() {
@@ -641,19 +667,21 @@ impl Account {
         let client = self.inner.client.clone();
         on_rt(async move {
             let field = RuleField::from_name(rule.field.trim().to_ascii_lowercase().as_str())
-                .unwrap_or(RuleField::Subject);
+                .ok_or_else(|| err("Unknown mail rule field"))?;
             let folder_uuid = if rule.folder_id.trim().is_empty() {
                 None
             } else {
                 Some(Uuid::parse_str(rule.folder_id.trim())?)
             };
+            let trimmed_name = rule.name.trim().to_owned();
+            let trimmed_value = rule.value.trim().to_owned();
             let native = MailRule {
                 rule_uuid: if rule.id.trim().is_empty() {
                     Uuid::new_v4()
                 } else {
                     Uuid::parse_str(rule.id.trim())?
                 },
-                name: rule.name.trim().to_owned(),
+                name: trimmed_name.clone(),
                 position: rule.position,
                 enabled: rule.enabled,
                 matching: if rule.match_all {
@@ -663,7 +691,7 @@ impl Account {
                 },
                 conditions: vec![RuleCondition {
                     field,
-                    value: rule.value.trim().to_owned(),
+                    value: trimmed_value.clone(),
                 }],
                 folder_uuid,
                 labels: rule.labels.clone(),
@@ -673,6 +701,10 @@ impl Account {
             client.inbox().save_rule(&native).await?;
             Ok(MailRuleItem {
                 id: native.rule_uuid.to_string(),
+                name: trimmed_name,
+                field: field.name().to_owned(),
+                value: trimmed_value,
+                folder_id: folder_uuid.map(|u| u.to_string()).unwrap_or_default(),
                 ..rule
             })
         })

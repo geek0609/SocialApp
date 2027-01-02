@@ -54,7 +54,7 @@ pub(super) fn open(input: &mut File, parent: &Path, password: String) -> CoreRes
             "A sealed SocialDesktop archive and its passphrase are required.",
         ));
     }
-    let key = FileKey::Password(password.clone().into());
+    let key = FileKey::Password(password.clone());
     let file = SocialboxFile::from_bytes(&bytes, Some(&key))
         .map_err(|_| err("Wrong passphrase or damaged SocialDesktop archive."))?
         .require(MIME)?;
@@ -99,7 +99,10 @@ pub(super) fn open(input: &mut File, parent: &Path, password: String) -> CoreRes
         for number in 1..=count as u32 {
             // Derive local paths from the SDK, never from container-supplied paths.
             let path = ArchiveSet::part_path(staging.path(), &base, number);
-            let part = path.file_name().unwrap().to_string_lossy();
+            let part = path
+                .file_name()
+                .ok_or_else(|| err("Invalid archive part filename."))?
+                .to_string_lossy();
             if !remaining.remove(part.as_ref()) {
                 return Err(err("Missing or incorrectly named archive part."));
             }
@@ -138,8 +141,14 @@ impl Account {
         let inner = self.inner.clone();
         super::on_rt(async move {
             let target = Path::new(&path);
-            let parent = target.parent().ok_or_else(|| err("Choose a backup location."))?;
+            let parent = target
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."));
+            fs::create_dir_all(parent)?;
             let history = inner.client.history().ok_or_else(|| err("Local history is not open."))?;
+            let private_root = history.directory().join("tmp");
+            fs::create_dir_all(&private_root)?;
             let entries = archive_list(&history)?;
             let identity = inner.export_identity_file(key, key_password, String::new()).await?;
             let mut budget = LIMIT.checked_sub(identity.len()).ok_or_else(|| err(TOO_LARGE))?;
@@ -150,13 +159,17 @@ impl Account {
                 archives: Vec::new(),
             };
             for item in entries {
-                let temp = private_staging(parent)?;
+                let temp = private_staging(&private_root)?;
                 let base = history.export(&item.name, temp.path(), None, false)?;
                 let mut parts = Vec::new();
                 for number in 1.. {
                     let path = ArchiveSet::part_path(temp.path(), &base, number);
                     if number > 1 && !path.try_exists()? { break; }
-                    let part = path.file_name().unwrap().to_string_lossy().into_owned();
+                    let part = path
+                        .file_name()
+                        .ok_or_else(|| err("Invalid archive part filename."))?
+                        .to_string_lossy()
+                        .into_owned();
                     let data = read_bounded(&mut File::open(&path)?, budget)?;
                     budget -= data.len();
                     blobs.push(FileBlob {
@@ -168,7 +181,7 @@ impl Account {
             }
             let mut file = SocialboxFile::of(MIME, vec![], &inventory)?;
             file.blobs = blobs;
-            let sealed = file.to_bytes(&[FileKey::Password(password.into())])?;
+            let sealed = file.to_bytes(&[FileKey::Password(password)])?;
             if sealed.len() > LIMIT { return Err(err(TOO_LARGE)); }
             let mut out = tempfile::NamedTempFile::new_in(parent)?;
             out.write_all(&sealed)?;

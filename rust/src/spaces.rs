@@ -1,7 +1,7 @@
 use super::{
-    Account, CoreResult, PeerAddress, SpaceAddress, SpaceSummary, Uuid, err, on_rt,
+    Account, CoreResult, PeerAddress, SpaceAddress, SpaceSummary, Uuid, check_size, err, on_rt,
 };
-use rsocialbox::client::{BoardChange, ChatChange};
+use rsocialbox::client::{BoardChange, ChatChange, SpaceMethods};
 use rsocialbox::objects::{
     BoardContent, BoardEntryType, BoardSettings, ChatEntryType, ChatSettings, SpaceJoin,
     SpaceMembership, SpacePermission, SpacePosting, SpacePropertyName, SpaceRole,
@@ -44,13 +44,14 @@ pub struct SpaceRoleInfo {
     pub join_requests: Vec<SpaceJoinRequestItem>,
 }
 
-fn parse_role(role: &str) -> SpaceRole {
+fn parse_role(role: &str) -> CoreResult<SpaceRole> {
     match role.trim().to_ascii_lowercase().as_str() {
-        "owner" => SpaceRole::Owner,
-        "admin" | "moderator" => SpaceRole::Admin,
-        "member" => SpaceRole::Member,
-        "banned" => SpaceRole::Banned,
-        _ => SpaceRole::Visitor,
+        "owner" => Ok(SpaceRole::Owner),
+        "admin" | "moderator" => Ok(SpaceRole::Admin),
+        "member" => Ok(SpaceRole::Member),
+        "banned" => Ok(SpaceRole::Banned),
+        "visitor" => Ok(SpaceRole::Visitor),
+        _ => Err(err("Unknown space role")),
     }
 }
 
@@ -302,16 +303,23 @@ impl Account {
         on_rt(async move {
             let space = SpaceAddress::parse(&address)?;
             let target = PeerAddress::parse(peer.trim())?;
-            let parsed_role = parse_role(&role);
+            let parsed_role = parse_role(&role)?;
             let perms = if parsed_role == SpaceRole::Admin {
                 default_admin_permissions()
             } else {
                 Vec::new()
             };
-            client
-                .chats()
-                .invite(&space, &target, Some(parsed_role), perms)
-                .await?;
+            if space.is_private() {
+                client
+                    .chats()
+                    .invite_private(&space, &target, Some(parsed_role), perms)
+                    .await?;
+            } else {
+                client
+                    .chats()
+                    .invite(&space, &target, Some(parsed_role), perms)
+                    .await?;
+            }
             Ok(())
         })
         .await
@@ -339,10 +347,17 @@ impl Account {
             let space = SpaceAddress::parse(&address)?;
             let target = PeerAddress::parse(peer.trim())?;
             if approve {
-                client
-                    .chats()
-                    .invite(&space, &target, Some(SpaceRole::Member), vec![])
-                    .await?;
+                if space.is_private() {
+                    client
+                        .chats()
+                        .invite_private(&space, &target, Some(SpaceRole::Member), vec![])
+                        .await?;
+                } else {
+                    client
+                        .chats()
+                        .invite(&space, &target, Some(SpaceRole::Member), vec![])
+                        .await?;
+                }
             }
             let _ = client.chats().delete_request(&space, &target).await;
             Ok(())
@@ -360,18 +375,20 @@ impl Account {
         on_rt(async move {
             let space = SpaceAddress::parse(&address)?;
             let target = PeerAddress::parse(peer.trim())?;
-            let parsed = parse_role(&role);
-            let change = if parsed == SpaceRole::Owner {
-                ChatChange::of(ChatEntryType::Transfer, Some(&target))
+            let parsed = parse_role(&role)?;
+            if parsed == SpaceRole::Owner {
+                client.chats().transfer(&space, &target).await?;
             } else {
-                let mut ch = ChatChange::of(ChatEntryType::Role, Some(&target));
-                ch.role = Some(parsed);
-                if parsed == SpaceRole::Admin {
-                    ch.permissions = default_admin_permissions();
-                }
-                ch
-            };
-            client.chats().append(&space, change).await?;
+                let perms = if parsed == SpaceRole::Admin {
+                    default_admin_permissions()
+                } else {
+                    Vec::new()
+                };
+                client
+                    .chats()
+                    .set_role(&space, &target, parsed, perms)
+                    .await?;
+            }
             Ok(())
         })
         .await
@@ -387,17 +404,13 @@ impl Account {
         on_rt(async move {
             let space = SpaceAddress::parse(&address)?;
             let target = PeerAddress::parse(peer.trim())?;
-            let kind = match action.trim().to_ascii_lowercase().as_str() {
-                "ban" => ChatEntryType::Ban,
-                "unban" => ChatEntryType::Unban,
-                "mute" => ChatEntryType::Mute,
-                "unmute" => ChatEntryType::Unmute,
+            match action.trim().to_ascii_lowercase().as_str() {
+                "ban" => client.chats().ban(&space, &target, 0).await?,
+                "unban" => client.chats().unban(&space, &target).await?,
+                "mute" => client.chats().mute(&space, &target, 0).await?,
+                "unmute" => client.chats().unmute(&space, &target).await?,
                 _ => return Err(err("Unknown moderation action")),
             };
-            client
-                .chats()
-                .append(&space, ChatChange::of(kind, Some(&target)))
-                .await?;
             Ok(())
         })
         .await
@@ -450,6 +463,7 @@ impl Account {
             let space = SpaceAddress::parse(&address)?;
             match bytes {
                 Some(data) if !data.is_empty() => {
+                    check_size(data.len())?;
                     client.chats().set_picture(&space, &data).await?;
                 }
                 _ => {
@@ -477,7 +491,7 @@ impl Account {
             } else {
                 domain.trim().to_owned()
             };
-            let addr = if private_space {
+            let (addr, count) = if private_space {
                 let settings = BoardSettings::new(
                     title.trim(),
                     desc,
@@ -488,20 +502,20 @@ impl Account {
                     true,
                     false,
                 );
-                client.boards().create_private(&host, settings).await?.to_string()
+                (client.boards().create_private(&host, settings).await?.to_string(), 0)
             } else {
                 let space = SpaceAddress::board(slug.trim(), &host)?;
                 let info = client
                     .boards()
                     .create_at(&space, BoardSettings::community(title.trim(), desc))
                     .await?;
-                info.board.to_string()
+                (info.board.to_string(), info.posts)
             };
             Ok(SpaceSummary {
                 address: addr,
                 title: title.trim().to_owned(),
                 description: description.trim().to_owned(),
-                count: 1,
+                count,
                 is_group: false,
             })
         })
@@ -587,17 +601,17 @@ impl Account {
         on_rt(async move {
             let space = SpaceAddress::parse(&address)?;
             let target = PeerAddress::parse(peer.trim())?;
-            let parsed = parse_role(&role);
+            let parsed = parse_role(&role)?;
             let perms = if parsed == SpaceRole::Admin {
                 default_admin_permissions()
             } else {
                 Vec::new()
             };
             if space.is_private() {
-                let mut change = BoardChange::of(BoardEntryType::Invite, Some(&target));
-                change.role = Some(parsed);
-                change.permissions = perms;
-                client.boards().append_private(&space, change).await?;
+                client
+                    .boards()
+                    .invite_private(&space, &target, Some(parsed), perms)
+                    .await?;
             } else {
                 client.boards().invite(&space, &target, perms).await?;
             }
@@ -636,21 +650,19 @@ impl Account {
         on_rt(async move {
             let space = SpaceAddress::parse(&address)?;
             let target = PeerAddress::parse(peer.trim())?;
-            let parsed = parse_role(&role);
-            let change = if parsed == SpaceRole::Owner {
-                BoardChange::of(BoardEntryType::Transfer, Some(&target))
+            let parsed = parse_role(&role)?;
+            if parsed == SpaceRole::Owner {
+                client.boards().transfer(&space, &target).await?;
             } else {
-                let mut ch = BoardChange::of(BoardEntryType::Role, Some(&target));
-                ch.role = Some(parsed);
-                if parsed == SpaceRole::Admin {
-                    ch.permissions = default_admin_permissions();
-                }
-                ch
-            };
-            if space.is_private() {
-                client.boards().append_private(&space, change).await?;
-            } else {
-                client.boards().append(&space, change).await?;
+                let perms = if parsed == SpaceRole::Admin {
+                    default_admin_permissions()
+                } else {
+                    Vec::new()
+                };
+                client
+                    .boards()
+                    .set_role(&space, &target, parsed, perms)
+                    .await?;
             }
             Ok(())
         })
@@ -667,19 +679,13 @@ impl Account {
         on_rt(async move {
             let space = SpaceAddress::parse(&address)?;
             let target = PeerAddress::parse(peer.trim())?;
-            let kind = match action.trim().to_ascii_lowercase().as_str() {
-                "ban" => BoardEntryType::Ban,
-                "unban" => BoardEntryType::Unban,
-                "mute" => BoardEntryType::Mute,
-                "unmute" => BoardEntryType::Unmute,
+            match action.trim().to_ascii_lowercase().as_str() {
+                "ban" => client.boards().ban(&space, &target, 0).await?,
+                "unban" => client.boards().unban(&space, &target).await?,
+                "mute" => client.boards().mute(&space, &target, 0).await?,
+                "unmute" => client.boards().unmute(&space, &target).await?,
                 _ => return Err(err("Unknown moderation action")),
             };
-            let change = BoardChange::of(kind, Some(&target));
-            if space.is_private() {
-                client.boards().append_private(&space, change).await?;
-            } else {
-                client.boards().append(&space, change).await?;
-            }
             Ok(())
         })
         .await
@@ -822,6 +828,7 @@ impl Account {
             let space = SpaceAddress::parse(&address)?;
             match bytes {
                 Some(data) if !data.is_empty() => {
+                    check_size(data.len())?;
                     client.boards().set_picture(&space, &data).await?;
                 }
                 _ => {

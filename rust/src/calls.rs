@@ -56,8 +56,20 @@ fn parse_signal_type(kind: &str) -> CoreResult<P2pSignalType> {
         "candidate" => Ok(P2pSignalType::Candidate),
         "heartbeat" => Ok(P2pSignalType::Heartbeat),
         "media" => Ok(P2pSignalType::Media),
+        "renegotiate" => Ok(P2pSignalType::Renegotiate),
         _ => Err(err("Unknown call signal type")),
     }
+}
+
+fn is_terminal_signal(kind: P2pSignalType) -> bool {
+    matches!(
+        kind,
+        P2pSignalType::Cancel
+            | P2pSignalType::Decline
+            | P2pSignalType::Busy
+            | P2pSignalType::Leave
+            | P2pSignalType::Hangup
+    )
 }
 
 #[uniffi::export]
@@ -134,15 +146,19 @@ impl Account {
                     _ => {}
                 }
             }
+            let call_uuid = Uuid::parse_str(call_id.trim())?;
             client
                 .p2p()
                 .signal_direct(
                     &Uuid::parse_str(chat_id.trim())?,
-                    Uuid::parse_str(call_id.trim())?,
+                    call_uuid,
                     sig_kind,
                     payload,
                 )
                 .await?;
+            if is_terminal_signal(sig_kind) {
+                client.p2p().end_call(&call_uuid);
+            }
             Ok(())
         })
         .await
@@ -168,7 +184,7 @@ impl Account {
                 direct_slots: 8,
                 forward_slots: 0,
             });
-            let settings = starting.then(|| P2pCallSettings {
+            let settings = starting.then_some(P2pCallSettings {
                 title: None,
                 video: Some(P2pPolicy::Everyone),
                 screen: Some(P2pPolicy::Everyone),
@@ -193,10 +209,14 @@ impl Account {
         on_rt(async move {
             let space = SpaceAddress::parse(space_address.trim())?;
             let sig_kind = parse_signal_type(&kind)?;
+            let call_uuid = Uuid::parse_str(call_id.trim())?;
             client
                 .p2p()
-                .signal_group(&space, Uuid::parse_str(call_id.trim())?, sig_kind, P2pPayload::default())
+                .signal_group(&space, call_uuid, sig_kind, P2pPayload::default())
                 .await?;
+            if is_terminal_signal(sig_kind) {
+                client.p2p().end_call(&call_uuid);
+            }
             Ok(())
         })
         .await
@@ -252,18 +272,20 @@ impl Account {
                 "failed" => P2pCallOutcome::Failed,
                 _ => P2pCallOutcome::Unknown,
             };
+            let call_uuid = Uuid::parse_str(call_id.trim())?;
             client
                 .chats()
                 .record_direct_call(
                     &Uuid::parse_str(chat_id.trim())?,
                     ChatCall {
-                        call_uuid: Uuid::parse_str(call_id.trim())?,
+                        call_uuid,
                         media: parse_media(&media),
                         outcome: Some(out),
-                        duration: duration_secs.saturating_mul(1000),
+                        duration: duration_secs.max(0).saturating_mul(1000),
                     },
                 )
                 .await?;
+            client.p2p().end_call(&call_uuid);
             Ok(())
         })
         .await

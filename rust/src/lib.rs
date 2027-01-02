@@ -746,9 +746,17 @@ async fn keep_streams(
             while let Some(update) = updates.next().await {
                 match update {
                     StreamUpdate::Page(page) => {
+                        if page.signal.is_some()
+                            && client.chats().accept_signal(&page).await.is_some()
+                        {
+                            let kind = classify_stream(&page.stream);
+                            hub.publish(kind, page.stream.clone(), page.cursor, false);
+                        }
                         let kind = classify_stream(&page.stream);
                         if page.stream == stream::DIRECT {
-                            let _ = client.chats().sync_direct().await;
+                            if let Ok(_guard) = restore_direct(&client, &restored).await {
+                                let _ = client.chats().sync_direct().await;
+                            }
                         } else if page.stream == stream::ALERTS {
                             let _ = client.notifications().open_alerts(&page).await;
                         }
@@ -879,7 +887,13 @@ fn remember_ref(
         reference.file_uuid,
         hex(&rsocialbox::crypto::hash(&covered)[..16])
     );
-    locked(refs).insert(id.clone(), reference.clone());
+    let mut map = locked(refs);
+    if map.len() >= 4096 && !map.contains_key(&id) {
+        if let Some(evict) = map.keys().next().cloned() {
+            map.remove(&evict);
+        }
+    }
+    map.insert(id.clone(), reference.clone());
     id
 }
 
@@ -1685,7 +1699,11 @@ pub fn choose_file(title: String, save_as: Option<String>, window: i64) -> CoreR
         }
         let path = match save_as {
             Some(name) => {
-                if let Some((_, extension)) = name.rsplit_once('.') {
+                if let Some(extension) = Path::new(&name)
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .filter(|e| !e.is_empty())
+                {
                     dialog = dialog.add_filter(format!("{extension} file"), &[extension]);
                 }
                 dialog.add_filter("All files", &["*"]).set_file_name(name).save_file()
@@ -1791,7 +1809,7 @@ pub async fn probe_server(
             .and_then(|h| {
                 h.information
                     .iter()
-                    .find(|f| format!("{:?}", f.name).eq_ignore_ascii_case("description"))
+                    .find(|f| f.name == rsocialbox::objects::InformationFieldName::Biography)
                     .map(|f| f.value.clone())
             })
             .unwrap_or_default();
@@ -1821,7 +1839,7 @@ pub async fn sign_in(
     questions: Arc<dyn Questions>,
 ) -> CoreResult<Arc<Account>> {
     on_rt(async move {
-        let file_key = (!password.is_empty()).then(|| rsocialbox::files::FileKey::Password(password.clone().into()));
+        let file_key = (!password.is_empty()).then(|| rsocialbox::files::FileKey::Password(password.clone()));
         let auth = rsocialbox::files::AuthKey::from_bytes_with(&key, file_key.as_ref()).map_err(|e| match e {
             rsocialbox::Error::Cryptography(_) if password.is_empty() => {
                 err("This key file is locked. Enter its passphrase.")
@@ -1852,6 +1870,8 @@ pub async fn sign_in(
         };
         let client = builder.connect().await?;
         if !client.session_info().is_some_and(|s| s.authenticated) {
+            let _ = client.close_session().await;
+            client.close();
             return Err(err("Authentication did not complete."));
         }
         attach_new(client, &directory, lock).await
@@ -1916,6 +1936,8 @@ pub async fn complete_registration(
             .connect()
             .await?;
         if !client.session_info().is_some_and(|s| s.authenticated) {
+            let _ = client.close_session().await;
+            client.close();
             return Err(err("Registration did not complete."));
         }
         attach_new(client, &directory, lock).await
@@ -2017,6 +2039,7 @@ pub async fn open_kept_history(
         let resolver = build_resolver(&directory, &prefs.dns_server, &dns_mocks)?;
         let history_dir = history_directory(&directory, &address);
         let client = SocialboxClient::open_kept(identity, &history_dir, Some(resolver)).await?;
+        client.set_proxy_remote(prefs.proxy_remote);
         attach_existing_history(client, lock).await
     })
     .await
@@ -2044,6 +2067,7 @@ pub async fn probe_https(
 
 #[uniffi::export]
 pub fn inspect_portable_file(bytes: Vec<u8>, password: String) -> CoreResult<PortablePreview> {
+    check_size(bytes.len())?;
     let file = PortableFile::read(&bytes, (!password.is_empty()).then_some(password.as_str()))?;
     let valid = file.check();
     let status = if valid {
@@ -2135,20 +2159,24 @@ impl PendingDeviceLink {
             let mut builder = SocialboxClient::builder()
                 .resolver(resolver)
                 .client("SocialApp", env!("CARGO_PKG_VERSION"))
+                .timeout(timeout_duration(prefs.timeout_secs))
+                .proxy_remote(prefs.proxy_remote)
                 .linked(linked);
             let transports = parse_transports(&prefs.transport);
             if !transports.is_empty() {
                 builder = builder.transports(transports);
             }
-            if prefs.timeout_secs > 0 {
-                builder = builder.timeout(Duration::from_secs(u64::from(prefs.timeout_secs)));
-            }
             let client = builder.connect().await?;
-            client.set_proxy_remote(prefs.proxy_remote);
             let handler = SessionChallenges::new(&address, questions);
             if let Err(e) = client.complete_challenges(handler.as_ref()).await {
                 let _ = client.close_session().await;
+                client.close();
                 return Err(e.into());
+            }
+            if !client.session_info().is_some_and(|s| s.authenticated) {
+                let _ = client.close_session().await;
+                client.close();
+                return Err(err("Device linking did not complete authentication."));
             }
             let account = attach_new(client, &directory, lock).await?;
             // Request missing history from existing devices immediately after linking.
@@ -2438,7 +2466,7 @@ impl Account {
                 .map(|m| m.values().map(|v| v.len()).sum::<usize>())
                 .unwrap_or(0);
             let erase_at = client.erase_status().await.ok().flatten();
-            let session_lifetime_secs = client.session_lifetime().await.unwrap_or(0);
+            let session_lifetime_secs = client.session_lifetime().await.map(|ms| ms / 1000).unwrap_or(0);
             let resolver = client.resolver();
             let host_key_changes = resolver
                 .changed_domains()
@@ -2533,12 +2561,17 @@ impl Account {
 
     pub async fn session_lifetime(&self) -> CoreResult<i64> {
         let client = self.inner.client.clone();
-        on_rt(async move { Ok(client.session_lifetime().await?) }).await
+        on_rt(async move { Ok(client.session_lifetime().await? / 1000) }).await
     }
 
     pub async fn set_session_lifetime(&self, seconds: i64) -> CoreResult<()> {
         let client = self.inner.client.clone();
-        on_rt(async move { Ok(client.set_session_lifetime(seconds).await?) }).await
+        on_rt(async move {
+            Ok(client
+                .set_session_lifetime(seconds.max(0).saturating_mul(1000))
+                .await?)
+        })
+        .await
     }
 
     pub async fn erase_status(&self) -> CoreResult<Option<i64>> {
@@ -3300,6 +3333,7 @@ impl AccountInner {
         bytes: Vec<u8>,
         password: String,
     ) -> CoreResult<PortablePreview> {
+        check_size(bytes.len())?;
         let file =
             PortableFile::read(&bytes, (!password.is_empty()).then_some(password.as_str()))?;
         self.verify_portable(&file).await
@@ -3893,6 +3927,46 @@ impl AccountInner {
     pub async fn group_details(&self, address: String) -> CoreResult<SpaceDetails> {
         let space = SpaceAddress::parse(&address)?;
         let chats = self.client.chats();
+        if space.is_private() {
+            let view = chats.read_private(&space).await?;
+            let settings = view.state.settings.as_ref();
+            let title = settings
+                .and_then(|s| s.title().map(str::to_owned))
+                .unwrap_or_else(|| address.clone());
+            let description = settings
+                .and_then(|s| s.description().map(str::to_owned))
+                .unwrap_or_default();
+            let mut members = Vec::new();
+            let mut seen = std::collections::BTreeSet::new();
+            if let Some(owner) = &view.state.membership.owner {
+                if seen.insert(owner.clone()) {
+                    members.push(owner.to_string());
+                }
+            }
+            for admin in view.state.membership.admins.keys() {
+                if seen.insert(admin.clone()) {
+                    members.push(admin.to_string());
+                }
+            }
+            for m in &view.state.membership.members {
+                if seen.insert(m.clone()) {
+                    members.push(m.to_string());
+                }
+            }
+            return Ok(SpaceDetails {
+                address,
+                title,
+                description,
+                owner: view
+                    .state
+                    .membership
+                    .owner
+                    .map(|o| o.to_string())
+                    .unwrap_or_default(),
+                members_count: members.len() as i64,
+                members,
+            });
+        }
         let info = chats.resolve(&space).await?;
         let members = chats
             .list_members(&space, 1)
@@ -4036,7 +4110,7 @@ impl AccountInner {
             };
             mail.list_entries_in(&folder_uuid).await?
         };
-        if !online || folder == "All" {
+        if !online || folder == "All" || folder == "Flagged" || label_filter.is_some() {
             list.extend(mail.list_kept_entries().await?);
         }
         if folder == "Flagged" {
@@ -4132,22 +4206,30 @@ impl AccountInner {
                 }
             })
             .collect();
-        let body_nodes = opened
+        let raw_text = opened
             .mail
             .as_ref()
-            .map(|m| {
+            .and_then(|m| m.text.as_deref())
+            .or_else(|| {
+                opened
+                    .message
+                    .content
+                    .get("note")
+                    .or_else(|| opened.message.content.get("text"))
+                    .and_then(|v| v.as_str())
+            });
+        let body_nodes = raw_text
+            .map(|text| {
                 flatten_markup(render_markup(
-                    m.text.as_deref(),
+                    Some(text),
                     TextFormat::Rich,
                     &shareables,
                     Some(&opened.message.from),
                 ))
             })
             .unwrap_or_default();
-        let body = opened
-            .mail
-            .as_ref()
-            .and_then(|m| markup_plain_text(m.text.as_deref(), TextFormat::Rich))
+        let body = raw_text
+            .and_then(|text| markup_plain_text(Some(text), TextFormat::Rich))
             .unwrap_or_default();
         let read_receipt_requested = opened.mail.as_ref().is_some_and(|m| m.read_receipt);
         let thread_id = opened
@@ -4370,7 +4452,7 @@ impl AccountInner {
             }
         };
         let target = Path::new(&target_path);
-        if let Some(parent) = target.parent() {
+        if let Some(parent) = target.parent().filter(|p| !p.as_os_str().is_empty()) {
             std::fs::create_dir_all(parent)?;
         }
         let mut last_err = None;
@@ -4396,7 +4478,7 @@ impl AccountInner {
 
     pub async fn list_folders(&self) -> CoreResult<Vec<FolderItem>> {
         let mut folders = self.client.files().list_folders().await?;
-        folders.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        folders.sort_by_key(|a| a.name.to_lowercase());
         Ok(folders
             .into_iter()
             .map(|f| FolderItem {
@@ -4649,6 +4731,28 @@ impl AccountInner {
         let mut out = Vec::with_capacity(subs.len());
         for s in subs {
             let addr = s.board.to_string();
+            if s.board.is_private() {
+                let view = boards.read_private(&s.board).await.ok();
+                let settings = view.as_ref().and_then(|v| v.state.settings.as_ref());
+                let title = settings
+                    .and_then(|st| st.title().map(str::to_owned))
+                    .unwrap_or_else(|| addr.clone());
+                let description = settings
+                    .and_then(|st| st.description().map(str::to_owned))
+                    .unwrap_or_default();
+                let count = view
+                    .as_ref()
+                    .map(|v| v.items.iter().filter(|i| i.depth == 0 && !i.deleted && !i.removed).count() as i64)
+                    .unwrap_or(0);
+                out.push(SpaceSummary {
+                    address: addr,
+                    title,
+                    description,
+                    count,
+                    is_group: false,
+                });
+                continue;
+            }
             let info = boards.resolve(&s.board).await.ok();
             let title = info
                 .as_ref()
@@ -5112,10 +5216,21 @@ impl AccountInner {
         let chats = self.client.chats();
         let notifications = self.client.notifications();
         if let Ok(space) = SpaceAddress::parse(trimmed) {
-            if let Ok(page) = chats.list_history(&space, None, 1).await {
-                if let Some(latest) = page.iter().map(|m| m.seq).max() {
-                    let _ = chats.mark_read(trimmed, latest).await;
-                }
+            let latest = if space.is_private() {
+                chats
+                    .read_private(&space)
+                    .await
+                    .ok()
+                    .and_then(|v| v.messages.iter().map(|m| m.seq).max())
+            } else {
+                chats
+                    .list_history(&space, None, 1)
+                    .await
+                    .ok()
+                    .and_then(|page| page.iter().map(|m| m.seq).max())
+            };
+            if let Some(seq) = latest {
+                let _ = chats.mark_read(trimmed, seq).await;
             }
             let matching_alerts: Vec<NotificationEntry> = notifications
                 .list_alerts()
@@ -5211,7 +5326,13 @@ impl AccountInner {
         let safety = crypto_safety_code(&req.identity_key.to_string());
         let fp = device_fingerprint(&req.identity_key);
         let domain = parsed.domain.clone();
-        locked(&self.pending_links).insert(trimmed.to_owned(), (parsed, req));
+        {
+            let mut map = locked(&self.pending_links);
+            if map.len() >= 64 && !map.contains_key(trimmed) {
+                map.clear();
+            }
+            map.insert(trimmed.to_owned(), (parsed, req));
+        }
         Ok(PendingLinkInspection {
             code: trimmed.to_owned(),
             domain,
@@ -5321,12 +5442,16 @@ impl AccountInner {
         if fingerprints.is_empty() {
             return Ok(Vec::new());
         }
-        let state = self.client.resolve_own_state().await?;
-        Ok(state
-            .active_sessions()
-            .filter(|s| fingerprints.contains(&device_fingerprint(&s.signing_key)))
-            .map(|s| s.signing_key.clone())
-            .collect())
+        let state = self.client.fetch_own_state().await?;
+        let mut out = Vec::new();
+        for fp in fingerprints {
+            let matched = state
+                .active_sessions()
+                .find(|s| device_fingerprint(&s.signing_key) == *fp)
+                .ok_or_else(|| err("One of the selected sessions is no longer active. Refresh and try again."))?;
+            out.push(matched.signing_key.clone());
+        }
+        Ok(out)
     }
 
     async fn finish_transition(
@@ -5347,14 +5472,21 @@ impl AccountInner {
         let pass = (!seal_password.is_empty()).then_some(seal_password.as_str());
         let identity_key = exported.export(pass)?;
 
-        // Release old history and directory locks before opening the transitioned account.
+        // Release old history, active transfers and directory locks before opening the transitioned account.
+        self.active_transfers.cancel("");
         self.keeper.stop().await;
         close_history(&self.client).await;
         self.client.close();
         self.keeper.release();
 
-        let lock = lock_account(&directory, &new_address).await?;
-        let account = attach(new_client.clone(), &directory, lock).await?;
+        let lock = match lock_account(&directory, &new_address).await {
+            Ok(lock) => lock,
+            Err(e) => {
+                new_client.close();
+                return Err(e);
+            }
+        };
+        let account = attach_new(new_client.clone(), &directory, lock).await?;
 
         // Reconcile sync state, contacts, relationships, active sessions, files and history on the transitioned account.
         let _ = new_client.sync().pull().await;
@@ -5402,7 +5534,11 @@ impl AccountInner {
             IdentityFile::from_bytes(&key, (!password.is_empty()).then_some(password.as_str()))
                 .map_err(|_| err("Check the account key file and its passphrase."))?;
         let revoke = self.resolve_revoke_keys(&revoke_fingerprints).await?;
-        let override_idx = override_from.and_then(|v| usize::try_from(v).ok());
+        let override_idx = match override_from {
+            Some(v) if v < 0 => return Err(err("Invalid recovery rollback sequence.")),
+            Some(v) => Some(usize::try_from(v).map_err(|_| err("Invalid recovery rollback sequence."))?),
+            None => None,
+        };
         let addr = self
             .client
             .address()
@@ -5445,7 +5581,11 @@ impl AccountInner {
             return Err(err("Choose an address on a different server."));
         }
         let revoke = self.resolve_revoke_keys(&revoke_fingerprints).await?;
-        let override_idx = override_from.and_then(|v| usize::try_from(v).ok());
+        let override_idx = match override_from {
+            Some(v) if v < 0 => return Err(err("Invalid recovery rollback sequence.")),
+            Some(v) => Some(usize::try_from(v).map_err(|_| err("Invalid recovery rollback sequence."))?),
+            None => None,
+        };
         let handler = SessionChallenges::new(&target, questions);
         let recovered = self
             .client
@@ -5493,16 +5633,18 @@ impl AccountInner {
         key: Vec<u8>,
         password: String,
         seal_password: String,
-        new_account_password: String,
+        current_account_password: String,
     ) -> CoreResult<Vec<u8>> {
         let current = self.load_matching_identity(&key, &password)?;
         let next = current.next();
         self.client.rotate_account_key(&current, &next).await?;
-        if !new_account_password.is_empty() {
+        // Key rotation is irreversible once accepted on the server; never discard `next`
+        // if password re-keying fails afterward.
+        if !current_account_password.is_empty() {
             let _ = self
                 .client
-                .renew_password(&new_account_password, &current)
-                .await?;
+                .renew_password(&current_account_password, &current)
+                .await;
         }
         let exported = self
             .client
@@ -5578,7 +5720,7 @@ fn voice_duration_ms(wave: &[u8]) -> CoreResult<i64> {
     const RATE: usize = 32_000;
     let bytes = wave.len().saturating_sub(44);
     if !(RATE / 4..=RATE * 120).contains(&bytes)
-        || bytes % 2 != 0
+        || !bytes.is_multiple_of(2)
         || &wave[..4] != b"RIFF"
         || wave[4..8] != ((bytes + 36) as u32).to_le_bytes()
         || &wave[8..16] != b"WAVEfmt "

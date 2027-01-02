@@ -1,6 +1,6 @@
 use super::{Account, CoreResult, PeerAddress, SpaceAddress, Uuid, err, on_rt};
 use rsocialbox::objects::{
-    HostKeyFingerprint, InformationFieldName, ManagementPermission, StandingStatus,
+    ChatContent, HostKeyFingerprint, InformationFieldName, ManagementPermission, StandingStatus,
 };
 
 #[derive(uniffi::Record)]
@@ -100,31 +100,63 @@ impl Account {
         on_rt(async move {
             let target_uuid = Uuid::parse_str(message_id.trim())?;
             let chats = inner.client.chats();
-            let views = if let Ok(uuid) = Uuid::parse_str(chat_id.trim()) {
+            let view = if let Ok(uuid) = Uuid::parse_str(chat_id.trim()) {
+                let _ = inner.sync_direct().await;
                 chats
                     .direct(&uuid)
                     .await?
                     .ok_or_else(|| err("Chat not found"))?
                     .messages
+                    .into_iter()
+                    .find(|m| {
+                        m.message
+                            .as_ref()
+                            .is_some_and(|msg| msg.message_uuid == target_uuid)
+                    })
+                    .ok_or_else(|| err("Message not found"))?
             } else {
-                chats
-                    .list_history(&SpaceAddress::parse(chat_id.trim())?, None, 200)
-                    .await?
+                let space = SpaceAddress::parse(chat_id.trim())?;
+                if space.is_private() {
+                    chats
+                        .read_private(&space)
+                        .await?
+                        .messages
+                        .into_iter()
+                        .find(|m| {
+                            m.message
+                                .as_ref()
+                                .is_some_and(|msg| msg.message_uuid == target_uuid)
+                        })
+                        .ok_or_else(|| err("Message not found"))?
+                } else {
+                    chats
+                        .get_messages(&space, &[target_uuid])
+                        .await?
+                        .into_iter()
+                        .next()
+                        .ok_or_else(|| err("Message not found"))?
+                }
             };
-            let source = views
-                .into_iter()
-                .find(|m| {
-                    m.message
-                        .as_ref()
-                        .is_some_and(|msg| msg.message_uuid == target_uuid)
-                })
-                .and_then(|m| m.message)
+            let source = view
+                .edit
+                .as_ref()
+                .or(view.message.as_ref())
                 .ok_or_else(|| err("Message not found"))?;
+            let encoded_content = view
+                .content
+                .as_ref()
+                .map(|c| ChatContent::encode(Some(c)))
+                .transpose()?;
             let note_opt = (!note.trim().is_empty()).then_some(note.trim());
             inner
                 .client
                 .reports()
-                .report_message(&source, None, reason.trim(), note_opt)
+                .report_message(
+                    source,
+                    encoded_content.as_deref(),
+                    reason.trim(),
+                    note_opt,
+                )
                 .await?;
             Ok(())
         })
@@ -411,10 +443,15 @@ impl Account {
     ) -> CoreResult<Vec<AdminSpaceRow>> {
         let client = self.inner.client.clone();
         on_rt(async move {
+            let normalized = match kind.trim().to_ascii_lowercase().as_str() {
+                "chat" | "chats" => "chats",
+                "board" | "boards" => "boards",
+                _ => return Err(err("Unknown space kind; expected chats or boards.")),
+            };
             let q = (!query.trim().is_empty()).then_some(query.trim());
             let list = client
                 .management()
-                .list_spaces(kind.trim(), private_spaces, q, page.max(1))
+                .list_spaces(normalized, private_spaces, q, page.max(1))
                 .await?
                 .items;
             Ok(list
@@ -602,8 +639,16 @@ impl Account {
         let client = self.inner.client.clone();
         on_rt(async move {
             let peer = PeerAddress::parse(address.trim())?;
-            let perms: Vec<ManagementPermission> =
-                permissions.iter().filter_map(|p| parse_mgmt_perm(p)).collect();
+            let mut perms = Vec::with_capacity(permissions.len());
+            for p in &permissions {
+                let trimmed = p.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                let parsed = parse_mgmt_perm(trimmed)
+                    .ok_or_else(|| err(format!("Unknown management permission: {trimmed}")))?;
+                perms.push(parsed);
+            }
             let mgmt = if reason.trim().is_empty() {
                 client.management()
             } else {
@@ -699,6 +744,9 @@ impl Account {
         on_rt(async move {
             let hk = client.management().get_host_keys(domain.trim()).await?;
             let keys: Vec<HostKeyFingerprint> = hk.published;
+            if keys.is_empty() {
+                return Err(err("No published host keys are available to accept."));
+            }
             Ok(client
                 .management()
                 .accept_host_keys(domain.trim(), &keys)

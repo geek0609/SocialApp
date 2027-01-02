@@ -1,7 +1,7 @@
-use super::{Account, CoreResult, PeerAddress, Uuid, device_fingerprint, err, on_rt};
-use rsocialbox::client::Bots;
+use super::{Account, CoreResult, PeerAddress, SpaceAddress, Uuid, check_size, device_fingerprint, err, on_rt};
+use rsocialbox::client::{Bots, Pictures};
 use rsocialbox::crypto::TypedKey;
-use rsocialbox::objects::{BotCommand, BotFeature, BotRequirements, SpacePermission};
+use rsocialbox::objects::{BotCommand, BotFeature, BotRequirements, SpacePermission, SpaceType};
 
 #[derive(uniffi::Record)]
 pub struct BotCommandItem {
@@ -111,7 +111,12 @@ impl Account {
         let client = self.inner.client.clone();
         on_rt(async move {
             let peer = PeerAddress::parse(address.trim())?;
-            let native: Vec<BotFeature> = features.iter().filter_map(|f| parse_feature(f)).collect();
+            let mut native = Vec::with_capacity(features.len());
+            for f in &features {
+                let parsed = parse_feature(f)
+                    .ok_or_else(|| err(format!("Unknown bot feature: {}", f.trim())))?;
+                native.push(parsed);
+            }
             let info = client.bots().set_features(&peer, &native).await?;
             Ok(map_bot_info(info))
         })
@@ -127,10 +132,16 @@ impl Account {
         let client = self.inner.client.clone();
         on_rt(async move {
             let peer = PeerAddress::parse(address.trim())?;
-            let perms: Vec<SpacePermission> = permissions
-                .iter()
-                .filter_map(|p| SpacePermission::from_name(p.trim().to_ascii_lowercase().as_str()))
-                .collect();
+            let mut perms = Vec::with_capacity(permissions.len());
+            for p in &permissions {
+                let trimmed = p.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                let parsed = SpacePermission::from_name(trimmed.to_ascii_lowercase().as_str())
+                    .ok_or_else(|| err(format!("Unknown space permission: {trimmed}")))?;
+                perms.push(parsed);
+            }
             let req = BotRequirements {
                 permissions: perms,
                 scopes: scopes
@@ -174,7 +185,9 @@ impl Account {
     pub async fn bot_put_picture(&self, bytes: Vec<u8>) -> CoreResult<()> {
         let client = self.inner.client.clone();
         on_rt(async move {
-            client.bots().put_picture(&bytes).await?;
+            check_size(bytes.len())?;
+            let prepared = Pictures::prepare_alias(&bytes)?;
+            client.bots().put_picture(&prepared).await?;
             Ok(())
         })
         .await
@@ -188,17 +201,94 @@ impl Account {
         chat_id: String,
         space: String,
     ) -> CoreResult<()> {
-        let client = self.inner.client.clone();
+        let inner = self.inner.clone();
         on_rt(async move {
             let bot = PeerAddress::parse(bot_address.trim())?;
             let msg_uuid = Uuid::parse_str(message_id.trim())?;
             let chat_uuid = (!chat_id.trim().is_empty())
                 .then(|| Uuid::parse_str(chat_id.trim()))
                 .transpose()?;
-            let space_opt = (!space.trim().is_empty()).then_some(space.trim());
-            client
+            let space_trimmed = space.trim();
+            let space_opt = (!space_trimmed.is_empty()).then_some(space_trimmed);
+            let content_sha256 = if let Some(cid) = chat_uuid.as_ref() {
+                let _ = inner.sync_direct().await;
+                let direct = inner
+                    .client
+                    .chats()
+                    .direct(cid)
+                    .await?
+                    .ok_or_else(|| err("Chat not found"))?;
+                let view = direct
+                    .messages
+                    .into_iter()
+                    .find(|m| m.message.as_ref().is_some_and(|msg| msg.message_uuid == msg_uuid))
+                    .ok_or_else(|| err("Message not found"))?;
+                view.edit
+                    .as_ref()
+                    .or(view.message.as_ref())
+                    .map(|m| m.content_sha256.clone())
+            } else if let Some(sp) = space_opt {
+                let addr = SpaceAddress::parse(sp)?;
+                if addr.kind() == SpaceType::Board {
+                    let item = if addr.is_private() {
+                        inner
+                            .client
+                            .boards()
+                            .read_private(&addr)
+                            .await?
+                            .items
+                            .into_iter()
+                            .find(|i| i.item.item_uuid == msg_uuid)
+                    } else {
+                        inner
+                            .client
+                            .boards()
+                            .get_items(&addr, &[msg_uuid])
+                            .await?
+                            .into_iter()
+                            .next()
+                    };
+                    let view = item.ok_or_else(|| err("Post not found"))?;
+                    Some(view.edit.as_ref().unwrap_or(&view.item).content_sha256.clone())
+                } else {
+                    let msg = if addr.is_private() {
+                        inner
+                            .client
+                            .chats()
+                            .read_private(&addr)
+                            .await?
+                            .messages
+                            .into_iter()
+                            .find(|m| m.message.as_ref().is_some_and(|x| x.message_uuid == msg_uuid))
+                    } else {
+                        inner
+                            .client
+                            .chats()
+                            .get_messages(&addr, &[msg_uuid])
+                            .await?
+                            .into_iter()
+                            .next()
+                    };
+                    let view = msg.ok_or_else(|| err("Message not found"))?;
+                    view.edit
+                        .as_ref()
+                        .or(view.message.as_ref())
+                        .map(|m| m.content_sha256.clone())
+                }
+            } else {
+                None
+            };
+            inner
+                .client
                 .bots()
-                .press(&bot, action.trim(), &msg_uuid, chat_uuid.as_ref(), space_opt, None)
+                .press(
+                    &bot,
+                    action.trim(),
+                    &msg_uuid,
+                    chat_uuid.as_ref(),
+                    space_opt,
+                    content_sha256.as_ref(),
+                )
                 .await?;
             Ok(())
         })
